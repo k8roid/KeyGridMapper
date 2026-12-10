@@ -164,3 +164,8 @@ emcc -O1 kgmap_web.c -o index.html \
 | `8` | マップ全体の初期化（確認ダイアログあり） |
 | `h` | *(Web版のみ)* ヘッダー高さ・上部余白の調整（`↑`/`↓` で `-60px`〜`+160px` 調整、`0`/`r` でリセット、`Enter`/`Esc`/`h` で確定） |
 | `Esc` | 待機状態のキャンセル / アプリ終了確認 |
+
+## License
+
+- **Source Code (`kgmap.c`, `kgmap_web.c`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
+- **Bundled Fonts (`localfont.ttf`, `webfont.ttf`)**: Modified versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic), licensed under the [SIL Open Font License 1.1](OFL.txt).
