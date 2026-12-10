@@ -12,7 +12,7 @@ Linux化したポメラ（Pomera DM250）やスマートフォンなど、画面
 
 ## 🌐 Web版（ブラウザで今すぐ使う）
 
-インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、画面上部のボタンから `.kgm` ファイルのインポート／エクスポートにも対応しています。また、`0` キーを押すごとに **通常表示 → 全画面（上部ヘッダーあり）→ 全画面（上部ヘッダーなし）** の順で切り替えでき、`h` キーから上部ヘッダーの高さ・上部余白（`-60px`〜`+160px`）を端末のカメラホールやノッチに合わせて微調整できます（調整したヘッダー余白・カラーテーマ・表示言語はブラウザの `localStorage` に自動保存されます）。スマートフォンの縦画面では上下分割レイアウトへ自動で切り替わります。
+インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、画面上部のボタンから `.kgm` ファイルのインポート／エクスポートにも対応しています。また、`0` キーで **通常表示 ↔ 全画面表示** を切り替えでき、`h` キーから上部ヘッダーの高さ・上部余白（`-60px`〜`+160px`）を端末のカメラホールやノッチに合わせて微調整できます（調整したヘッダー余白・カラーテーマ・表示言語はブラウザの `localStorage` に自動保存されます）。スマートフォンの縦画面では上下分割レイアウトへ自動で切り替わります。
 
 * **公開URL:** https://k8roid.github.io/KeyGridMapper/
 
@@ -23,14 +23,17 @@ KeyGridMapper/
 ├── kgmap.c          # ローカル版ソースコード (Pomera DM250 / Linux / Windows)
 ├── kgmap_web.c      # WebAssembly版ソースコード (Emscripten)
 ├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM入出力UI）
-├── font.ttf         # WebAssembly版ビルド用（--preload-file）フォント
+├── webfont.ttf      # WebAssembly版ビルド用（--preload-file）フォント（任意）
 ├── update.sh        # Web版ビルド＆GitHub Pagesデプロイ用スクリプト
 └── docs/            # GitHub Pages 公開用ビルド成果物 (index.html, .js, .wasm, .data)
 ```
 
 ## 🛠️ ビルド方法（ローカル版：Pomera DM250 / Linux / Windows）
 
-ローカル版（`kgmap.c`）は OS にインストールされているシステム標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用するため、実行ディレクトリへの `font.ttf` 配置は不要です。
+### フォントのカスタマイズ
+
+- **ローカル版（`kgmap.c`）**: 実行ファイルと同じディレクトリ（またはカレントディレクトリ）にお好みの TrueType フォントを **`localfont.ttf`** という名前で配置すると、起動時にそのフォントが最優先で使用されます。`localfont.ttf` が置かれていない場合は、OS にインストールされているシステム標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用します。
+- **Web版（`kgmap_web.c`）**: ビルド時にお好みの TrueType フォントを **`webfont.ttf`** という名前でプロジェクトルートに配置してビルド（`--preload-file webfont.ttf`）すると、ブラウザ版の表示フォントとして仮想ファイルシステムに同梱されます。
 
 ### 1. Pomera DM250 / Debian・Ubuntu 系 Linux
 
@@ -64,13 +67,13 @@ MSYS2 UCRT64 等の Emscripten 環境で `update.sh` を実行すると、ビル
 ./update.sh "コミットメッセージ"
 ```
 
-手動でコンパイルする場合は以下のコマンドを使用します（Web版ではブラウザ内で完結させるため `font.ttf` を仮想ファイルシステムへ同梱します）。
+手動でコンパイルする場合は以下のコマンドを使用します（Web版ではブラウザ内で完結させるため `webfont.ttf` を仮想ファイルシステムへ同梱します）。
 
 ```bash
 source /ucrt64/etc/profile.d/emscripten.sh
 emcc -O1 kgmap_web.c -o index.html \
   --shell-file shell.html \
-  --preload-file font.ttf \
+  --preload-file webfont.ttf \
   -sUSE_SDL=2 \
   -sUSE_SDL_TTF=2 \
   -sALLOW_MEMORY_GROWTH=1 \

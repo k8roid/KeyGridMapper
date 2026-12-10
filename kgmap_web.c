@@ -838,7 +838,7 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
 
 /* 日本語対応フォントを優先して探索 */
 static TTF_Font *open_best_font(int ptsize) {
-    return TTF_OpenFont("font.ttf", ptsize);
+    return TTF_OpenFont("webfont.ttf", ptsize);
 }
 
 static void update_fonts_for_size(int win_w, int win_h, bool portrait) {
@@ -3751,7 +3751,7 @@ int main(int argc, char *argv[]) {
 
     update_fonts_for_size(DEFAULT_WIN_W, DEFAULT_WIN_H, false);
     if (!font_sm) {
-        fprintf(stderr, "Font not found. Place a TTF font as font.ttf\n");
+        fprintf(stderr, "Font not found. Place a TTF font as webfont.ttf\n");
         return 1;
     }
 
