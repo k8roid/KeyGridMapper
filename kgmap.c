@@ -774,6 +774,28 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
 
 /* 日本語対応フォントを優先して探索 */
 static TTF_Font *open_best_font(int ptsize) {
+    /* 1. 実行ファイルと同じディレクトリの localfont.ttf を最優先 */
+    char *base_path = SDL_GetBasePath();
+    if (base_path) {
+        char local_path[1024];
+        snprintf(local_path, sizeof(local_path), "%slocalfont.ttf", base_path);
+        SDL_free(base_path);
+        TTF_Font *f = TTF_OpenFont(local_path, ptsize);
+        if (f) {
+            fprintf(stderr, "[font] loaded: %s\n", local_path);
+            return f;
+        }
+    }
+
+    /* 2. カレントディレクトリの localfont.ttf */
+    {
+        TTF_Font *f = TTF_OpenFont("localfont.ttf", ptsize);
+        if (f) {
+            fprintf(stderr, "[font] loaded: localfont.ttf\n");
+            return f;
+        }
+    }
+
     static const char *candidates[] = {
 #ifdef _WIN32
         "C:\\Windows\\Fonts\\msgothic.ttc",
@@ -798,7 +820,10 @@ static TTF_Font *open_best_font(int ptsize) {
 
     for (int i = 0; candidates[i] != NULL; i++) {
         TTF_Font *f = TTF_OpenFont(candidates[i], ptsize);
-        if (f) return f;
+        if (f) {
+            fprintf(stderr, "[font] fallback: %s\n", candidates[i]);
+            return f;
+        }
     }
     return NULL;
 }
