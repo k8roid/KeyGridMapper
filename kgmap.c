@@ -738,6 +738,48 @@ static uint8_t sample_sprite_rotated(const uint8_t (*spr)[TILE_SPR_W], int rot, 
     return spr[r][c];
 }
 
+static void build_symmetric_lut(int src_n, int dst_n, int *pos_out, int *len_out) {
+    /* 15x15 等の奇数スプライトを対称性を保ったまま dst_n に拡大する座標テーブルを作成 */
+    if (dst_n == src_n * 2) {
+        for (int i = 0; i < src_n; i++) {
+            pos_out[i] = i * 2;
+            len_out[i] = 2;
+        }
+        return;
+    }
+    if (dst_n <= src_n) {
+        for (int i = 0; i < src_n; i++) {
+            int p0 = (i * dst_n) / src_n;
+            int p1 = ((i + 1) * dst_n) / src_n;
+            if (p1 <= p0) p1 = p0 + 1;
+            pos_out[i] = p0;
+            len_out[i] = p1 - p0;
+        }
+        return;
+    }
+
+    int half_src = src_n / 2; /* 15 -> 7 */
+    int center_w = (dst_n % 2 == 1) ? 1 : 2;
+    if (dst_n >= src_n + 8 && (dst_n % 2 == 1)) center_w = 3;
+    int half_dst = (dst_n - center_w) / 2;
+
+    int w[32];
+    for (int i = 0; i < half_src; i++) {
+        int p0 = (i * half_dst) / half_src;
+        int p1 = ((i + 1) * half_dst) / half_src;
+        w[i] = p1 - p0;
+        w[src_n - 1 - i] = w[i];
+    }
+    w[half_src] = center_w;
+
+    int cur = 0;
+    for (int i = 0; i < src_n; i++) {
+        pos_out[i] = cur;
+        len_out[i] = w[i];
+        cur += w[i];
+    }
+}
+
 static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
     const uint8_t (*spr)[TILE_SPR_W] = get_tile_sprite(tile);
     if (!spr || tile >= TILE_MAX) return;
@@ -746,26 +788,35 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
     int rot = get_conveyor_dir(tile);
     if (rot < 0) rot = 0;
 
-    int pad = cell_px / 6;
-    if (pad < 2) pad = 2;
-    int avail = cell_px - pad * 2;
-    if (avail < 8) avail = cell_px - 2;
+    /* 枠線(上・左の1px)を除いた内側領域(cell_px - 1)を基準に配置 */
+    int inner = cell_px - 1;
+    int target_sz = inner - 4; /* 壁線と干渉しないよう片側2pxの余白を確保 */
+    if (target_sz < 6) target_sz = inner - 2;
+    if (target_sz < 6) target_sz = inner;
 
-    int ox = cell_x + (cell_px - avail) / 2;
-    int oy = cell_y + (cell_px - avail) / 2;
+    /* 整数2倍(30px)に届く場合は完全な2倍拡大を優先、それ以外は奇数サイズにして対称拡大 */
+    if (target_sz >= TILE_SPR_W * 2) {
+        target_sz = TILE_SPR_W * 2;
+    } else if (target_sz > TILE_SPR_W && (target_sz % 2 == 0)) {
+        target_sz -= 1;
+    }
+
+    int px_lut[32], pw_lut[32];
+    int py_lut[32], ph_lut[32];
+    build_symmetric_lut(TILE_SPR_W, target_sz, px_lut, pw_lut);
+    build_symmetric_lut(TILE_SPR_H, target_sz, py_lut, ph_lut);
+
+    int ox = (cell_x + 1) + (inner - target_sz) / 2;
+    int oy = (cell_y + 1) + (inner - target_sz) / 2;
 
     for (int r = 0; r < TILE_SPR_H; r++) {
-        int y0 = oy + (r * avail) / TILE_SPR_H;
-        int y1 = oy + ((r + 1) * avail) / TILE_SPR_H;
-        if (y1 <= y0) y1 = y0 + 1;
+        if (ph_lut[r] <= 0) continue;
         for (int c = 0; c < TILE_SPR_W; c++) {
+            if (pw_lut[c] <= 0) continue;
             uint8_t idx = sample_sprite_rotated(spr, rot, r, c);
             if (idx == 0 || idx > 5) continue;
             SDL_SetRenderDrawColor(ren, pal[idx].r, pal[idx].g, pal[idx].b, 255);
-            int x0 = ox + (c * avail) / TILE_SPR_W;
-            int x1 = ox + ((c + 1) * avail) / TILE_SPR_W;
-            if (x1 <= x0) x1 = x0 + 1;
-            SDL_Rect pr = { x0, y0, x1 - x0, y1 - y0 };
+            SDL_Rect pr = { ox + px_lut[c], oy + py_lut[r], pw_lut[c], ph_lut[r] };
             SDL_RenderFillRect(ren, &pr);
         }
     }
@@ -2268,22 +2319,23 @@ void render(SDL_Renderer *ren) {
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 
-    int margin_x = win_w / 28;
-    int margin_y = win_h / 18;
-    int max_grid_h = win_h - margin_y * 2;
-    int max_grid_w = (win_w * 56) / 100 - margin_x;
+    int lbl_off = (loaded_font_base > 0) ? loaded_font_base : 14;
+    int margin_left = lbl_off + 8;
+    int margin_top = 3;
+    int margin_bottom = lbl_off + 1;
+    int max_grid_h = win_h - margin_top - margin_bottom;
+    int max_grid_w = (win_w * 61) / 100 - margin_left;
     int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
 
     int cell_px = avail_px / sz;
     if (cell_px < 14) cell_px = 14;
     int grid_px = cell_px * sz;
 
-    int ox = margin_x;
-    int oy = (win_h - grid_px) / 2;
+    int ox = margin_left;
+    int oy = margin_top + (max_grid_h - grid_px) / 2;
 
-    /* 外周座標目盛り */
+    /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
-    int lbl_off = (loaded_font_base > 0) ? loaded_font_base + 5 : 18;
     TTF_Font *ax_font = (cell_px >= loaded_font_base + 4 && font_sm) ? font_sm : font_xs;
     SDL_Color axis_hi = warp_select_mode
         ? th->accent_yellow
@@ -2291,15 +2343,11 @@ void render(SDL_Renderer *ren) {
     for (int i = 0; i < sz; i++) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
-        draw_text_centered(ren, ax_font, num, tx, oy - lbl_off, cell_px, lbl_off,
-                           (i == map.cx) ? axis_hi : th->text_dim);
         draw_text_centered(ren, ax_font, num, tx, oy + grid_px + 2, cell_px, lbl_off,
                            (i == map.cx) ? axis_hi : th->text_dim);
 
         int ty = oy + (sz - 1 - i) * cell_px;
         draw_text_centered(ren, ax_font, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
-                           (i == map.cy) ? axis_hi : th->text_dim);
-        draw_text_centered(ren, ax_font, num, ox + grid_px + 4, ty, lbl_off, cell_px,
                            (i == map.cy) ? axis_hi : th->text_dim);
     }
 
@@ -2418,7 +2466,7 @@ void render(SDL_Renderer *ren) {
     }
 
     /* 右側サイドパネル */
-    int sx = ox + grid_px + lbl_off + 20;
+    int sx = ox + grid_px + 14;
     int panel_w = win_w - sx - 16;
     if (panel_w < 180) panel_w = 180;
 
