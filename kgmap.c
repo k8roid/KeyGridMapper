@@ -793,7 +793,6 @@ static TTF_Font *open_best_font(int ptsize) {
         "/system/fonts/NotoSansCJK-Regular.ttc",
         "/system/fonts/DroidSansFallback.ttf",
         "/system/fonts/DroidSansMono.ttf",
-        "font.ttf",
         NULL
     };
 
@@ -2987,7 +2986,7 @@ int main(int argc, char *argv[]) {
 
     update_fonts(DEFAULT_WIN_H);
     if (!font_sm) {
-        fprintf(stderr, "Font not found. Place a TTF font as font.ttf\n");
+        fprintf(stderr, "Font not found. Place a TTF font as localfont.ttf\n");
         return 1;
     }
 
