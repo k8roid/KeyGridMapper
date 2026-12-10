@@ -2426,7 +2426,7 @@ void render(SDL_Renderer *ren) {
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 
-    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base + 5) : 18;
+    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
     int cell_px, grid_px, ox, oy;
 
     if (portrait) {
@@ -2442,19 +2442,20 @@ void render(SDL_Renderer *ren) {
         ox = left_pad + (max_grid_w - grid_px) / 2;
         oy = top_margin;
     } else {
-        int margin_x = win_w / 28;
-        int margin_y = win_h / 18;
-        int max_grid_h = win_h - margin_y * 2;
-        int max_grid_w = (win_w * 56) / 100 - margin_x;
+        int margin_left = lbl_off + 8;
+        int margin_top = 4;
+        int margin_bottom = lbl_off + 2;
+        int max_grid_h = win_h - margin_top - margin_bottom;
+        int max_grid_w = (win_w * 61) / 100 - margin_left;
         int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
         cell_px = avail_px / sz;
         if (cell_px < 14) cell_px = 14;
         grid_px = cell_px * sz;
-        ox = margin_x;
-        oy = (win_h - grid_px) / 2;
+        ox = margin_left;
+        oy = margin_top + (max_grid_h - grid_px) / 2;
     }
 
-    /* 外周座標目盛り */
+    /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
     TTF_Font *ax_font = (cell_px >= loaded_font_base + 4 && font_sm) ? font_sm : font_xs;
     SDL_Color axis_hi = warp_select_mode
@@ -2463,20 +2464,12 @@ void render(SDL_Renderer *ren) {
     for (int i = 0; i < sz; i++) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
-        if (!portrait) {
-            draw_text_centered(ren, ax_font, num, tx, oy - lbl_off, cell_px, lbl_off,
-                               (i == map.cx) ? axis_hi : th->text_dim);
-        }
         draw_text_centered(ren, ax_font, num, tx, oy + grid_px + 2, cell_px, lbl_off,
                            (i == map.cx) ? axis_hi : th->text_dim);
 
         int ty = oy + (sz - 1 - i) * cell_px;
         draw_text_centered(ren, ax_font, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
                            (i == map.cy) ? axis_hi : th->text_dim);
-        if (!portrait) {
-            draw_text_centered(ren, ax_font, num, ox + grid_px + 4, ty, lbl_off, cell_px,
-                               (i == map.cy) ? axis_hi : th->text_dim);
-        }
     }
 
     /* グリッド描画 */
@@ -2601,7 +2594,7 @@ void render(SDL_Renderer *ren) {
         panel_w = win_w - 28;
         if (panel_w < 200) panel_w = 200;
     } else {
-        sx = ox + grid_px + lbl_off + 20;
+        sx = ox + grid_px + 14;
         sy = oy;
         panel_w = win_w - sx - 16;
         if (panel_w < 180) panel_w = 180;
