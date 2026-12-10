@@ -1,0 +1,134 @@
+# KeyGridMapper
+
+キーボード操作のみで高速にマッピングできる、3DダンジョンRPG向けの2D/3Dグリッドマッパーです。
+
+俯瞰（2D）と主観（3Dワイヤーフレーム／ポリゴン）の即時切り替え、2タッチでの特殊壁配置、テレポーテーション相対座標計算、日本語メモ入力に対応しています。
+
+## 🌐 Web版（ブラウザで今すぐ使う）
+
+インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、`.kgm` ファイルとしてのインポート／エクスポートにも対応しています。
+
+* **公開URL:** https://k8roid.github.io/KeyGridMapper/
+
+## 📦 ファイル構成
+
+```
+KeyGridMapper/
+├── kgmap.c          # ローカル版ソースコード (Pomera DM250 / Linux / Windows)
+├── kgmap_web.c      # WebAssembly版ソースコード (Emscripten)
+├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM入出力UI）
+├── font.ttf         # WebAssembly版ビルド用（--preload-file）フォント
+├── update.sh        # Web版ビルド＆GitHub Pagesデプロイ用スクリプト
+└── docs/            # GitHub Pages 公開用ビルド成果物 (index.html, .js, .wasm, .data)
+```
+
+## 🛠️ ビルド方法（ローカル版：Pomera DM250 / Linux / Windows）
+
+ローカル版（`kgmap.c`）は OS にインストールされているシステム標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用するため、実行ディレクトリへの `font.ttf` 配置は不要です。
+
+### 1. Pomera DM250 / Debian・Ubuntu 系 Linux
+
+`libsdl2-dev`、`libsdl2-ttf-dev` および日本語フォント（`fonts-noto-cjk` 等）が導入された環境でコンパイルします。
+
+```bash
+git clone https://github.com/k8roid/KeyGridMapper.git
+cd KeyGridMapper
+gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
+```
+
+**起動方法:**
+```bash
+./kgmap
+# またはファイル指定で起動
+./kgmap dungeon1.kgm
+```
+
+### 2. Windows (MSYS2 UCRT64)
+
+```bash
+pacman -S --noconfirm mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-SDL2_ttf
+gcc -O2 kgmap.c -o kgmap.exe $(sdl2-config --cflags --libs) -lSDL2_ttf -mwindows
+```
+
+## 🚀 Web版のビルドとデプロイ (Emscripten)
+
+MSYS2 UCRT64 等の Emscripten 環境で `update.sh` を実行すると、ビルドから `docs/` へのコピー、GitHub へのプッシュまで自動で行われます。
+
+```bash
+./update.sh "コミットメッセージ"
+```
+
+手動でコンパイルする場合は以下のコマンドを使用します（Web版ではブラウザ内で完結させるため `font.ttf` を仮想ファイルシステムへ同梱します）。
+
+```bash
+source /ucrt64/etc/profile.d/emscripten.sh
+emcc -O1 kgmap_web.c -o index.html \
+  --shell-file shell.html \
+  --preload-file font.ttf \
+  -sUSE_SDL=2 \
+  -sUSE_SDL_TTF=2 \
+  -sALLOW_MEMORY_GROWTH=1 \
+  -sFORCE_FILESYSTEM=1 \
+  -lidbfs.js \
+  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel"]' \
+  -sEXPORTED_RUNTIME_METHODS='["ccall","UTF8ToString","FS","IDBFS"]'
+```
+
+## ⌨️ 操作キー一覧
+
+### 基本移動・視点切替
+
+| キー | 俯瞰モード (2D) | 主観モード (3D) |
+| :--- | :--- | :--- |
+| `↑` `↓` `←` `→` | カーソル移動（マップ端でループ） | 前進 / 後退 / 左旋回 / 右旋回 |
+| `<` / `>` (`,` / `.`) | 上の階層 / 下の階層へ移動 (`B1F`〜`B20F`) | 同左 |
+| `9` | 主観モードへ切替 | 俯瞰モードへ切替 |
+| `Tab` | - | 3D画面と操作キーヘルプの表示切替 |
+| `n` | - | 壁すり抜け判定の ON / OFF 切替 |
+| `0` | フルスクリーン表示切替 | 同左 |
+
+### 壁・床の配置（2タッチ操作）
+
+| キー | 機能 |
+| :--- | :--- |
+| `Shift` + `矢印` | 通常壁の設置 / 既存の壁（特殊壁含む）の消去 |
+| `]` → `矢印` | **扉**を設置 |
+| `[` → `矢印` | **隠し扉**を設置 |
+| `\` → `矢印` | 一方通行（順方向）を設置 |
+| `/` → `矢印` | 一方通行（逆方向）を設置 |
+| `:` → `矢印` | **鉄格子**を設置 |
+| `c` → `矢印` | **コンベア**を設置（矢印の向きに進行方向を設定） |
+
+### 床イベント・マーカー設置
+
+| キー | 機能（押すたびに巡回切替 → 解除） |
+| :--- | :--- |
+| `Space` | 踏破済み背景色の ON / OFF |
+| `f` | 上り階段 → 下り階段 → エレベーター |
+| `p` | ピット（落とし穴） → シュート |
+| `e` | 玄室（エンカウント） → イベント床 |
+| `w` | ワープ床の設置（ワープ先座標を選択して `Enter` で確定） |
+| `d` | ダークゾーン |
+| `@` (または `Shift+2`) | 回転床（スピナー） |
+| `a` | 魔法禁止床 |
+| `s` | スイッチ |
+| `m` | メッセージ床 |
+| `Delete` | 現在セルの床記号・メモ・四方の壁をすべて消去 |
+
+### 計測・メモ・編集・ファイル管理
+
+| キー | 機能 |
+| :--- | :--- |
+| `Enter` | 現在セルのメモを編集（日本語入力対応） |
+| `t` | **テレポーテーション計測モード**（起点からの相対座標・未踏破警告を表示） |
+| `Ctrl` + `z` / `Ctrl` + `y` | 元に戻す (Undo) / やり直す (Redo) |
+| `1` | 表示言語の切替（日本語 / English） |
+| `2` | ダンジョン名の編集 |
+| `3` | マップサイズの変更 (`16x16` / `20x20` / `24x24`) |
+| `4` / `Ctrl` + `Shift` + `s` | 名前を付けて保存 (Save As) |
+| `5` / `Ctrl` + `s` | 上書き保存 (Save) |
+| `6` / `Ctrl` + `l` | 保存済みマップの読み込み (`↑`/`↓` で選択) |
+| `7` | カラーテーマ切替（Dark / Light / Sepia / Green CRT / High Contrast） |
+| `8` | マップ全体の初期化（確認ダイアログあり） |
+| `Ctrl` + `i` / `Ctrl` + `e` | *(Web版のみ)* `.kgm` ファイルのインポート / エクスポート |
+| `Esc` | 待機状態のキャンセル / アプリ終了確認 |
