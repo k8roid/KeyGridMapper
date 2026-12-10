@@ -15,11 +15,14 @@
       height: 100vh;
       overflow: hidden;
     }
+    :root {
+      --kgm-header-top-pad: 0px;
+    }
     header {
       display: flex;
       align-items: center;
       gap: 10px;
-      padding: 6px 12px;
+      padding: calc(6px + var(--kgm-header-top-pad)) 12px 6px 12px;
       background: #22262c;
       border-bottom: 1px solid #464b55;
       font-size: 13px;
@@ -63,6 +66,14 @@
   </style>
 </head>
 <body>
+  <script>
+    try {
+      var _p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+      if (typeof _p.header_top_pad === 'number' && _p.header_top_pad >= 0) {
+        document.documentElement.style.setProperty('--kgm-header-top-pad', _p.header_top_pad + 'px');
+      }
+    } catch (e) {}
+  </script>
   <header>
     <strong>KeyGridMapper</strong>
     <button type="button" id="btn-import">KGMインポート</button>
