@@ -17,15 +17,18 @@
     }
     :root {
       --kgm-header-top-pad: 0px;
+      --kgm-header-neg-margin: 0px;
     }
     header {
       display: flex;
       align-items: center;
       gap: 10px;
+      margin-top: var(--kgm-header-neg-margin);
       padding: calc(6px + var(--kgm-header-top-pad)) 12px 6px 12px;
       background: #22262c;
       border-bottom: 1px solid #464b55;
       font-size: 13px;
+      overflow: hidden;
     }
     header strong { color: #ffd250; margin-right: 8px; }
     button {
@@ -69,8 +72,10 @@
   <script>
     try {
       var _p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
-      if (typeof _p.header_top_pad === 'number' && _p.header_top_pad >= 0) {
-        document.documentElement.style.setProperty('--kgm-header-top-pad', _p.header_top_pad + 'px');
+      if (typeof _p.header_top_pad === 'number') {
+        var _v = _p.header_top_pad;
+        document.documentElement.style.setProperty('--kgm-header-top-pad', (_v > 0 ? _v : 0) + 'px');
+        document.documentElement.style.setProperty('--kgm-header-neg-margin', (_v < 0 ? _v : 0) + 'px');
       }
     } catch (e) {}
   </script>
