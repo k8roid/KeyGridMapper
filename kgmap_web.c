@@ -2550,13 +2550,15 @@ void render(SDL_Renderer *ren) {
     char disp_file[128];
     extract_display_name(current_file, disp_file, sizeof(disp_file));
 
-    const char *mode_tag = warp_select_mode
+    const char *mode_tag = header_adjust_mode
+        ? (ui_lang == LANG_JA ? "ヘッダー調整" : "HdrAdj")
+        : (warp_select_mode
         ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
         : (tp_mode
             ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
             : ((view_mode == MODE_FIRSTPERSON)
                 ? (ui_lang == LANG_JA ? "主観" : "1stP")
-                : (ui_lang == LANG_JA ? "俯瞰" : "Over")));
+                : (ui_lang == LANG_JA ? "俯瞰" : "Over"))));
 
     if (!portrait) {
         snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
@@ -2841,6 +2843,37 @@ void render(SDL_Renderer *ren) {
                 sy += line_sm;
             }
         }
+    } else if (header_adjust_mode) {
+        const char *ha_title = (ui_lang == LANG_JA)
+            ? "[ヘッダー高さ・上部余白の調整]"
+            : "[Adjust Header Height / Top Padding]";
+        draw_text(ren, font_sm, ha_title, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "現在のオフセット: %+d px  (範囲: -60 〜 +160 px)", header_top_pad);
+        } else {
+            snprintf(line, sizeof(line), "Current Offset  : %+d px  (Range: -60 to +160 px)", header_top_pad);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
+        sy += line_sm + 6;
+
+        const char *ha_k1 = (ui_lang == LANG_JA)
+            ? "↑ キー       : ヘッダーを狭める / 上へ詰める (-4px)"
+            : "Up Arrow     : Shrink header / move up (-4px)";
+        const char *ha_k2 = (ui_lang == LANG_JA)
+            ? "↓ キー       : 上部余白を広げる / 下へ下げる (+4px)"
+            : "Down Arrow   : Expand top padding / move down (+4px)";
+        const char *ha_k3 = (ui_lang == LANG_JA)
+            ? "0 / r キー   : 初期状態 (0px) にリセット"
+            : "0 / r        : Reset to default (0px)";
+        const char *ha_k4 = (ui_lang == LANG_JA)
+            ? "Enter / Esc / h : 設定を確定して通常操作へ戻る"
+            : "Enter / Esc / h : Confirm & return to normal mode";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k1, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
     } else if (warp_select_mode) {
         const char *ws_title = (ui_lang == LANG_JA)
             ? "[ワープ先座標の選択 (同一階層限定)]"
