@@ -2777,7 +2777,12 @@ void render(SDL_Renderer *ren) {
     }
     sy += box_h + line_sm / 2;
 
-    int bottom_reserved = portrait ? (line_md + line_sm * 2 + 12) : (line_sm + 12);
+    if (portrait) {
+        draw_text(ren, font_sm, status_msg, sx, sy, th->accent_cyan);
+        sy += line_sm + 4;
+    }
+
+    int bottom_reserved = portrait ? (line_md + line_sm + 10) : (line_sm + 12);
     int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
@@ -3072,7 +3077,7 @@ void render(SDL_Renderer *ren) {
     }
 
     if (portrait) {
-        int foot_y = win_h - (line_md + line_sm * 2 + 8);
+        int foot_y = win_h - (line_md + line_sm + 6);
         snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
         draw_text(ren, font_md, line, sx, foot_y, th->accent_yellow);
         foot_y += line_md - 2;
@@ -3085,9 +3090,9 @@ void render(SDL_Renderer *ren) {
                   warp_select_mode ? th->accent_yellow
                                    : (tp_mode ? th->accent_cyan
                                               : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+    } else {
+        draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
     }
-
-    draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
 
     SDL_RenderPresent(ren);
 }
