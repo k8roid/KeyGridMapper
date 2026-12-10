@@ -43,7 +43,7 @@ KeyGridMapper/
 `libsdl2-dev`、`libsdl2-ttf-dev` および日本語フォント（`fonts-noto-cjk` 等）が導入された環境でコンパイルします。
 
 ```bash
-git clone https://github.com/k8roid/KeyGridMapper.git
+git clone --depth 1 -c http.version=HTTP/1.1 https://github.com/k8roid/KeyGridMapper.git
 cd KeyGridMapper
 gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
 ```
@@ -53,6 +53,26 @@ gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
 ./kgmap
 # またはファイル指定で起動
 ./kgmap dungeon1.kgm
+```
+
+**X11（Xfce 等）のアプリケーションメニューへ登録する場合:**
+メニューから直接起動する場合でも同梱の `localfont.ttf` や保存データを正しく参照できるよう、`Path` にビルドしたディレクトリを指定した `.desktop` ファイルを作成します（以下は `~/src/KeyGridMapper` に配置した例です）。
+
+```bash
+mkdir -p ~/.local/share/applications
+cat << EOF > ~/.local/share/applications/keygridmapper.desktop
+[Desktop Entry]
+Type=Application
+Name=KeyGridMapper
+Comment=2D/3D Grid Mapper for Dungeon RPGs
+Exec=$HOME/src/KeyGridMapper/kgmap
+Path=$HOME/src/KeyGridMapper
+Icon=applications-games
+Terminal=false
+Categories=Game;Utility;
+EOF
+chmod +x ~/.local/share/applications/keygridmapper.desktop
+update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
 
 ### 2. Windows (MSYS2 UCRT64)
