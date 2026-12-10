@@ -1714,17 +1714,48 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
         else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
     } else if (type == WALL_DOOR) {
-        SDL_SetRenderDrawColor(ren, th->wall_door.r, th->wall_door.g, th->wall_door.b, 255);
+        int d_half = cell_px / 4;
+        if (d_half < 4) d_half = 4;
+        SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
         SDL_RenderDrawLine(ren, x1, y1, x2, y2);
-        SDL_Rect r = horiz ? (SDL_Rect){mx - half, my - 3, half * 2 + 1, 7}
-                           : (SDL_Rect){mx - 3, my - half, 7, half * 2 + 1};
+        if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
+        else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
+
+        SDL_Rect r = horiz ? (SDL_Rect){mx - d_half, my - 2, d_half * 2 + 1, 5}
+                           : (SDL_Rect){mx - 2, my - d_half, 5, d_half * 2 + 1};
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
         SDL_RenderFillRect(ren, &r);
-    } else if (type == WALL_SECRET) {
-        SDL_SetRenderDrawColor(ren, th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, 255);
-        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
-        SDL_Rect r = horiz ? (SDL_Rect){mx - half, my - 3, half * 2 + 1, 7}
-                           : (SDL_Rect){mx - 3, my - half, 7, half * 2 + 1};
+        SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
         SDL_RenderDrawRect(ren, &r);
+    } else if (type == WALL_SECRET) {
+        int d_half = cell_px / 4;
+        if (d_half < 4) d_half = 4;
+        SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
+        else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
+
+        SDL_Rect r = horiz ? (SDL_Rect){mx - d_half, my - 2, d_half * 2 + 1, 5}
+                           : (SDL_Rect){mx - 2, my - d_half, 5, d_half * 2 + 1};
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &r);
+
+        /* 青色の点線枠で隠し扉を表現 (四隅の点は必ず描画して輪郭を保持) */
+        SDL_SetRenderDrawColor(ren, th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, 255);
+        int rx0 = r.x, ry0 = r.y;
+        int rx1 = r.x + r.w - 1, ry1 = r.y + r.h - 1;
+        for (int x = rx0; x <= rx1; x++) {
+            if (((x - rx0) % 3 != 2) || x == rx1) {
+                SDL_RenderDrawPoint(ren, x, ry0);
+                SDL_RenderDrawPoint(ren, x, ry1);
+            }
+        }
+        for (int y = ry0; y <= ry1; y++) {
+            if (((y - ry0) % 3 != 2) || y == ry1) {
+                SDL_RenderDrawPoint(ren, rx0, y);
+                SDL_RenderDrawPoint(ren, rx1, y);
+            }
+        }
     } else if (type == WALL_ONEWAY_POS || type == WALL_ONEWAY_NEG) {
         SDL_SetRenderDrawColor(ren, th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, 255);
         SDL_RenderDrawLine(ren, x1, y1, x2, y2);
