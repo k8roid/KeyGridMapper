@@ -781,8 +781,12 @@ static TTF_Font *open_best_font(int ptsize) {
     return TTF_OpenFont("font.ttf", ptsize);
 }
 
-static void update_fonts(int win_h) {
+static void update_fonts_for_size(int win_w, int win_h, bool portrait) {
     int base = win_h / 42;
+    if (portrait) {
+        int w_base = win_w / 30;
+        if (w_base < base) base = w_base;
+    }
     if (base < 10) base = 10;
     if (base > 28) base = 28;
     if (base == loaded_font_base && font_xs && font_sm && font_md) return;
@@ -2271,7 +2275,8 @@ void render(SDL_Renderer *ren) {
     int win_w = DEFAULT_WIN_W;
     int win_h = DEFAULT_WIN_H;
     SDL_GetRendererOutputSize(ren, &win_w, &win_h);
-    update_fonts(win_h);
+    bool portrait = is_fullscreen && (win_h > win_w);
+    update_fonts_for_size(win_w, win_h, portrait);
 
     SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
     SDL_RenderClear(ren);
@@ -2280,22 +2285,34 @@ void render(SDL_Renderer *ren) {
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 
-    int margin_x = win_w / 28;
-    int margin_y = win_h / 18;
-    int max_grid_h = win_h - margin_y * 2;
-    int max_grid_w = (win_w * 56) / 100 - margin_x;
-    int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+    int lbl_off = (loaded_font_base > 0) ? loaded_font_base + 2 : 16;
+    int cell_px, grid_px, ox, oy;
 
-    int cell_px = avail_px / sz;
-    if (cell_px < 14) cell_px = 14;
-    int grid_px = cell_px * sz;
-
-    int ox = margin_x;
-    int oy = (win_h - grid_px) / 2;
+    if (portrait) {
+        int pad_x = lbl_off + 8;
+        int max_grid_w = win_w - pad_x * 2;
+        int max_grid_h = (win_h * 56) / 100 - (lbl_off * 2 + 12);
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 12) cell_px = 12;
+        grid_px = cell_px * sz;
+        ox = (win_w - grid_px) / 2;
+        oy = lbl_off + 6;
+    } else {
+        int margin_x = win_w / 28;
+        int margin_y = win_h / 18;
+        int max_grid_h = win_h - margin_y * 2;
+        int max_grid_w = (win_w * 56) / 100 - margin_x;
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 14) cell_px = 14;
+        grid_px = cell_px * sz;
+        ox = margin_x;
+        oy = (win_h - grid_px) / 2;
+    }
 
     /* 外周座標目盛り */
     char num[16];
-    int lbl_off = (loaded_font_base > 0) ? loaded_font_base + 2 : 16;
     SDL_Color axis_hi = warp_select_mode
         ? th->accent_yellow
         : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green);
@@ -2428,14 +2445,22 @@ void render(SDL_Renderer *ren) {
         draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
     }
 
-    /* 右側サイドパネル */
-    int sx = ox + grid_px + lbl_off + 20;
-    int panel_w = win_w - sx - 16;
-    if (panel_w < 180) panel_w = 180;
+    /* 情報・操作パネル (横長:右側 / 縦長全画面:下部) */
+    int sx, sy, panel_w;
+    if (portrait) {
+        sx = 14;
+        sy = oy + grid_px + lbl_off + 10;
+        panel_w = win_w - 28;
+        if (panel_w < 200) panel_w = 200;
+    } else {
+        sx = ox + grid_px + lbl_off + 20;
+        sy = oy;
+        panel_w = win_w - sx - 16;
+        if (panel_w < 180) panel_w = 180;
+    }
 
     int line_sm = (loaded_font_base * 3) / 2;
     int line_md = (loaded_font_base * 2);
-    int sy = oy;
     char line[512];
 
     snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
@@ -3495,7 +3520,7 @@ int main(int argc, char *argv[]) {
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, DEFAULT_WIN_W, DEFAULT_WIN_H, win_flags);
     g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
 
-    update_fonts(DEFAULT_WIN_H);
+    update_fonts_for_size(DEFAULT_WIN_W, DEFAULT_WIN_H, false);
     if (!font_sm) {
         fprintf(stderr, "Font not found. Place a TTF font as font.ttf\n");
         return 1;
