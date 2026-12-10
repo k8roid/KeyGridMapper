@@ -53,9 +53,6 @@
     body {
       height: 100dvh;
     }
-    body.kgm-hide-header header {
-      display: none !important;
-    }
     @media (orientation: portrait) {
       :fullscreen header .kgm-header-note,
       :-webkit-full-screen header .kgm-header-note {
@@ -242,19 +239,8 @@
       }).observe(document.getElementById('canvas-wrap'));
     }
 
-    function kgmSetHeaderHidden(hide) {
-      if (hide) {
-        document.body.classList.add('kgm-hide-header');
-      } else {
-        document.body.classList.remove('kgm-hide-header');
-      }
-      setTimeout(kgmSyncCanvasSize, 20);
-      setTimeout(kgmSyncCanvasSize, 150);
-    }
-
     document.addEventListener('fullscreenchange', function() {
       if (!document.fullscreenElement && !document.webkitFullscreenElement) {
-        document.body.classList.remove('kgm-hide-header');
         if (typeof Module !== 'undefined' && Module.ccall) {
           try { Module.ccall('on_web_fullscreen_exited', null, [], []); } catch (e) {}
         }

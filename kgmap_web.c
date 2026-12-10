@@ -302,7 +302,7 @@ static char status_msg[256] = "Ready";
 static int input_mode = INPUT_NONE;
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
-static int fullscreen_stage = 0; /* 0:通常, 1:全画面(ヘッダーあり), 2:全画面(ヘッダーなし) */
+static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
 static bool header_adjust_mode = false; /* hキー: ヘッダー上部余白調整モード */
 static int header_top_pad = 0;          /* ヘッダー追加上部余白 (px: 0〜160) */
 
@@ -362,29 +362,6 @@ static void load_web_prefs(void) {
         apply_web_header_pad();
     }
 }
-#endif
-
-#ifdef __EMSCRIPTEN__
-static void sync_web_header_visibility(int stage) {
-    if (stage == 2) {
-        EM_ASM({
-            document.body.classList.add('kgm-hide-header');
-            if (typeof kgmSyncCanvasSize === 'function') {
-                setTimeout(kgmSyncCanvasSize, 20);
-                setTimeout(kgmSyncCanvasSize, 150);
-            }
-        });
-    } else {
-        EM_ASM({
-            document.body.classList.remove('kgm-hide-header');
-            if (typeof kgmSyncCanvasSize === 'function') {
-                setTimeout(kgmSyncCanvasSize, 20);
-                setTimeout(kgmSyncCanvasSize, 150);
-            }
-        });
-    }
-}
-
 #endif
 
 static FileListItem file_list[MAX_FILE_LIST];
@@ -3624,12 +3601,6 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_h:
                         header_adjust_mode = true;
-                        if (fullscreen_stage == 2) {
-                            fullscreen_stage = 1;
-#ifdef __EMSCRIPTEN__
-                            sync_web_header_visibility(1);
-#endif
-                        }
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "ヘッダー上余白調整: %dpx (↑↓:増減 / 0:リセット / Enter,Esc,h:完了)"
                                                     : "Adjust header top pad: %dpx (Up/Dn / 0:Reset / Enter,Esc,h:Done)",
@@ -3650,24 +3621,13 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_0:
                     case SDLK_KP_0:
-                        fullscreen_stage = (fullscreen_stage + 1) % 3;
-                        if (fullscreen_stage == 0) {
-                            SDL_SetWindowFullscreen(g_win, 0);
-                        } else if (fullscreen_stage == 1) {
-                            SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP);
-                        }
-#ifdef __EMSCRIPTEN__
-                        sync_web_header_visibility(fullscreen_stage);
-#endif
+                        fullscreen_stage = (fullscreen_stage == 0) ? 1 : 0;
+                        SDL_SetWindowFullscreen(g_win, fullscreen_stage ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
                         update_fullscreen_cursor(g_win, fullscreen_stage > 0);
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA
-                                     ? (fullscreen_stage == 0 ? "通常表示へ切替"
-                                        : (fullscreen_stage == 1 ? "全画面表示 (ヘッダーあり)"
-                                                                 : "全画面表示 (ヘッダーなし)"))
-                                     : (fullscreen_stage == 0 ? "Normal window mode"
-                                        : (fullscreen_stage == 1 ? "Fullscreen (Header ON)"
-                                                                 : "Fullscreen (Header OFF)")));
+                                     ? (fullscreen_stage == 0 ? "通常表示へ切替" : "全画面表示へ切替")
+                                     : (fullscreen_stage == 0 ? "Normal window mode" : "Fullscreen mode"));
                         break;
                     case SDLK_SPACE:
                         history_push();
@@ -3747,7 +3707,6 @@ EMSCRIPTEN_KEEPALIVE
 void on_web_fullscreen_exited(void) {
     fullscreen_stage = 0;
     load_web_prefs();
-    sync_web_header_visibility(0);
     if (g_win) update_fullscreen_cursor(g_win, false);
 }
 #endif
