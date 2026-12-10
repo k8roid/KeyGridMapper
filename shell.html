@@ -42,11 +42,25 @@
       justify-content: center;
       overflow: hidden;
     }
+    body {
+      height: 100dvh;
+    }
+    body:fullscreen header,
+    body:-webkit-full-screen header {
+      display: none !important;
+    }
+    body {
+      height: 100dvh;
+    }
+    body:fullscreen header,
+    body:-webkit-full-screen header {
+      display: none !important;
+    }
     canvas {
       display: block;
       outline: none;
-      max-width: 100%;
-      max-height: 100%;
+      width: 100%;
+      height: 100%;
     }
   </style>
 </head>
@@ -182,6 +196,56 @@
         kgmCancelIme();
       }
     }, true);
+  
+    // 画面リサイズ・全画面切替時に #canvas-wrap の実サイズへ SDL2 キャンバスを同期
+    function kgmSyncCanvasSize() {
+      var wrap = document.getElementById('canvas-wrap');
+      if (!wrap) return;
+      var rect = wrap.getBoundingClientRect();
+      var w = Math.floor(rect.width);
+      var h = Math.floor(rect.height);
+      if (w > 0 && h > 0 && typeof Module !== 'undefined' && Module.setCanvasSize) {
+        Module.setCanvasSize(w, h);
+      }
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function() {
+        kgmSyncCanvasSize();
+      }).observe(document.getElementById('canvas-wrap'));
+    }
+
+    document.addEventListener('fullscreenchange', function() {
+      setTimeout(kgmSyncCanvasSize, 50);
+      setTimeout(kgmSyncCanvasSize, 250);
+    });
+    window.addEventListener('resize', kgmSyncCanvasSize);
+
+  
+    // 画面リサイズ・全画面切替時に #canvas-wrap の実サイズへ SDL2 キャンバスを同期
+    function kgmSyncCanvasSize() {
+      var wrap = document.getElementById('canvas-wrap');
+      if (!wrap) return;
+      var rect = wrap.getBoundingClientRect();
+      var w = Math.floor(rect.width);
+      var h = Math.floor(rect.height);
+      if (w > 0 && h > 0 && typeof Module !== 'undefined' && Module.setCanvasSize) {
+        Module.setCanvasSize(w, h);
+      }
+    }
+
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(function() {
+        kgmSyncCanvasSize();
+      }).observe(document.getElementById('canvas-wrap'));
+    }
+
+    document.addEventListener('fullscreenchange', function() {
+      setTimeout(kgmSyncCanvasSize, 50);
+      setTimeout(kgmSyncCanvasSize, 250);
+    });
+    window.addEventListener('resize', kgmSyncCanvasSize);
+
   </script>
   {{{ SCRIPT }}}
 </body>
