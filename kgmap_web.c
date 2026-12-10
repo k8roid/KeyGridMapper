@@ -3203,6 +3203,10 @@ void on_web_canvas_resized(int w, int h) {
     if (g_win && w > 0 && h > 0) {
         SDL_SetWindowSize(g_win, w, h);
     }
+    SDL_Renderer *ren = g_win ? SDL_GetRenderer(g_win) : NULL;
+    if (ren && w > 0 && h > 0) {
+        SDL_RenderSetLogicalSize(ren, w, h);
+    }
 }
 static SDL_Renderer *g_ren = NULL;
 static bool g_running = true;
