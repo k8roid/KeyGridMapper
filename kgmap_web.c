@@ -2487,10 +2487,6 @@ void render(SDL_Renderer *ren) {
     int line_md = (loaded_font_base * 2);
     char line[512];
 
-    snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
-    draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
-    sy += line_md - 2;
-
     char disp_file[128];
     extract_display_name(current_file, disp_file, sizeof(disp_file));
 
@@ -2501,15 +2497,22 @@ void render(SDL_Renderer *ren) {
             : ((view_mode == MODE_FIRSTPERSON)
                 ? (ui_lang == LANG_JA ? "主観" : "1stP")
                 : (ui_lang == LANG_JA ? "俯瞰" : "Over")));
-    snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
-             APP_TITLE, disp_file, mode_tag,
-             ui_lang == LANG_JA ? "JA" : "EN",
-             ui_lang == LANG_JA ? th->name_ja : th->name_en);
-    draw_text(ren, font_xs, line, sx, sy,
-              warp_select_mode ? th->accent_yellow
-                               : (tp_mode ? th->accent_cyan
-                                          : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
-    sy += line_sm;
+
+    if (!portrait) {
+        snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
+        draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
+        sy += line_md - 2;
+
+        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+                 APP_TITLE, disp_file, mode_tag,
+                 ui_lang == LANG_JA ? "JA" : "EN",
+                 ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        draw_text(ren, font_xs, line, sx, sy,
+                  warp_select_mode ? th->accent_yellow
+                                   : (tp_mode ? th->accent_cyan
+                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+        sy += line_sm;
+    }
 
     if (ui_lang == LANG_JA) {
         snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
@@ -2694,7 +2697,8 @@ void render(SDL_Renderer *ren) {
     }
     sy += box_h + line_sm / 2;
 
-    int area_bottom = win_h - line_sm - 12;
+    int bottom_reserved = portrait ? (line_md + line_sm * 2 + 12) : (line_sm + 12);
+    int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
     if (input_mode == INPUT_LOAD_AS) {
@@ -2954,6 +2958,22 @@ void render(SDL_Renderer *ren) {
             draw_text(ren, font_sm, help[i], sx, sy, i == 0 ? th->text_main : th->text_sub);
             sy += line_sm;
         }
+    }
+
+    if (portrait) {
+        int foot_y = win_h - (line_md + line_sm * 2 + 8);
+        snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
+        draw_text(ren, font_md, line, sx, foot_y, th->accent_yellow);
+        foot_y += line_md - 2;
+
+        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+                 APP_TITLE, disp_file, mode_tag,
+                 ui_lang == LANG_JA ? "JA" : "EN",
+                 ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        draw_text(ren, font_xs, line, sx, foot_y,
+                  warp_select_mode ? th->accent_yellow
+                                   : (tp_mode ? th->accent_cyan
+                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
     }
 
     draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
