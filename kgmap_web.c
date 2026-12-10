@@ -280,7 +280,9 @@ static int undo_pos = 0;
 static TTF_Font *font_xs = NULL;
 static TTF_Font *font_sm = NULL;
 static TTF_Font *font_md = NULL;
+static TTF_Font *font_axis = NULL;
 static int loaded_font_base = 0;
+static int loaded_axis_pt = 0;
 
 static int ui_lang = LANG_JA;
 static int ui_theme = THEME_DARK;
@@ -854,11 +856,27 @@ static void update_fonts_for_size(int win_w, int win_h, bool portrait) {
     if (font_xs) TTF_CloseFont(font_xs);
     if (font_sm) TTF_CloseFont(font_sm);
     if (font_md) TTF_CloseFont(font_md);
+    if (font_axis) TTF_CloseFont(font_axis);
 
     font_xs = open_best_font((base * 11) / 14);
     font_sm = open_best_font(base);
     font_md = open_best_font((base * 18) / 14);
     loaded_font_base = base;
+}
+
+static TTF_Font *get_axis_font(int cell_px, int lbl_off) {
+    int pt_by_cell = (cell_px * 74) / 100;
+    int pt_by_lbl  = (lbl_off * 82) / 100;
+    int pt = (pt_by_cell < pt_by_lbl) ? pt_by_cell : pt_by_lbl;
+    int min_pt = (loaded_font_base * 11) / 14;
+    if (pt < min_pt) pt = min_pt;
+    if (pt > 26) pt = 26;
+    if (pt != loaded_axis_pt || !font_axis) {
+        if (font_axis) TTF_CloseFont(font_axis);
+        font_axis = open_best_font(pt);
+        loaded_axis_pt = pt;
+    }
+    return font_axis ? font_axis : font_xs;
 }
 
 static void utf8_pop_back(char *str) {
@@ -2345,7 +2363,7 @@ void render(SDL_Renderer *ren) {
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 
-    int lbl_off = (loaded_font_base > 0) ? loaded_font_base + 2 : 16;
+    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 4 : loaded_font_base + 6) : 18;
     int cell_px, grid_px, ox, oy;
 
     if (portrait) {
@@ -2375,6 +2393,7 @@ void render(SDL_Renderer *ren) {
 
     /* 外周座標目盛り */
     char num[16];
+    TTF_Font *ax_font = get_axis_font(cell_px, lbl_off);
     SDL_Color axis_hi = warp_select_mode
         ? th->accent_yellow
         : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green);
@@ -2382,17 +2401,17 @@ void render(SDL_Renderer *ren) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
         if (!portrait) {
-            draw_text_centered(ren, font_xs, num, tx, oy - lbl_off, cell_px, lbl_off,
+            draw_text_centered(ren, ax_font, num, tx, oy - lbl_off - 1, cell_px, lbl_off,
                                (i == map.cx) ? axis_hi : th->text_dim);
         }
-        draw_text_centered(ren, font_xs, num, tx, oy + grid_px + 2, cell_px, lbl_off,
+        draw_text_centered(ren, ax_font, num, tx, oy + grid_px + 2, cell_px, lbl_off,
                            (i == map.cx) ? axis_hi : th->text_dim);
 
         int ty = oy + (sz - 1 - i) * cell_px;
-        draw_text_centered(ren, font_xs, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
+        draw_text_centered(ren, ax_font, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
                            (i == map.cy) ? axis_hi : th->text_dim);
         if (!portrait) {
-            draw_text_centered(ren, font_xs, num, ox + grid_px + 4, ty, lbl_off, cell_px,
+            draw_text_centered(ren, ax_font, num, ox + grid_px + 4, ty, lbl_off, cell_px,
                                (i == map.cy) ? axis_hi : th->text_dim);
         }
     }
