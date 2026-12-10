@@ -45,8 +45,7 @@
     body {
       height: 100dvh;
     }
-    body:fullscreen header,
-    body:-webkit-full-screen header {
+    body.kgm-hide-header header {
       display: none !important;
     }
     body {
@@ -215,7 +214,23 @@
       }).observe(document.getElementById('canvas-wrap'));
     }
 
+    function kgmSetHeaderHidden(hide) {
+      if (hide) {
+        document.body.classList.add('kgm-hide-header');
+      } else {
+        document.body.classList.remove('kgm-hide-header');
+      }
+      setTimeout(kgmSyncCanvasSize, 20);
+      setTimeout(kgmSyncCanvasSize, 150);
+    }
+
     document.addEventListener('fullscreenchange', function() {
+      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+        document.body.classList.remove('kgm-hide-header');
+        if (typeof Module !== 'undefined' && Module.ccall) {
+          try { Module.ccall('on_web_fullscreen_exited', null, [], []); } catch (e) {}
+        }
+      }
       setTimeout(kgmSyncCanvasSize, 50);
       setTimeout(kgmSyncCanvasSize, 250);
     });

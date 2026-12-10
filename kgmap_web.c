@@ -302,7 +302,18 @@ static char status_msg[256] = "Ready";
 static int input_mode = INPUT_NONE;
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
-static bool is_fullscreen = false;
+static int fullscreen_stage = 0; /* 0:通常, 1:全画面(ヘッダーあり), 2:全画面(ヘッダーなし) */
+
+#ifdef __EMSCRIPTEN__
+static void sync_web_header_visibility(int stage) {
+    EM_ASM({
+        if (typeof kgmSetHeaderHidden === 'function') {
+            kgmSetHeaderHidden($0 === 2);
+        }
+    }, stage);
+}
+
+#endif
 
 static FileListItem file_list[MAX_FILE_LIST];
 static int file_list_count = 0;
@@ -2275,7 +2286,7 @@ void render(SDL_Renderer *ren) {
     int win_w = DEFAULT_WIN_W;
     int win_h = DEFAULT_WIN_H;
     SDL_GetRendererOutputSize(ren, &win_w, &win_h);
-    bool portrait = is_fullscreen && (win_h > win_w);
+    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
     update_fonts_for_size(win_w, win_h, portrait);
 
     SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
@@ -3416,9 +3427,24 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_0:
                     case SDLK_KP_0:
-                        is_fullscreen = !is_fullscreen;
-                        SDL_SetWindowFullscreen(g_win, is_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                        update_fullscreen_cursor(g_win, is_fullscreen);
+                        fullscreen_stage = (fullscreen_stage + 1) % 3;
+                        if (fullscreen_stage == 0) {
+                            SDL_SetWindowFullscreen(g_win, 0);
+                        } else if (fullscreen_stage == 1) {
+                            SDL_SetWindowFullscreen(g_win, SDL_WINDOW_FULLSCREEN_DESKTOP);
+                        }
+#ifdef __EMSCRIPTEN__
+                        sync_web_header_visibility(fullscreen_stage);
+#endif
+                        update_fullscreen_cursor(g_win, fullscreen_stage > 0);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA
+                                     ? (fullscreen_stage == 0 ? "通常表示へ切替"
+                                        : (fullscreen_stage == 1 ? "全画面表示 (ヘッダーあり)"
+                                                                 : "全画面表示 (ヘッダーなし)"))
+                                     : (fullscreen_stage == 0 ? "Normal window mode"
+                                        : (fullscreen_stage == 1 ? "Fullscreen (Header ON)"
+                                                                 : "Fullscreen (Header OFF)")));
                         break;
                     case SDLK_SPACE:
                         history_push();
@@ -3492,6 +3518,15 @@ static void process_event(SDL_Event *ev_ptr) {
         }
     g_running = running;
 }
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+void on_web_fullscreen_exited(void) {
+    fullscreen_stage = 0;
+    sync_web_header_visibility(0);
+    if (g_win) update_fullscreen_cursor(g_win, false);
+}
+#endif
 
 static void main_loop_step(void) {
     SDL_Event ev;

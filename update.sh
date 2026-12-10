@@ -13,7 +13,7 @@ emcc -O1 kgmap_web.c -o index.html \
   -sALLOW_MEMORY_GROWTH=1 \
   -sFORCE_FILESYSTEM=1 \
   -lidbfs.js \
-  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel"]' \
+  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel","_on_web_fullscreen_exited"]' \
   -sEXPORTED_RUNTIME_METHODS='["ccall","UTF8ToString","FS","IDBFS"]'
 
 echo "=== 2. Copying artifacts to docs/ ==="
