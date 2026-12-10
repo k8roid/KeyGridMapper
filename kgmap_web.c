@@ -3197,6 +3197,13 @@ static bool is_modifier_key(SDL_Keycode k) {
 }
 
 static SDL_Window *g_win = NULL;
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_canvas_resized(int w, int h) {
+    if (g_win && w > 0 && h > 0) {
+        SDL_SetWindowSize(g_win, w, h);
+    }
+}
 static SDL_Renderer *g_ren = NULL;
 static bool g_running = true;
 
