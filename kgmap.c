@@ -1432,67 +1432,15 @@ static void step_forward(int delta) {
 
 void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SDL_Color col) {
     if (!f || !str || !str[0]) return;
-
-    if (strchr(str, '\\') == NULL) {
-        SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
-        if (!surf) return;
-        SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
-        if (tex) {
-            SDL_Rect dst = {x, y, surf->w, surf->h};
-            SDL_RenderCopy(ren, tex, NULL, &dst);
-            SDL_DestroyTexture(tex);
-        }
-        SDL_FreeSurface(surf);
-        return;
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
+    if (!surf) return;
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
+    if (tex) {
+        SDL_Rect dst = {x, y, surf->w, surf->h};
+        SDL_RenderCopy(ren, tex, NULL, &dst);
+        SDL_DestroyTexture(tex);
     }
-
-    int char_w = 8, char_h = 16;
-    TTF_SizeUTF8(f, " ", &char_w, &char_h);
-    int ascent = TTF_FontAscent(f);
-    int cur_x = x;
-    const char *p = str;
-
-    while (*p) {
-        const char *bs = strchr(p, '\\');
-        size_t seg_len = bs ? (size_t)(bs - p) : strlen(p);
-        if (seg_len > 0) {
-            char seg[512];
-            if (seg_len >= sizeof(seg)) seg_len = sizeof(seg) - 1;
-            memcpy(seg, p, seg_len);
-            seg[seg_len] = '\0';
-
-            SDL_Surface *surf = TTF_RenderUTF8_Blended(f, seg, col);
-            if (surf) {
-                SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
-                if (tex) {
-                    SDL_Rect dst = {cur_x, y, surf->w, surf->h};
-                    SDL_RenderCopy(ren, tex, NULL, &dst);
-                    SDL_DestroyTexture(tex);
-                }
-                cur_x += surf->w;
-                SDL_FreeSurface(surf);
-            }
-        }
-        if (!bs) break;
-
-        /* 半角1文字分の幅・ベースラインに合わせて斜線を描画 */
-        int pad_x = char_w / 5;
-        if (pad_x < 1) pad_x = 1;
-        int x0 = cur_x + pad_x;
-        int x1 = cur_x + char_w - pad_x;
-        int y0 = y + (ascent * 2) / 10;
-        int y1 = y + ascent;
-        if (x1 <= x0) x1 = x0 + 1;
-        if (y1 <= y0) y1 = y0 + 1;
-
-        SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, col.a);
-        SDL_RenderDrawLine(ren, x0, y0, x1, y1);
-        if (char_w >= 9) {
-            SDL_RenderDrawLine(ren, x0 + 1, y0, x1 + 1, y1);
-        }
-        cur_x += char_w;
-        p = bs + 1;
-    }
+    SDL_FreeSurface(surf);
 }
 
 static void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
