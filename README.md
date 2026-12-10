@@ -23,17 +23,20 @@ KeyGridMapper/
 ├── kgmap.c          # ローカル版ソースコード (Pomera DM250 / Linux / Windows)
 ├── kgmap_web.c      # WebAssembly版ソースコード (Emscripten)
 ├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM入出力UI）
-├── webfont.ttf      # WebAssembly版ビルド用（--preload-file）フォント（任意）
+├── localfont.ttf    # ローカル版（kgmap.c）用デフォルトフォント
+├── webfont.ttf      # WebAssembly版ビルド用（--preload-file）デフォルトフォント
 ├── update.sh        # Web版ビルド＆GitHub Pagesデプロイ用スクリプト
 └── docs/            # GitHub Pages 公開用ビルド成果物 (index.html, .js, .wasm, .data)
 ```
 
 ## 🛠️ ビルド方法（ローカル版：Pomera DM250 / Linux / Windows）
 
-### フォントのカスタマイズ
+### フォントの変更・カスタマイズ
 
-- **ローカル版（`kgmap.c`）**: 実行ファイルと同じディレクトリ（またはカレントディレクトリ）にお好みの TrueType フォントを **`localfont.ttf`** という名前で配置すると、起動時にそのフォントが最優先で使用されます。`localfont.ttf` が置かれていない場合は、OS にインストールされているシステム標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用します。
-- **Web版（`kgmap_web.c`）**: ビルド時にお好みの TrueType フォントを **`webfont.ttf`** という名前でプロジェクトルートに配置してビルド（`--preload-file webfont.ttf`）すると、ブラウザ版の表示フォントとして仮想ファイルシステムに同梱されます。
+ローカル版用の **`localfont.ttf`** と Web版用の **`webfont.ttf`** があらかじめ同梱されています。お好みの TrueType フォントを使いたい場合は、それぞれのファイル名で上書き差し替えを行ってください。
+
+- **ローカル版（`kgmap.c`）**: 実行ファイルと同じディレクトリ（またはカレントディレクトリ）の **`localfont.ttf`** を最優先で読み込みます。差し替えるだけで好みのフォントに変更でき、`localfont.ttf` を削除した場合は OS 標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用します。
+- **Web版（`kgmap_web.c`）**: プロジェクトルートの **`webfont.ttf`** を差し替えてからビルド（`--preload-file webfont.ttf`）すると、ブラウザ版の表示フォントとして仮想ファイルシステムに同梱されます。
 
 ### 1. Pomera DM250 / Debian・Ubuntu 系 Linux
 
