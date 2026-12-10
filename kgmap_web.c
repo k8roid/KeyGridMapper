@@ -3298,12 +3298,6 @@ static void process_event(SDL_Event *ev_ptr) {
                     perform_undo();
                 } else if (k == SDLK_y) {
                     perform_redo();
-#ifdef __EMSCRIPTEN__
-                } else if (k == SDLK_e) {
-                    export_current_kgm();
-                } else if (k == SDLK_i) {
-                    web_trigger_import();
-#endif
                 }
             } else if (!shift && (k == SDLK_BACKSLASH ||
                                   sc == SDL_SCANCODE_INTERNATIONAL1 ||

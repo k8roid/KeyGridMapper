@@ -8970,9 +8970,7 @@ var wasmImports = {
   /** @export */
   invoke_viiii,
   /** @export */
-  web_trigger_export,
-  /** @export */
-  web_trigger_import
+  web_trigger_export
 };
 
 function invoke_viiii(index,a1,a2,a3,a4) {
