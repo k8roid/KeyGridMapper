@@ -2313,14 +2313,15 @@ void render(SDL_Renderer *ren) {
 
     if (portrait) {
         int pad_x = lbl_off + 8;
+        int top_margin = lbl_off + 14;
         int max_grid_w = win_w - pad_x * 2;
-        int max_grid_h = (win_h * 56) / 100 - (lbl_off * 2 + 12);
+        int max_grid_h = (win_h * 56) / 100 - (top_margin + lbl_off + 8);
         int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
         cell_px = avail_px / sz;
         if (cell_px < 12) cell_px = 12;
         grid_px = cell_px * sz;
         ox = (win_w - grid_px) / 2;
-        oy = lbl_off + 6;
+        oy = top_margin;
     } else {
         int margin_x = win_w / 28;
         int margin_y = win_h / 18;
