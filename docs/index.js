@@ -29,7 +29,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: C:/msys64/tmp/tmplwm1t0z5.js
+// include: C:/msys64/tmp/tmpjpt4hxej.js
 
   if (!Module['expectedDataFileDownloads']) Module['expectedDataFileDownloads'] = 0;
   Module['expectedDataFileDownloads']++;
@@ -156,7 +156,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
   })();
 
-// end include: C:/msys64/tmp/tmplwm1t0z5.js
+// end include: C:/msys64/tmp/tmpjpt4hxej.js
 
 
 var programArgs = [];
@@ -8442,6 +8442,7 @@ var _on_web_import_complete,
   _on_web_text_cancel,
   _on_web_idbfs_ready,
   _on_web_canvas_resized,
+  _on_web_symbol_key,
   _on_web_fullscreen_exited,
   _main,
   _malloc,
@@ -8463,6 +8464,7 @@ function assignWasmExports(wasmExports) {
   _on_web_text_cancel = Module['_on_web_text_cancel'] = wasmExports['on_web_text_cancel'];
   _on_web_idbfs_ready = Module['_on_web_idbfs_ready'] = wasmExports['on_web_idbfs_ready'];
   _on_web_canvas_resized = Module['_on_web_canvas_resized'] = wasmExports['on_web_canvas_resized'];
+  _on_web_symbol_key = Module['_on_web_symbol_key'] = wasmExports['on_web_symbol_key'];
   _on_web_fullscreen_exited = Module['_on_web_fullscreen_exited'] = wasmExports['on_web_fullscreen_exited'];
   _main = Module['_main'] = wasmExports['__main_argc_argv'];
   _malloc = wasmExports['malloc'];

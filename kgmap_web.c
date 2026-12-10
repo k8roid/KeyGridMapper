@@ -3796,6 +3796,33 @@ static void process_event(SDL_Event *ev_ptr) {
 
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
+int on_web_symbol_key(const char *key_str) {
+    if (!key_str || !key_str[0]) return 0;
+    if (input_mode != INPUT_NONE) return 0;
+    if (strcmp(key_str, "]") == 0) {
+        toggle_pending_wall(PENDING_DOOR);
+        return 1;
+    } else if (strcmp(key_str, "[") == 0) {
+        toggle_pending_wall(PENDING_SECRET);
+        return 1;
+    } else if (strcmp(key_str, "\\") == 0 || strcmp(key_str, "\xC2\xA5") == 0) {
+        toggle_pending_wall(PENDING_ONEWAY_FWD);
+        return 1;
+    } else if (strcmp(key_str, "/") == 0) {
+        toggle_pending_wall(PENDING_ONEWAY_REV);
+        return 1;
+    } else if (strcmp(key_str, ":") == 0) {
+        toggle_pending_wall(PENDING_GRATE);
+        return 1;
+    } else if (strcmp(key_str, "@") == 0) {
+        if (pending_wall != PENDING_NONE) pending_wall = PENDING_NONE;
+        toggle_floor_tile(TILE_SPINNER);
+        return 1;
+    }
+    return 0;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void on_web_fullscreen_exited(void) {
     fullscreen_stage = 0;
     load_web_prefs();
