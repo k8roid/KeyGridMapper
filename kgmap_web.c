@@ -321,7 +321,10 @@ static void save_web_prefs(void) {
 
 static void apply_web_header_pad(void) {
     EM_ASM({
-        document.documentElement.style.setProperty('--kgm-header-top-pad', $0 + 'px');
+        var pos = ($0 > 0) ? $0 : 0;
+        var neg = ($0 < 0) ? $0 : 0;
+        document.documentElement.style.setProperty('--kgm-header-top-pad', pos + 'px');
+        document.documentElement.style.setProperty('--kgm-header-neg-margin', neg + 'px');
         if (typeof kgmSyncCanvasSize === 'function') {
             setTimeout(kgmSyncCanvasSize, 20);
             setTimeout(kgmSyncCanvasSize, 120);
@@ -354,7 +357,7 @@ static void load_web_prefs(void) {
     if (loaded_theme >= 0 && loaded_theme < THEME_MAX) {
         ui_theme = loaded_theme;
     }
-    if (loaded_pad >= 0 && loaded_pad <= 160) {
+    if (loaded_pad >= -60 && loaded_pad <= 160) {
         header_top_pad = loaded_pad;
         apply_web_header_pad();
     }
@@ -3247,7 +3250,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (is_modifier_key(k)) return;
                 if (k == SDLK_UP) {
                     header_top_pad -= 4;
-                    if (header_top_pad < 0) header_top_pad = 0;
+                    if (header_top_pad < -60) header_top_pad = -60;
 #ifdef __EMSCRIPTEN__
                     apply_web_header_pad();
                     save_web_prefs();
