@@ -306,11 +306,23 @@ static int fullscreen_stage = 0; /* 0:通常, 1:全画面(ヘッダーあり), 2
 
 #ifdef __EMSCRIPTEN__
 static void sync_web_header_visibility(int stage) {
-    EM_ASM({
-        if (typeof kgmSetHeaderHidden === 'function') {
-            kgmSetHeaderHidden($0 === 2);
-        }
-    }, stage);
+    if (stage == 2) {
+        EM_ASM({
+            document.body.classList.add('kgm-hide-header');
+            if (typeof kgmSyncCanvasSize === 'function') {
+                setTimeout(kgmSyncCanvasSize, 20);
+                setTimeout(kgmSyncCanvasSize, 150);
+            }
+        });
+    } else {
+        EM_ASM({
+            document.body.classList.remove('kgm-hide-header');
+            if (typeof kgmSyncCanvasSize === 'function') {
+                setTimeout(kgmSyncCanvasSize, 20);
+                setTimeout(kgmSyncCanvasSize, 150);
+            }
+        });
+    }
 }
 
 #endif
