@@ -2349,15 +2349,16 @@ void render(SDL_Renderer *ren) {
     int cell_px, grid_px, ox, oy;
 
     if (portrait) {
-        int pad_x = lbl_off + 8;
-        int top_margin = lbl_off + 14;
-        int max_grid_w = win_w - pad_x * 2;
-        int max_grid_h = (win_h * 56) / 100 - (top_margin + lbl_off + 8);
+        int left_pad = lbl_off + 8;
+        int right_pad = 8;
+        int top_margin = 8;
+        int max_grid_w = win_w - (left_pad + right_pad);
+        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
         int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
         cell_px = avail_px / sz;
         if (cell_px < 12) cell_px = 12;
         grid_px = cell_px * sz;
-        ox = (win_w - grid_px) / 2;
+        ox = left_pad + (max_grid_w - grid_px) / 2;
         oy = top_margin;
     } else {
         int margin_x = win_w / 28;
@@ -2380,16 +2381,20 @@ void render(SDL_Renderer *ren) {
     for (int i = 0; i < sz; i++) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
-        draw_text_centered(ren, font_xs, num, tx, oy - lbl_off, cell_px, lbl_off,
-                           (i == map.cx) ? axis_hi : th->text_dim);
+        if (!portrait) {
+            draw_text_centered(ren, font_xs, num, tx, oy - lbl_off, cell_px, lbl_off,
+                               (i == map.cx) ? axis_hi : th->text_dim);
+        }
         draw_text_centered(ren, font_xs, num, tx, oy + grid_px + 2, cell_px, lbl_off,
                            (i == map.cx) ? axis_hi : th->text_dim);
 
         int ty = oy + (sz - 1 - i) * cell_px;
         draw_text_centered(ren, font_xs, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
                            (i == map.cy) ? axis_hi : th->text_dim);
-        draw_text_centered(ren, font_xs, num, ox + grid_px + 4, ty, lbl_off, cell_px,
-                           (i == map.cy) ? axis_hi : th->text_dim);
+        if (!portrait) {
+            draw_text_centered(ren, font_xs, num, ox + grid_px + 4, ty, lbl_off, cell_px,
+                               (i == map.cy) ? axis_hi : th->text_dim);
+        }
     }
 
     /* グリッド描画 */
