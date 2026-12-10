@@ -228,9 +228,8 @@
       var wrap = document.getElementById('canvas-wrap');
       if (!wrap) return;
       var rect = wrap.getBoundingClientRect();
-      var dpr = window.devicePixelRatio || 1;
-      var w = Math.floor(rect.width * dpr);
-      var h = Math.floor(rect.height * dpr);
+      var w = Math.floor(rect.width);
+      var h = Math.floor(rect.height);
       var c = document.getElementById('canvas');
       if (w > 0 && h > 0 && typeof Module !== 'undefined') {
         if (Module.setCanvasSize) Module.setCanvasSize(w, h);

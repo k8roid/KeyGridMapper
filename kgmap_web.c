@@ -2444,7 +2444,7 @@ void render(SDL_Renderer *ren) {
     } else {
         int margin_left = lbl_off + 8;
         int margin_top = 4;
-        int margin_bottom = lbl_off + 2;
+        int margin_bottom = lbl_off + 12;
         int max_grid_h = win_h - margin_top - margin_bottom;
         int max_grid_w = (win_w * 61) / 100 - margin_left;
         int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
@@ -3202,10 +3202,6 @@ EMSCRIPTEN_KEEPALIVE
 void on_web_canvas_resized(int w, int h) {
     if (g_win && w > 0 && h > 0) {
         SDL_SetWindowSize(g_win, w, h);
-    }
-    SDL_Renderer *ren = g_win ? SDL_GetRenderer(g_win) : NULL;
-    if (ren && w > 0 && h > 0) {
-        SDL_RenderSetLogicalSize(ren, w, h);
     }
 }
 static SDL_Renderer *g_ren = NULL;
