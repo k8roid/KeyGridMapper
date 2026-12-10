@@ -1106,7 +1106,7 @@ void on_web_export_request(void) {
 static void web_open_text_input(const char *label, const char *initial) {
     snprintf(input_buf, sizeof(input_buf), "%s",
              ui_lang == LANG_JA ? "(上部入力欄で入力中)" : "(Typing in top bar)");
-    MAIN_THREAD_EM_ASM({
+    EM_ASM({
         if (typeof kgmOpenImeInput === 'function') {
             kgmOpenImeInput(UTF8ToString($0), UTF8ToString($1));
         }
