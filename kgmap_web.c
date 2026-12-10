@@ -2514,47 +2514,88 @@ void render(SDL_Renderer *ren) {
         sy += line_sm;
     }
 
-    if (ui_lang == LANG_JA) {
-        snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
+    if (portrait) {
+        SDL_Color pos_col = th->accent_green;
+        if (warp_select_mode) {
+            pos_col = th->accent_yellow;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF ワープ先:(E%02d,N%02d) [元:E%02d,N%02d]",
+                         f + 1, map.cx, map.cy, warp_orig_x, warp_orig_y);
+            } else {
+                snprintf(line, sizeof(line), "B%dF WarpTo:(E%02d,N%02d) [From:E%02d,N%02d]",
+                         f + 1, map.cx, map.cy, warp_orig_x, warp_orig_y);
+            }
+        } else if (tp_mode) {
+            pos_col = cur_c->visited ? th->accent_cyan : th->accent_red;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF 目的:(E%02d,N%02d) [起点:B%dF]",
+                         f + 1, map.cx, map.cy, tp_orig_f + 1);
+            } else {
+                snprintf(line, sizeof(line), "B%dF Dest:(E%02d,N%02d) [Orig:B%dF]",
+                         f + 1, map.cx, map.cy, tp_orig_f + 1);
+            }
+        } else if (view_mode == MODE_FIRSTPERSON) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) 向:%s",
+                         f + 1, sz, sz, map.cx, map.cy, DIR_NAMES_JA[map.dir]);
+            } else {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) Dir:%c",
+                         f + 1, sz, sz, map.cx, map.cy, DIR_CHARS[map.dir]);
+            }
+        } else {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) [9:主観]",
+                         f + 1, sz, sz, map.cx, map.cy);
+            } else {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) [9:1stP]",
+                         f + 1, sz, sz, map.cx, map.cy);
+            }
+        }
+        draw_text(ren, font_md, line, sx, sy, pos_col);
+        sy += line_md;
     } else {
-        snprintf(line, sizeof(line), "Floor: B%dF   Size: %dx%d", f + 1, sz, sz);
-    }
-    draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
+        } else {
+            snprintf(line, sizeof(line), "Floor: B%dF   Size: %dx%d", f + 1, sz, sz);
+        }
+        draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
 
-    if (warp_select_mode) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
-                     map.cx, map.cy, warp_orig_x, warp_orig_y);
+        if (warp_select_mode) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
+                         map.cx, map.cy, warp_orig_x, warp_orig_y);
+            } else {
+                snprintf(line, sizeof(line), "WarpTo: (E%02d, N%02d) [From:E%02d,N%02d]",
+                         map.cx, map.cy, warp_orig_x, warp_orig_y);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
+        } else if (tp_mode) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "目的: (E%02d, N%02d) [起点:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+            } else {
+                snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+            }
+            draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
+        } else if (view_mode == MODE_FIRSTPERSON) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
+                         map.cx, map.cy, DIR_NAMES_JA[map.dir]);
+            } else {
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) Dir:%c",
+                         map.cx, map.cy, DIR_CHARS[map.dir]);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_green);
         } else {
-            snprintf(line, sizeof(line), "WarpTo: (E%02d, N%02d) [From:E%02d,N%02d]",
-                     map.cx, map.cy, warp_orig_x, warp_orig_y);
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
+            } else {
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_green);
         }
-        draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
-    } else if (tp_mode) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "目的: (E%02d, N%02d) [起点:B%dF]", map.cx, map.cy, tp_orig_f + 1);
-        } else {
-            snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
-        }
-        draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
-    } else if (view_mode == MODE_FIRSTPERSON) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
-                     map.cx, map.cy, DIR_NAMES_JA[map.dir]);
-        } else {
-            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) Dir:%c",
-                     map.cx, map.cy, DIR_CHARS[map.dir]);
-        }
-        draw_text(ren, font_md, line, sx, sy, th->accent_green);
-    } else {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
-        } else {
-            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
-        }
-        draw_text(ren, font_md, line, sx, sy, th->accent_green);
+        sy += line_md;
     }
-    sy += line_md;
 
     if (!warp_select_mode && has_valid_warp_dest(f, map.cx, map.cy)) {
         const WarpDest *wd = &map.warps[f][map.cy][map.cx];
