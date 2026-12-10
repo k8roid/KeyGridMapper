@@ -17,7 +17,6 @@
   #include <windows.h>
 #else
   #include <dirent.h>
-  #include <unistd.h>
 #endif
 
 #define APP_TITLE "KeyGridMapper"
@@ -2921,75 +2920,7 @@ static bool is_modifier_key(SDL_Keycode k) {
             k == SDLK_CAPSLOCK || k == SDLK_NUMLOCKCLEAR);
 }
 
-static bool is_pomera_env = false;
-
-static bool detect_pomera_runtime(int argc, char *argv[]) {
-#ifdef POMERA_BUILD
-    bool detected = true;
-#else
-    bool detected = false;
-#endif
-
-#if defined(__linux__) && defined(__arm__)
-    if (!detected) {
-        FILE *fp = fopen("/proc/device-tree/model", "rb");
-        if (fp) {
-            char buf[256] = {0};
-            size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
-            fclose(fp);
-            for (size_t i = 0; i < n; i++) {
-                if (buf[i] == '\0') buf[i] = ' ';
-            }
-            if (strstr(buf, "DM200") || strstr(buf, "DM250") ||
-                strstr(buf, "pomera") || strstr(buf, "Pomera") ||
-                strstr(buf, "rk312") || strstr(buf, "i.MX6 SoloLite")) {
-                detected = true;
-            }
-        }
-    }
-    if (!detected) {
-        FILE *fp = fopen("/proc/cpuinfo", "r");
-        if (fp) {
-            char line[256];
-            while (fgets(line, sizeof(line), fp)) {
-                if (strncmp(line, "Hardware", 8) == 0 &&
-                    (strstr(line, "i.MX6") || strstr(line, "RK312"))) {
-                    detected = true;
-                    break;
-                }
-            }
-            fclose(fp);
-        }
-    }
-    if (!detected) {
-        if (access("/sys/class/power_supply/rk818-charger", F_OK) == 0 ||
-            access("/sys/class/power_supply/rk818-battery", F_OK) == 0) {
-            detected = true;
-        }
-    }
-#endif
-
-    const char *env = getenv("KGMAP_POMERA");
-    if (env) {
-        if (strcmp(env, "1") == 0 || strcmp(env, "true") == 0 || strcmp(env, "TRUE") == 0) {
-            detected = true;
-        } else if (strcmp(env, "0") == 0 || strcmp(env, "false") == 0 || strcmp(env, "FALSE") == 0) {
-            detected = false;
-        }
-    }
-
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--pomera") == 0) {
-            detected = true;
-        } else if (strcmp(argv[i], "--no-pomera") == 0) {
-            detected = false;
-        }
-    }
-    return detected;
-}
-
 int main(int argc, char *argv[]) {
-    is_pomera_env = detect_pomera_runtime(argc, argv);
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
 
     if (SDL_Init(SDL_INIT_VIDEO) < 0) return 1;
@@ -3003,6 +2934,9 @@ int main(int argc, char *argv[]) {
         win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
         is_fullscreen = true;
     }
+#elif defined(__linux__)
+    win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
+    is_fullscreen = true;
 #endif
 
     SDL_Window *win = SDL_CreateWindow(APP_TITLE,
@@ -3016,14 +2950,8 @@ int main(int argc, char *argv[]) {
     }
 
     init_map(20);
-    const char *init_path = NULL;
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--pomera") == 0 || strcmp(argv[i], "--no-pomera") == 0) continue;
-        init_path = argv[i];
-        break;
-    }
-    if (init_path) {
-        normalize_filepath(init_path, current_file, sizeof(current_file));
+    if (argc > 1) {
+        normalize_filepath(argv[1], current_file, sizeof(current_file));
     } else {
         normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
     }
