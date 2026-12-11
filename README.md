@@ -49,11 +49,15 @@ gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
 ```
 
 **起動方法:**
-```bash
-./kgmap
-# またはファイル指定で起動
-./kgmap dungeon1.kgm
-```
+* **X11（Xfce 等）からの起動**: X11 セッション上のターミナル、または下記のアプリケーションメニュー登録（`.desktop`）から起動します。
+  ```bash
+  ./kgmap
+  # またはファイル指定で起動
+  ./kgmap dungeon1.kgm
+  ```
+* **注意事項（SSH 接続時・DRM 権限警告について）**:
+  * SSH セッション（`DISPLAY` が未設定の TTY 環境）から直接 `./kgmap` を実行すると、画面出力やキーボード入力が結びつかず待機状態になるため、必ず X11 環境上から起動してください。
+  * 起動時に `failed to open /dev/dri/renderD128: Permission denied` と出力されることがありますが、X11 上の動作自体には影響ありません。メッセージを解消したい場合は `sudo usermod -aG render $USER` を実行し、再ログインしてください。
 
 **X11（Xfce 等）のアプリケーションメニューへ登録する場合:**
 メニューから直接起動する場合でも同梱の `localfont.ttf` や保存データを正しく参照できるよう、`Path` にビルドしたディレクトリを指定した `.desktop` ファイルを作成します（以下は `~/src/KeyGridMapper` に配置した例です）。
