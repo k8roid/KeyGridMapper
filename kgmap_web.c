@@ -2490,7 +2490,7 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
     } else {
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "壁/床2タッチ: Shift+矢 / d(扉) o(一方) i(格子) c(床) -> 矢印");
+            snprintf(line, sizeof(line), "壁/床2打: Shift+矢 / d扉 o一方 i格子 c床 -> 矢");
         } else {
             snprintf(line, sizeof(line), "2-Touch: Shift+Arr / d(Door) o(1Way) i(Grate) c(Conv) -> Arr");
         }
