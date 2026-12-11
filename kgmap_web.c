@@ -2805,7 +2805,11 @@ void render(SDL_Renderer *ren) {
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys2, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys3, sx, sy, th->text_sub); }
     } else if (view_mode == MODE_FIRSTPERSON && !fp_show_help && area_h > 60) {
-        render_first_person_view(ren, sx, sy, panel_w, area_h);
+        /* 縦画面で3Dビューが縦長になりすぎないよう Pomera(1280x768) 相当の比率を上限にする */
+        int fp_h = area_h;
+        int max_fp_h = (panel_w * 94) / 100;
+        if (fp_h > max_fp_h) fp_h = max_fp_h;
+        render_first_person_view(ren, sx, sy, panel_w, fp_h);
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         const char *help_fp_en[] = {
             "[1st-Person Keys] (Tab: 3D View)",
