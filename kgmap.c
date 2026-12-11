@@ -307,8 +307,6 @@ static int input_mode = INPUT_NONE;
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
 static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
-static bool header_adjust_mode = false; /* hキー: ヘッダー上部余白調整モード */
-static int header_top_pad = 0;          /* ヘッダー追加上部余白 (px: 0〜160) */
 
 #ifdef __EMSCRIPTEN__
 static void save_web_prefs(void) {
@@ -2375,9 +2373,7 @@ void render(SDL_Renderer *ren) {
     char disp_file[128];
     extract_display_name(current_file, disp_file, sizeof(disp_file));
 
-    const char *mode_tag = header_adjust_mode
-        ? (ui_lang == LANG_JA ? "ヘッダー調整" : "HdrAdj")
-        : (warp_select_mode
+    const char *mode_tag = warp_select_mode
         ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
         : (tp_mode
             ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
@@ -2673,37 +2669,6 @@ void render(SDL_Renderer *ren) {
                 sy += line_sm;
             }
         }
-    } else if (header_adjust_mode) {
-        const char *ha_title = (ui_lang == LANG_JA)
-            ? "[ヘッダー高さ・上部余白の調整]"
-            : "[Adjust Header Height / Top Padding]";
-        draw_text(ren, font_sm, ha_title, sx, sy, th->accent_yellow);
-        sy += line_sm + 4;
-
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "現在のオフセット: %+d px  (範囲: -60 〜 +160 px)", header_top_pad);
-        } else {
-            snprintf(line, sizeof(line), "Current Offset  : %+d px  (Range: -60 to +160 px)", header_top_pad);
-        }
-        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
-        sy += line_sm + 6;
-
-        const char *ha_k1 = (ui_lang == LANG_JA)
-            ? "↑ キー       : ヘッダーを狭める / 上へ詰める (-4px)"
-            : "Up Arrow     : Shrink header / move up (-4px)";
-        const char *ha_k2 = (ui_lang == LANG_JA)
-            ? "↓ キー       : 上部余白を広げる / 下へ下げる (+4px)"
-            : "Down Arrow   : Expand top padding / move down (+4px)";
-        const char *ha_k3 = (ui_lang == LANG_JA)
-            ? "0 / r キー   : 初期状態 (0px) にリセット"
-            : "0 / r        : Reset to default (0px)";
-        const char *ha_k4 = (ui_lang == LANG_JA)
-            ? "Enter / Esc / h : 設定を確定して通常操作へ戻る"
-            : "Enter / Esc / h : Confirm & return to normal mode";
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k1, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
     } else if (warp_select_mode) {
         const char *ws_title = (ui_lang == LANG_JA)
             ? "[ワープ先座標の選択 (同一階層限定)]"
@@ -3122,49 +3087,6 @@ static void process_event(SDL_Event *ev_ptr) {
                     utf8_pop_back(input_buf);
                 }
             }
-        } else if (header_adjust_mode) {
-            if (ev.type == SDL_KEYDOWN) {
-                SDL_Keycode k = ev.key.keysym.sym;
-                if (is_modifier_key(k)) return;
-                if (k == SDLK_UP) {
-                    header_top_pad -= 4;
-                    if (header_top_pad < -60) header_top_pad = -60;
-#ifdef __EMSCRIPTEN__
-                    apply_web_header_pad();
-                    save_web_prefs();
-#endif
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
-                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
-                             header_top_pad);
-                } else if (k == SDLK_DOWN) {
-                    header_top_pad += 4;
-                    if (header_top_pad > 160) header_top_pad = 160;
-#ifdef __EMSCRIPTEN__
-                    apply_web_header_pad();
-                    save_web_prefs();
-#endif
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
-                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
-                             header_top_pad);
-                } else if (k == SDLK_0 || k == SDLK_KP_0 || k == SDLK_r) {
-                    header_top_pad = 0;
-#ifdef __EMSCRIPTEN__
-                    apply_web_header_pad();
-                    save_web_prefs();
-#endif
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "ヘッダー上余白をリセットしました (0px)"
-                                                : "Header top pad reset (0px)");
-                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE || k == SDLK_h) {
-                    header_adjust_mode = false;
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "ヘッダー上余白を確定しました (%dpx)"
-                                                : "Header top pad saved (%dpx)",
-                             header_top_pad);
-                }
-            }
         } else if (warp_select_mode) {
             /* ワープ先座標選択モード (同一階層限定・俯瞰操作系・階層移動ロック) */
             if (ev.type == SDL_KEYDOWN) {
@@ -3468,13 +3390,6 @@ static void process_event(SDL_Event *ev_ptr) {
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "テーマ変更: %s" : "Theme: %s",
                                  ui_lang == LANG_JA ? THEMES[ui_theme].name_ja : THEMES[ui_theme].name_en);
-                        break;
-                    case SDLK_h:
-                        header_adjust_mode = true;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "ヘッダー上余白調整: %dpx (↑↓:増減 / 0:リセット / Enter,Esc,h:完了)"
-                                                    : "Adjust header top pad: %dpx (Up/Dn / 0:Reset / Enter,Esc,h:Done)",
-                                 header_top_pad);
                         break;
                     case SDLK_8:
                     case SDLK_KP_8:
