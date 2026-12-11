@@ -18,6 +18,10 @@
   #include <emscripten/html5.h>
 #endif
 
+#ifndef EMSCRIPTEN_KEEPALIVE
+  #define EMSCRIPTEN_KEEPALIVE
+#endif
+
 #ifdef _WIN32
   #include <windows.h>
 #else
