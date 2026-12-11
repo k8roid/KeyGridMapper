@@ -406,423 +406,105 @@ static void clear_warp_dest(int f, int x, int y) {
 }
 
 /* =========================================================================
- * 床タイル用ドット絵スプライト (15x15 ピクセルパターン, 0=透明, 1..5=パレット)
+ * 床タイル用ドット絵スプライト (216色Webセーフパレット + tile_icons.h)
  * ========================================================================= */
-#define TILE_SPR_W 15
-#define TILE_SPR_H 15
-
-static const uint8_t SPR_STAIR_UP[TILE_SPR_H][TILE_SPR_W] = {
-    {0,1,1,1,0,0,0,0,0,0,0,0,0,0,0},
-    {1,5,5,5,1,0,0,0,0,0,0,0,0,0,0},
-    {1,5,5,5,1,1,1,1,0,0,0,0,0,0,0},
-    {1,5,5,5,1,4,4,4,1,0,0,0,0,0,0},
-    {1,5,5,5,1,4,4,4,1,1,1,0,0,0,0},
-    {1,5,5,5,1,4,4,4,1,3,3,1,0,0,0},
-    {1,5,5,5,1,4,4,4,1,3,3,1,1,1,0},
-    {1,2,2,2,1,4,4,4,1,3,3,1,3,3,1},
-    {1,2,2,2,1,4,4,4,1,3,3,1,3,3,1},
-    {1,2,2,2,2,2,2,2,1,3,3,1,3,3,1},
-    {1,2,2,2,2,2,2,2,1,3,3,1,3,3,1},
-    {1,2,2,2,2,2,2,2,2,2,2,1,3,3,1},
-    {1,2,2,2,2,2,2,2,2,2,2,1,3,3,1},
-    {1,2,2,2,2,2,2,2,2,2,2,2,2,2,1},
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
-};
-
-static const uint8_t SPR_STAIR_DN[TILE_SPR_H][TILE_SPR_W] = {
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
-    {1,5,5,5,1,2,2,2,2,2,2,2,2,2,1},
-    {1,5,5,5,1,1,1,1,2,2,2,2,2,2,1},
-    {1,5,5,5,1,4,4,4,1,2,2,2,2,2,1},
-    {1,5,5,5,1,4,4,4,1,1,1,2,2,2,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,2,2,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,1,1,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
-};
-
-static const uint8_t SPR_ELEVATOR[TILE_SPR_H][TILE_SPR_W] = {
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
-    {1,4,4,4,4,4,4,4,4,4,4,4,4,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,2,3,3,3,5,5,5,3,3,3,2,4,1},
-    {1,4,2,3,3,5,5,5,5,5,3,3,2,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,2,2,2,2,2,2,2,2,2,2,2,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,2,3,3,5,5,5,5,5,3,3,2,4,1},
-    {1,4,2,3,3,3,5,5,5,3,3,3,2,4,1},
-    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
-    {1,4,4,4,4,4,4,4,4,4,4,4,4,4,1},
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
-};
-
-
-static const uint8_t SPR_WARP[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0},
-    {0,0,1,2,3,3,3,3,3,3,3,2,1,0,0},
-    {0,1,2,3,3,2,2,2,2,2,3,3,2,1,0},
-    {1,2,3,2,4,4,4,4,4,4,4,2,3,2,1},
-    {1,3,3,4,4,2,2,2,2,2,4,4,3,3,1},
-    {1,3,2,4,2,4,5,5,5,4,2,4,2,3,1},
-    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
-    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
-    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
-    {1,3,2,4,2,4,5,5,5,4,2,4,2,3,1},
-    {1,3,3,4,4,2,2,2,2,2,4,4,3,3,1},
-    {1,2,3,2,4,4,4,4,4,4,4,2,3,2,1},
-    {0,1,2,3,3,2,2,2,2,2,3,3,2,1,0},
-    {0,0,1,2,3,3,3,3,3,3,3,2,1,0,0},
-    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0}
-};
-
-static const uint8_t SPR_DARK[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0},
-    {0,0,1,1,3,4,4,4,4,3,3,1,1,0,0},
-    {0,1,3,4,4,3,2,2,2,3,4,4,3,1,0},
-    {0,1,4,3,2,2,1,1,1,2,2,3,4,1,0},
-    {1,3,3,2,1,2,3,3,3,2,1,2,3,3,1},
-    {1,4,2,2,2,3,2,2,2,3,2,2,2,4,1},
-    {1,4,2,1,3,2,1,1,1,2,3,1,2,4,1},
-    {1,3,2,1,3,2,1,5,1,2,3,1,2,3,1},
-    {1,4,2,1,3,2,1,1,1,2,3,1,2,4,1},
-    {1,4,2,2,2,3,2,2,2,3,2,2,2,4,1},
-    {1,3,3,2,1,2,3,3,3,2,1,2,3,3,1},
-    {0,1,4,3,2,2,1,1,1,2,2,3,4,1,0},
-    {0,1,3,4,4,3,2,2,2,3,4,4,3,1,0},
-    {0,0,1,1,3,3,4,4,4,4,3,1,1,0,0},
-    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0}
-};
-
-static const uint8_t SPR_SPINNER[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0},
-    {0,0,0,1,1,1,1,4,1,0,0,0,0,0,0},
-    {0,0,1,3,4,4,4,5,4,1,0,0,0,0,0},
-    {0,1,3,4,4,4,4,5,5,4,1,0,0,0,0},
-    {0,1,3,4,1,1,1,4,4,1,0,0,0,0,0},
-    {1,3,4,1,0,0,0,1,1,0,0,0,0,0,0},
-    {1,3,2,1,0,0,0,0,0,0,0,0,1,1,0},
-    {1,2,1,0,0,0,0,0,0,0,0,0,1,2,1},
-    {0,1,1,0,0,0,0,0,0,0,0,1,2,3,1},
-    {0,0,0,0,0,0,1,1,0,0,0,1,4,3,1},
-    {0,0,0,0,0,1,4,4,1,1,1,4,3,1,0},
-    {0,0,0,0,1,4,5,5,4,4,4,4,3,1,0},
-    {0,0,0,0,0,1,4,5,4,4,4,3,1,0,0},
-    {0,0,0,0,0,0,1,4,1,1,1,1,0,0,0},
-    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0}
-};
-
-static const uint8_t SPR_PIT[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0},
-    {0,0,1,4,5,5,5,5,5,5,5,4,1,0,0},
-    {0,1,4,5,4,4,4,4,4,4,4,5,4,1,0},
-    {1,4,4,3,2,2,2,2,2,2,2,3,4,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
-    {1,4,4,3,2,2,2,2,2,2,2,3,4,4,1},
-    {0,1,4,5,4,4,4,4,4,4,4,5,4,1,0},
-    {0,0,1,4,5,5,5,5,5,5,5,4,1,0,0},
-    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0}
-};
-
-static const uint8_t SPR_ANTIMAGIC[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0},
-    {0,0,1,1,3,3,3,3,3,3,3,1,1,0,0},
-    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
-    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
-    {1,3,3,1,1,3,3,3,3,3,1,1,3,3,1},
-    {1,3,3,1,1,3,3,3,3,3,1,1,3,3,1},
-    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
-    {1,3,3,4,5,3,3,3,3,3,5,4,3,3,1},
-    {1,3,3,3,4,5,3,3,3,5,4,3,3,3,1},
-    {1,2,3,3,3,4,5,3,5,4,3,3,3,2,1},
-    {1,2,3,3,3,3,4,5,4,3,3,3,3,2,1},
-    {0,1,2,3,3,5,4,4,4,5,3,3,2,1,0},
-    {0,1,2,2,5,4,3,3,3,4,5,2,2,1,0},
-    {0,0,1,5,4,2,2,2,2,2,4,5,1,0,0},
-    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0}
-};
-
-static const uint8_t SPR_SWITCH[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,0,0,1,1,1,1,1,0,0,0,0,0},
-    {0,0,0,0,1,4,4,4,4,4,1,0,0,0,0},
-    {0,0,0,1,4,5,5,4,4,4,4,1,0,0,0},
-    {0,0,0,1,4,5,5,4,4,4,4,1,0,0,0},
-    {0,0,0,1,4,4,4,4,4,4,4,1,0,0,0},
-    {0,0,0,0,1,4,4,4,4,4,1,0,0,0,0},
-    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
-    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
-    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
-    {0,1,1,1,1,1,1,2,1,1,1,1,1,1,0},
-    {1,3,3,3,3,3,3,1,3,3,3,3,3,3,1},
-    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
-    {1,2,2,2,2,2,2,2,2,2,2,2,2,2,1},
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
-    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}
-};
-
-static const uint8_t SPR_EVENT[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,0,0,0,0,1,1,1,0,0,0,0,0,0},
-    {0,0,0,0,0,1,3,5,3,1,0,0,0,0,0},
-    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
-    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
-    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
-    {0,0,0,0,1,3,4,4,5,3,1,0,0,0,0},
-    {0,0,0,0,1,3,4,5,5,3,1,0,0,0,0},
-    {0,0,0,0,1,2,3,4,3,2,1,0,0,0,0},
-    {0,0,0,0,0,1,2,3,2,1,0,0,0,0,0},
-    {0,0,0,0,0,0,1,2,1,0,0,0,0,0,0},
-    {0,0,0,0,0,0,1,1,1,0,0,0,0,0,0},
-    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
-    {0,0,0,0,0,1,3,4,3,1,0,0,0,0,0},
-    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
-    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0}
-};
-
-static const uint8_t SPR_MSG[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0},
-    {0,1,3,5,5,5,5,5,5,5,5,5,3,1,0},
-    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
-    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
-    {1,3,5,2,2,2,2,2,2,2,2,5,4,3,1},
-    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
-    {1,3,5,2,2,2,2,2,2,2,2,5,4,3,1},
-    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
-    {1,3,5,2,2,2,2,2,2,5,5,5,4,3,1},
-    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
-    {1,3,5,2,2,2,2,2,2,2,5,5,4,3,1},
-    {1,3,4,4,4,4,4,4,4,4,4,4,4,3,1},
-    {1,3,3,4,4,4,4,4,4,4,4,4,3,3,1},
-    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0}
-};
-
-static const uint8_t SPR_CHUTE[TILE_SPR_H][TILE_SPR_W] = {
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
-    {1,3,3,3,2,2,5,5,5,2,2,3,3,3,1},
-    {1,3,2,2,2,1,5,5,5,1,2,2,2,3,1},
-    {1,3,2,1,1,1,4,4,4,1,1,1,2,3,1},
-    {1,3,2,1,4,5,4,4,4,5,4,1,2,3,1},
-    {1,3,2,1,1,4,4,4,4,4,1,1,2,3,1},
-    {1,3,2,1,1,1,4,4,4,1,1,1,2,3,1},
-    {1,3,2,1,1,1,1,4,1,1,1,1,2,3,1},
-    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
-    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
-    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
-    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
-    {1,3,2,2,2,2,2,2,2,2,2,2,2,3,1},
-    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
-    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
-};
-
-static const uint8_t SPR_ENEMY[TILE_SPR_H][TILE_SPR_W] = {
-    {0,1,1,0,0,0,0,0,0,0,0,0,1,1,0},
-    {1,4,5,1,0,0,1,1,1,0,0,1,5,4,1},
-    {1,3,4,1,1,1,3,3,3,1,1,1,4,3,1},
-    {0,1,3,4,3,3,4,4,4,3,3,4,3,1,0},
-    {0,0,1,3,4,4,4,4,4,4,4,3,1,0,0},
-    {0,0,1,3,4,3,4,4,4,3,4,3,1,0,0},
-    {0,1,3,3,1,5,3,3,3,5,1,3,3,1,0},
-    {0,1,3,3,1,5,3,3,3,5,1,3,3,1,0},
-    {0,1,2,3,3,3,2,2,2,3,3,3,2,1,0},
-    {0,0,1,2,3,2,1,1,1,2,3,2,1,0,0},
-    {0,0,1,2,5,2,2,2,2,2,5,2,1,0,0},
-    {0,0,0,1,2,5,2,2,2,5,2,1,0,0,0},
-    {0,0,0,0,1,2,2,2,2,2,1,0,0,0,0},
-    {0,0,0,0,0,1,1,1,1,1,0,0,0,0,0},
-    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}
-};
-
-static const uint8_t SPR_CONVEYOR[TILE_SPR_H][TILE_SPR_W] = {
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0},
-    {0,1,2,2,2,2,2,5,2,2,2,2,2,1,0},
-    {0,1,2,2,2,2,5,5,5,2,2,2,2,1,0},
-    {0,1,3,3,3,5,5,4,5,5,3,3,3,1,0},
-    {0,1,2,2,5,5,4,3,4,5,5,2,2,1,0},
-    {0,1,2,5,5,4,2,2,2,4,5,5,2,1,0},
-    {0,1,3,3,3,3,3,5,3,3,3,3,3,1,0},
-    {0,1,2,2,2,2,5,5,5,2,2,2,2,1,0},
-    {0,1,2,2,2,5,5,4,5,5,2,2,2,1,0},
-    {0,1,3,3,5,5,4,3,4,5,5,3,3,1,0},
-    {0,1,2,5,5,4,2,2,2,4,5,5,2,1,0},
-    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
-    {0,1,2,2,2,2,2,2,2,2,2,2,2,1,0},
-    {0,1,2,2,2,2,2,2,2,2,2,2,2,1,0},
-    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0}
-};
-
-static const RgbColor TILE_PALETTES[TILE_MAX][6] = {
-    /* [0] TILE_NONE: なし (未使用) */
-    { {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0} },
-    /* [1] TILE_STAIR_UP: 上り階段 (グレー石段) */
-    { {0,0,0}, {12,14,18}, {68,72,80}, {118,124,134}, {158,166,178}, {205,214,226} },
-    /* [2] TILE_STAIR_DN: 下り階段 (グレー石段) */
-    { {0,0,0}, {12,14,18}, {68,72,80}, {118,124,134}, {158,166,178}, {205,214,226} },
-    /* [3] TILE_ELEVATOR: エレベーター (青灰メタリック＋白矢印) */
-    { {0,0,0}, {12,14,18}, {58,70,86}, {92,107,126}, {176,190,208}, {238,245,255} },
-    /* [4] TILE_WARP: ワープ (紫渦＋シアン発光) */
-    { {0,0,0}, {16,12,24}, {92,46,138}, {155,89,182}, {72,209,204}, {205,255,255} },
-    /* [5] TILE_DARK: ダークゾーン (暗紫モヤ) */
-    { {0,0,0}, {12,8,18}, {30,20,40}, {64,42,88}, {110,78,145}, {148,114,182} },
-    /* [6] TILE_SPINNER: 回転床 (オレンジ〜黄矢印) */
-    { {0,0,0}, {16,14,12}, {158,76,18}, {230,126,34}, {241,196,15}, {255,240,165} },
-    /* [7] TILE_PIT: ピット (ベージュ石枠＋暗穴) */
-    { {0,0,0}, {12,10,14}, {72,62,54}, {132,118,104}, {188,170,152}, {242,224,206} },
-    /* [8] TILE_ANTIMAGIC: 魔法禁止 (青盾＋赤斜線) */
-    { {0,0,0}, {12,14,18}, {32,88,148}, {52,152,219}, {178,42,34}, {235,76,60} },
-    /* [9] TILE_SWITCH: スイッチ (グレー台座＋赤レバー) */
-    { {0,0,0}, {12,14,18}, {76,84,96}, {132,142,158}, {215,58,50}, {255,165,155} },
-    /* [10] TILE_EVENT: イベント (赤〜黄の感嘆符) */
-    { {0,0,0}, {16,12,14}, {150,32,32}, {231,76,60}, {241,196,15}, {255,245,185} },
-    /* [11] TILE_MSG: メッセージ床 (茶縁＋羊皮紙) */
-    { {0,0,0}, {18,14,10}, {102,72,44}, {156,118,78}, {212,198,168}, {238,228,204} },
-    /* [12] TILE_CHUTE: シュート (オリーブ茶枠＋赤橙下向き矢印) */
-    { {0,0,0}, {14,12,10}, {76,66,44}, {124,110,74}, {178,84,52}, {235,134,92} },
-    /* [13] TILE_ENEMY: 玄室 (赤紫の魔物顔＋黄牙) */
-    { {0,0,0}, {18,10,20}, {108,28,68}, {178,44,96}, {225,84,124}, {255,235,160} },
-    /* [14] TILE_CONV_N: コンベア・北 (シアン〜青系ベルト) */
-    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
-    /* [15] TILE_CONV_E: コンベア・東 (シアン〜青系ベルト) */
-    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
-    /* [16] TILE_CONV_S: コンベア・南 (シアン〜青系ベルト) */
-    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
-    /* [17] TILE_CONV_W: コンベア・西 (シアン〜青系ベルト) */
-    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} }
-};
-
-static const uint8_t (*get_tile_sprite(uint8_t tile))[TILE_SPR_W] {
-    switch (tile) {
-        case TILE_STAIR_UP:  return SPR_STAIR_UP;
-        case TILE_STAIR_DN:  return SPR_STAIR_DN;
-        case TILE_ELEVATOR:  return SPR_ELEVATOR;
-        case TILE_WARP:      return SPR_WARP;
-        case TILE_DARK:      return SPR_DARK;
-        case TILE_SPINNER:   return SPR_SPINNER;
-        case TILE_PIT:       return SPR_PIT;
-        case TILE_ANTIMAGIC: return SPR_ANTIMAGIC;
-        case TILE_SWITCH:    return SPR_SWITCH;
-        case TILE_EVENT:     return SPR_EVENT;
-        case TILE_MSG:       return SPR_MSG;
-        case TILE_CHUTE:     return SPR_CHUTE;
-        case TILE_ENEMY:     return SPR_ENEMY;
-        case TILE_CONV_N:
-        case TILE_CONV_E:
-        case TILE_CONV_S:
-        case TILE_CONV_W:    return SPR_CONVEYOR;
-        default:             return NULL;
+static inline RgbColor websafe_color(uint8_t idx) {
+    if (idx == 0 || idx > 216) {
+        RgbColor z = {0, 0, 0};
+        return z;
     }
+    int k = (int)idx - 1;
+    RgbColor c = {
+        (uint8_t)((k / 36) * 51),
+        (uint8_t)(((k / 6) % 6) * 51),
+        (uint8_t)((k % 6) * 51)
+    };
+    return c;
 }
 
-static uint8_t sample_sprite_rotated(const uint8_t (*spr)[TILE_SPR_W], int rot, int r, int c) {
-    const int n = TILE_SPR_W; /* 15x15 正方形 */
+#include "tile_icons.h"
+
+static const TileIconDef *get_tile_icon(uint8_t tile) {
+    if (tile >= TILE_MAX || !TILE_ICONS[tile].active) return NULL;
+    return &TILE_ICONS[tile];
+}
+
+static uint8_t sample_icon_pixel(const TileIconDef *icon, int spr_n, int rot, int r, int c) {
+    int rr = r, cc = c;
     if (rot == 1) {
-        return spr[n - 1 - c][r];
+        rr = spr_n - 1 - c;
+        cc = r;
     } else if (rot == 2) {
-        return spr[n - 1 - r][n - 1 - c];
+        rr = spr_n - 1 - r;
+        cc = spr_n - 1 - c;
     } else if (rot == 3) {
-        return spr[c][n - 1 - r];
+        rr = c;
+        cc = spr_n - 1 - r;
     }
-    return spr[r][c];
+    if (spr_n == TILE_SPR_16) return icon->px16[rr][cc];
+    if (spr_n == TILE_SPR_20) return icon->px20[rr][cc];
+    return icon->px24[rr][cc];
 }
 
-static void build_symmetric_lut(int src_n, int dst_n, int *pos_out, int *len_out) {
-    /* 15x15 等の奇数スプライトを対称性を保ったまま dst_n に拡大する座標テーブルを作成 */
-    if (dst_n == src_n * 2) {
+static void build_scale_lut(int src_n, int dst_n, int *pos_out, int *len_out) {
+    if (dst_n == src_n) {
         for (int i = 0; i < src_n; i++) {
-            pos_out[i] = i * 2;
-            len_out[i] = 2;
+            pos_out[i] = i;
+            len_out[i] = 1;
         }
         return;
     }
-    if (dst_n <= src_n) {
-        for (int i = 0; i < src_n; i++) {
-            int p0 = (i * dst_n) / src_n;
-            int p1 = ((i + 1) * dst_n) / src_n;
-            if (p1 <= p0) p1 = p0 + 1;
-            pos_out[i] = p0;
-            len_out[i] = p1 - p0;
-        }
-        return;
-    }
-
-    int half_src = src_n / 2; /* 15 -> 7 */
-    int center_w = (dst_n % 2 == 1) ? 1 : 2;
-    if (dst_n >= src_n + 8 && (dst_n % 2 == 1)) center_w = 3;
-    int half_dst = (dst_n - center_w) / 2;
-
-    int w[32];
-    for (int i = 0; i < half_src; i++) {
-        int p0 = (i * half_dst) / half_src;
-        int p1 = ((i + 1) * half_dst) / half_src;
-        w[i] = p1 - p0;
-        w[src_n - 1 - i] = w[i];
-    }
-    w[half_src] = center_w;
-
-    int cur = 0;
     for (int i = 0; i < src_n; i++) {
-        pos_out[i] = cur;
-        len_out[i] = w[i];
-        cur += w[i];
+        int p0 = (i * dst_n) / src_n;
+        int p1 = ((i + 1) * dst_n) / src_n;
+        pos_out[i] = p0;
+        len_out[i] = p1 - p0;
     }
 }
 
 static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
-    const uint8_t (*spr)[TILE_SPR_W] = get_tile_sprite(tile);
-    if (!spr || tile >= TILE_MAX) return;
-    const RgbColor *pal = TILE_PALETTES[tile];
+    const TileIconDef *icon = get_tile_icon(tile);
+    if (!icon) return;
 
     int rot = get_conveyor_dir(tile);
     if (rot < 0) rot = 0;
 
-    /* 枠線(上・左の1px)を除いた内側領域(cell_px - 1)を基準に配置 */
+    /* 枠線(上・左の1px)を除いた内側領域(inner = cell_px - 1)に応じて最適解像度を自動選択 */
     int inner = cell_px - 1;
-    int target_sz = inner - 4; /* 壁線と干渉しないよう片側2pxの余白を確保 */
-    if (target_sz < 6) target_sz = inner - 2;
-    if (target_sz < 6) target_sz = inner;
+    if (inner < 6) inner = 6;
 
-    /* 整数2倍(30px)に届く場合は完全な2倍拡大を優先、それ以外は奇数サイズにして対称拡大 */
-    if (target_sz >= TILE_SPR_W * 2) {
-        target_sz = TILE_SPR_W * 2;
-    } else if (target_sz > TILE_SPR_W && (target_sz % 2 == 0)) {
-        target_sz -= 1;
+    int src_n = TILE_SPR_24;
+    if (inner >= 32) {
+        src_n = TILE_SPR_16; /* 35x35 */
+    } else if (inner >= 26) {
+        src_n = TILE_SPR_20; /* 28x28 */
+    } else {
+        src_n = TILE_SPR_24; /* 23x23 */
     }
 
-    int px_lut[32], pw_lut[32];
-    int py_lut[32], ph_lut[32];
-    build_symmetric_lut(TILE_SPR_W, target_sz, px_lut, pw_lut);
-    build_symmetric_lut(TILE_SPR_H, target_sz, py_lut, ph_lut);
+    int target_sz = inner;
+    int px_lut[TILE_SPR_MAX], pw_lut[TILE_SPR_MAX];
+    int py_lut[TILE_SPR_MAX], ph_lut[TILE_SPR_MAX];
+    build_scale_lut(src_n, target_sz, px_lut, pw_lut);
+    build_scale_lut(src_n, target_sz, py_lut, ph_lut);
 
     int ox = (cell_x + 1) + (inner - target_sz) / 2;
     int oy = (cell_y + 1) + (inner - target_sz) / 2;
 
-    for (int r = 0; r < TILE_SPR_H; r++) {
+    for (int r = 0; r < src_n; r++) {
         if (ph_lut[r] <= 0) continue;
-        for (int c = 0; c < TILE_SPR_W; c++) {
+        for (int c = 0; c < src_n; c++) {
             if (pw_lut[c] <= 0) continue;
-            uint8_t idx = sample_sprite_rotated(spr, rot, r, c);
-            if (idx == 0 || idx > 5) continue;
-            SDL_SetRenderDrawColor(ren, pal[idx].r, pal[idx].g, pal[idx].b, 255);
+            uint8_t idx = sample_icon_pixel(icon, src_n, rot, r, c);
+            if (idx == 0 || idx > 216) continue;
+            RgbColor col = websafe_color(idx);
+            SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, 255);
             SDL_Rect pr = { ox + px_lut[c], oy + py_lut[r], pw_lut[c], ph_lut[r] };
             SDL_RenderFillRect(ren, &pr);
         }
     }
 }
 
-/* 日本語対応フォントを優先して探索 */
 static TTF_Font *open_best_font(int ptsize) {
     /* 1. 実行ファイルと同じディレクトリの localfont.ttf を最優先 */
     char *base_path = SDL_GetBasePath();
@@ -1689,9 +1371,9 @@ static SDL_Color shade_color(Uint8 r, Uint8 g, Uint8 b, int depth, int extra_shi
 
 static void draw_3d_tile_sprite_floor(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
                                       uint8_t tile, int depth) {
-    const uint8_t (*spr)[TILE_SPR_W] = get_tile_sprite(tile);
-    if (!spr || tile >= TILE_MAX) return;
-    const RgbColor *pal = TILE_PALETTES[tile];
+    const TileIconDef *icon = get_tile_icon(tile);
+    if (!icon) return;
+    const int src_n = TILE_SPR_16; /* 3D床面は高精細な35x35を使用 */
 
     int conv_dir = get_conveyor_dir(tile);
     int rot = (conv_dir >= 0) ? ((conv_dir - map.dir + 4) % 4) : 0;
@@ -1703,14 +1385,14 @@ static void draw_3d_tile_sprite_floor(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
     float near_y  = (float)(f_near.y + f_near.h);
     float far_y   = (float)(f_far.y + f_far.h);
 
-    const float v_pad = 0.06f;
+    const float v_pad = 0.04f;
     const float v_span = 1.0f - v_pad * 2.0f;
-    const float u_pad = 0.24f;
+    const float u_pad = 0.22f;
     const float u_span = 1.0f - u_pad * 2.0f;
 
-    for (int r = 0; r < TILE_SPR_H; r++) {
-        float v0 = v_pad + v_span * ((float)r / (float)TILE_SPR_H);
-        float v1 = v_pad + v_span * ((float)(r + 1) / (float)TILE_SPR_H);
+    for (int r = 0; r < src_n; r++) {
+        float v0 = v_pad + v_span * ((float)r / (float)src_n);
+        float v1 = v_pad + v_span * ((float)(r + 1) / (float)src_n);
 
         float y0  = far_y + (near_y - far_y) * v0;
         float y1  = far_y + (near_y - far_y) * v1;
@@ -1719,50 +1401,22 @@ static void draw_3d_tile_sprite_floor(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
         float lx1 = far_lx + (near_lx - far_lx) * v1;
         float rx1 = far_rx + (near_rx - far_rx) * v1;
 
-        for (int c = 0; c < TILE_SPR_W; c++) {
-            uint8_t idx = sample_sprite_rotated(spr, rot, r, c);
-            if (idx == 0 || idx > 5) continue;
+        for (int c = 0; c < src_n; c++) {
+            uint8_t idx = sample_icon_pixel(icon, src_n, rot, r, c);
+            if (idx == 0 || idx > 216) continue;
 
-            float u0 = u_pad + u_span * ((float)c / (float)TILE_SPR_W);
-            float u1 = u_pad + u_span * ((float)(c + 1) / (float)TILE_SPR_W);
+            float u0 = u_pad + u_span * ((float)c / (float)src_n);
+            float u1 = u_pad + u_span * ((float)(c + 1) / (float)src_n);
 
             float x_tl = lx0 + (rx0 - lx0) * u0;
             float x_tr = lx0 + (rx0 - lx0) * u1;
             float x_br = lx1 + (rx1 - lx1) * u1;
             float x_bl = lx1 + (rx1 - lx1) * u0;
 
-            SDL_Color col = shade_color(pal[idx].r, pal[idx].g, pal[idx].b, depth, 8);
+            RgbColor wc = websafe_color(idx);
+            SDL_Color col = shade_color(wc.r, wc.g, wc.b, depth, 8);
             fill_quad(ren, x_tl, y0, x_tr, y0, x_br, y1, x_bl, y1, col);
         }
-    }
-}
-
-static void draw_3d_floor_feature(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
-                                  const Cell *c, int depth) {
-    const ThemePalette *th = cur_theme();
-    int fn_y = f_near.y + f_near.h;
-    int ff_y = f_far.y + f_far.h;
-
-    if (c->tile == TILE_DARK) {
-        SDL_Color dcol = shade_color(th->cell_dark.r, th->cell_dark.g, th->cell_dark.b, depth, 0);
-        fill_quad(ren,
-            (float)(f_near.x + 2), (float)(fn_y - 1),
-            (float)(f_far.x + 1),  (float)(ff_y + 1),
-            (float)(f_far.x + f_far.w - 1),  (float)(ff_y + 1),
-            (float)(f_near.x + f_near.w - 2), (float)(fn_y - 1),
-            dcol);
-    } else if (c->visited) {
-        SDL_Color vcol = shade_color(th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, depth, 0);
-        fill_quad(ren,
-            (float)(f_near.x + 4), (float)(fn_y - 1),
-            (float)(f_far.x + 2),  (float)(ff_y + 1),
-            (float)(f_far.x + f_far.w - 2),  (float)(ff_y + 1),
-            (float)(f_near.x + f_near.w - 4), (float)(fn_y - 1),
-            vcol);
-    }
-
-    if (c->tile > TILE_NONE && c->tile < TILE_MAX) {
-        draw_3d_tile_sprite_floor(ren, f_near, f_far, c->tile, depth);
     }
 }
 
