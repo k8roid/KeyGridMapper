@@ -1,0 +1,904 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KeyGridMapper ドット絵ビューア＆エディタ (3サイズ対応)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      background-color: #16181c;
+      color: #e5e7eb;
+      font-family: 'Inter', 'Segoe UI', 'Hiragino Kaku Gothic ProN', 'Meiryo', sans-serif;
+    }
+    .checkerboard {
+      background-image:
+        linear-gradient(45deg, #232730 25%, transparent 25%),
+        linear-gradient(-45deg, #232730 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #232730 75%),
+        linear-gradient(-45deg, transparent 75%, #232730 75%);
+      background-size: 12px 12px;
+      background-position: 0 0, 0 6px, 6px -6px, -6px 0px;
+    }
+    canvas {
+      image-rendering: pixelated;
+      touch-action: none;
+    }
+    textarea::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    textarea::-webkit-scrollbar-track {
+      background: #1b1e24;
+      border-radius: 4px;
+    }
+    textarea::-webkit-scrollbar-thumb {
+      background: #374151;
+      border-radius: 4px;
+    }
+    textarea::-webkit-scrollbar-thumb:hover {
+      background: #4b5563;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <header class="bg-[#1d2026] border-b border-gray-800 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-cyan-500/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400 font-bold text-sm">
+        KG
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold text-gray-100 leading-tight">KeyGridMapper ドット絵エディタ</h1>
+        <p class="text-xs text-gray-400">3サイズ専用ドット (.px16: 35×35 / .px20: 28×28 / .px24: 23×23) 編集ツール</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-xs text-gray-400">
+      <span id="fieldBadge" class="px-2.5 py-1 rounded-md bg-gray-800 border border-gray-700 font-mono text-emerald-300">.px20</span>
+      <span id="dimBadge" class="px-2.5 py-1 rounded-md bg-gray-800 border border-gray-700 font-mono text-cyan-300">28 x 28</span>
+      <span id="detectedNameBadge" class="px-2.5 py-1 rounded-md bg-gray-800 border border-gray-700 font-mono text-amber-300">TILE_ELEVATOR</span>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <section class="lg:col-span-7 flex flex-col gap-4">
+
+      <div class="bg-[#1d2026] border border-gray-800 rounded-xl p-4 flex flex-col gap-3 shadow-lg">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <h2 class="text-sm font-semibold text-gray-200">ドット編集キャンバス</h2>
+            <span class="text-[11px] text-gray-400 hidden sm:inline">（左ドラッグ: 描画 / 右クリック: スポイト）</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-xs">
+            <div class="flex items-center gap-1 bg-gray-900 p-0.5 rounded-lg border border-gray-800">
+              <button type="button" data-sz="35" class="sz-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white font-mono">16×16(35)</button>
+              <button type="button" data-sz="28" class="sz-btn px-2 py-0.5 rounded-md bg-cyan-700 text-white font-medium font-mono">20×20(28)</button>
+              <button type="button" data-sz="23" class="sz-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white font-mono">24×24(23)</button>
+            </div>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none bg-gray-800/80 hover:bg-gray-800 px-2.5 py-1 rounded-lg border border-gray-700">
+              <input type="checkbox" id="toggleGrid" checked class="accent-cyan-400 rounded">
+              <span>グリッド</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none bg-gray-800/80 hover:bg-gray-800 px-2.5 py-1 rounded-lg border border-gray-700">
+              <input type="checkbox" id="toggleNumbers" class="accent-cyan-400 rounded">
+              <span>数値</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="flex justify-center items-center bg-[#121418] rounded-xl p-3 border border-gray-800/80 overflow-hidden">
+          <canvas id="mainCanvas" class="rounded-md cursor-crosshair shadow-inner max-w-full"></canvas>
+        </div>
+
+        <div class="flex flex-col gap-2 pt-1">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-medium text-gray-300">描画ブラシ (キー 0〜5 で切替可能)</span>
+            <div class="flex items-center gap-2">
+              <span class="text-xs text-gray-400">プリセット:</span>
+              <select id="palettePreset" class="bg-gray-800 border border-gray-700 text-gray-200 text-xs rounded-lg px-2 py-1 focus:outline-none focus:border-cyan-400">
+                <option value="ELEVATOR">ELEVATOR (エレベーター)</option>
+                <option value="STAIR">STAIR (上り/下り階段)</option>
+                <option value="WARP">WARP (ワープ)</option>
+                <option value="DARK">DARK (ダークゾーン)</option>
+                <option value="SPINNER">SPINNER (回転床)</option>
+                <option value="PIT">PIT (ピット)</option>
+                <option value="CHUTE">CHUTE (シュート)</option>
+                <option value="ANTIMAGIC">ANTIMAGIC (魔法禁止)</option>
+                <option value="SWITCH">SWITCH (スイッチ)</option>
+                <option value="EVENT">EVENT (イベント)</option>
+                <option value="ENEMY">ENEMY (玄室)</option>
+                <option value="MSG">MSG (メッセージ床)</option>
+                <option value="CONVEYOR">CONVEYOR (コンベア)</option>
+                <option value="ROCK">ROCK (石)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="paletteButtons" class="grid grid-cols-3 sm:grid-cols-6 gap-2"></div>
+        </div>
+      </div>
+
+      <div class="bg-[#1d2026] border border-gray-800 rounded-xl p-4 shadow-lg grid grid-cols-1 md:grid-cols-2 gap-4">
+
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-gray-200">Pomera 実寸プレビュー (1:1)</h3>
+            <div class="flex items-center gap-1 bg-gray-900 p-0.5 rounded-lg border border-gray-800 text-[11px]">
+              <button type="button" data-bg="#16181c" class="bg-btn px-2 py-0.5 rounded-md bg-gray-700 text-white font-medium">通常</button>
+              <button type="button" data-bg="#2c5676" class="bg-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white">踏破済</button>
+              <button type="button" data-bg="#372a44" class="bg-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white">ダーク</button>
+            </div>
+          </div>
+
+          <div id="actualPreviewWrap" class="flex-1 rounded-xl border border-gray-800 p-4 flex items-end justify-around gap-3 transition-colors" style="background-color: #16181c;">
+            <div class="flex flex-col items-center gap-1.5">
+              <div class="p-0 border border-gray-600/80 bg-black/20">
+                <canvas id="preview24" width="24" height="24"></canvas>
+              </div>
+              <span class="text-[11px] font-mono text-gray-400">24×24 (内23)</span>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <div class="p-0 border border-gray-600/80 bg-black/20">
+                <canvas id="preview29" width="29" height="29"></canvas>
+              </div>
+              <span class="text-[11px] font-mono text-gray-400">20×20 (内28)</span>
+            </div>
+            <div class="flex flex-col items-center gap-1.5">
+              <div class="p-0 border border-gray-600/80 bg-black/20">
+                <canvas id="preview36" width="36" height="36"></canvas>
+              </div>
+              <span class="text-[11px] font-mono text-gray-400">16×16 (内35)</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3">
+          <div class="flex items-center justify-between">
+            <h3 class="text-sm font-semibold text-gray-200">3D床面 透視プレビュー</h3>
+            <span class="text-[11px] text-gray-400">主観モード再現</span>
+          </div>
+          <div class="flex-1 rounded-xl border border-gray-800 bg-[#121418] p-2 flex items-center justify-center overflow-hidden">
+            <canvas id="preview3d" width="260" height="120" class="w-full h-auto max-w-[260px] rounded"></canvas>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="lg:col-span-5 flex flex-col gap-4">
+
+      <div class="bg-[#1d2026] border border-gray-800 rounded-xl p-4 flex flex-col gap-3 shadow-lg flex-1">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-gray-200">Cコード (.px16 / .px20 / .px24 ブロック)</h2>
+          <div class="flex items-center gap-2">
+            <button id="copyArrayBtn" type="button" class="px-3 py-1.5 rounded-lg bg-cyan-600 hover:bg-cyan-500 active:bg-cyan-700 text-white text-xs font-semibold transition-colors shadow-sm">
+              コードをコピー
+            </button>
+          </div>
+        </div>
+        <p class="text-xs text-gray-400 leading-relaxed">
+          <code class="text-cyan-300">.px20 = { ... }</code>（または <code class="text-cyan-300">.px16</code> / <code class="text-cyan-300">.px24</code> や <code class="text-cyan-300">[TILE_xxx] = { ... }</code> 全体）を貼り付けるとサイズを自動判定して描画します。
+        </p>
+        <textarea id="codeInput" spellcheck="false" class="w-full flex-1 min-h-[300px] lg:min-h-[340px] bg-[#121418] border border-gray-700 focus:border-cyan-400 rounded-lg p-3 font-mono text-xs text-gray-200 leading-relaxed focus:outline-none resize-y"></textarea>
+        <div id="parseStatus" class="text-xs text-emerald-400 font-mono">
+          パース成功: 28列 × 28行
+        </div>
+      </div>
+
+      <div class="bg-[#1d2026] border border-gray-800 rounded-xl p-4 flex flex-col gap-2.5 shadow-lg">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-sm font-semibold text-gray-200">パレット単体 (.pal 値)</h3>
+          <button id="copyPaletteBtn" type="button" class="px-2.5 py-1 rounded-lg bg-gray-800 hover:bg-gray-700 border border-gray-700 text-gray-200 text-xs font-medium transition-colors">
+            パレットをコピー
+          </button>
+        </div>
+        <div class="bg-[#121418] border border-gray-800 rounded-lg p-2.5 font-mono text-[11px] text-amber-200/90 break-all select-all" id="paletteCodeOutput"></div>
+      </div>
+
+    </section>
+  </main>
+
+  <div id="toast" class="fixed bottom-4 right-4 bg-emerald-600 text-white text-xs font-semibold px-4 py-2.5 rounded-lg shadow-xl opacity-0 pointer-events-none transition-opacity duration-200 z-50">
+    コピーしました
+  </div>
+
+  <script>
+    const INITIAL_CODE = `        .px20 = {
+            {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+            {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+            {0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0},
+            {0,0,1,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,1,0,0},
+            {0,0,1,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,5,5,5,5,5,5,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,5,5,5,5,5,5,5,5,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,5,5,5,5,5,5,5,5,5,5,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,4,1,0,0},
+            {0,0,1,4,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,5,5,5,5,5,5,5,5,5,5,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,5,5,5,5,5,5,5,5,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,5,5,5,5,5,5,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,2,2,3,3,3,3,3,3,3,5,5,3,3,3,3,3,3,3,2,2,4,1,0,0},
+            {0,0,1,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,1,0,0},
+            {0,0,1,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,1,0,0},
+            {0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0},
+            {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0},
+            {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}
+        }`;
+
+    const PALETTE_PRESETS = {
+      ELEVATOR:  [ [0,0,0], [12,14,18], [58,70,86],   [92,107,126],  [176,190,208], [238,245,255] ],
+      STAIR:     [ [0,0,0], [12,14,18], [68,72,80],   [118,124,134], [158,166,178], [205,214,226] ],
+      WARP:      [ [0,0,0], [16,12,24], [92,46,138],  [155,89,182],  [72,209,204],  [205,255,255] ],
+      DARK:      [ [0,0,0], [12,8,18],  [30,20,40],   [64,42,88],    [110,78,145],  [148,114,182] ],
+      SPINNER:   [ [0,0,0], [16,14,12], [158,76,18],  [230,126,34],  [241,196,15],  [255,240,165] ],
+      PIT:       [ [0,0,0], [12,10,14], [72,62,54],   [132,118,104], [188,170,152], [242,224,206] ],
+      CHUTE:     [ [0,0,0], [14,12,10], [76,66,44],   [124,110,74],  [178,84,52],   [235,134,92]  ],
+      ANTIMAGIC: [ [0,0,0], [12,14,18], [32,88,148],  [52,152,219],  [178,42,34],   [235,76,60]   ],
+      SWITCH:    [ [0,0,0], [12,14,18], [76,84,96],   [132,142,158], [215,58,50],   [255,165,155] ],
+      EVENT:     [ [0,0,0], [16,12,14], [150,32,32],  [231,76,60],   [241,196,15],  [255,245,185] ],
+      ENEMY:     [ [0,0,0], [18,10,20], [108,28,68],  [178,44,96],   [225,84,124],  [255,235,160] ],
+      MSG:       [ [0,0,0], [18,14,10], [102,72,44],  [156,118,78],  [212,198,168], [238,228,204] ],
+      CONVEYOR:  [ [0,0,0], [10,16,22], [38,76,98],   [56,112,140],  [82,186,204],  [180,248,255] ],
+      ROCK:      [ [0,0,0], [38,40,44], [68,72,78],   [104,110,118], [142,150,160], [184,192,202] ]
+    };
+
+    let grid = [];
+    let currentPalette = PALETTE_PRESETS.ELEVATOR.map(c => [...c]);
+    let activeColorIdx = 5;
+    let previewBg = '#16181c';
+    let showGrid = true;
+    let showNumbers = false;
+    let isDrawing = false;
+    let lastDrawnCell = null;
+
+    let codeMeta = {
+      prefix: '',
+      suffix: '',
+      rowIndent: '            ',
+      hasPalField: false,
+      fieldName: '.px20'
+    };
+
+    const mainCanvas = document.getElementById('mainCanvas');
+    const mainCtx = mainCanvas.getContext('2d');
+    const codeInput = document.getElementById('codeInput');
+    const palettePresetSelect = document.getElementById('palettePreset');
+    const paletteButtonsWrap = document.getElementById('paletteButtons');
+    const paletteCodeOutput = document.getElementById('paletteCodeOutput');
+    const parseStatus = document.getElementById('parseStatus');
+    const dimBadge = document.getElementById('dimBadge');
+    const fieldBadge = document.getElementById('fieldBadge');
+    const detectedNameBadge = document.getElementById('detectedNameBadge');
+    const toggleGridEl = document.getElementById('toggleGrid');
+    const toggleNumbersEl = document.getElementById('toggleNumbers');
+    const actualPreviewWrap = document.getElementById('actualPreviewWrap');
+    const toastEl = document.getElementById('toast');
+
+    function rgbToHex(r, g, b) {
+      return '#' + [r, g, b].map(v => Math.max(0, Math.min(255, v)).toString(16).padStart(2, '0')).join('');
+    }
+
+    function hexToRgb(hex) {
+      const m = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
+      return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
+    }
+
+    function getLuminance(r, g, b) {
+      return 0.299 * r + 0.587 * g + 0.114 * b;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      toastEl.textContent = msg;
+      toastEl.classList.remove('opacity-0');
+      toastEl.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        toastEl.classList.remove('opacity-100');
+        toastEl.classList.add('opacity-0');
+      }, 1800);
+    }
+
+    function copyToClipboard(text, message) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast(message || 'コピーしました');
+      } catch (err) {
+        showToast('コピーに失敗しました');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function formatPaletteLiteral(pal) {
+      return `{ ${pal.map(c => `{${c[0]},${c[1]},${c[2]}}`).join(', ')} }`;
+    }
+
+    function updateSizeButtonsUI(sz) {
+      document.querySelectorAll('.sz-btn').forEach(btn => {
+        const bsz = parseInt(btn.dataset.sz, 10);
+        if (bsz === sz) {
+          btn.className = 'sz-btn px-2 py-0.5 rounded-md bg-cyan-700 text-white font-medium font-mono';
+        } else {
+          btn.className = 'sz-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white font-mono';
+        }
+      });
+    }
+
+    function resizeGridTo(newSz) {
+      if (grid.length === 0) return;
+      const oldH = grid.length;
+      const oldW = grid[0].length;
+      if (oldH === newSz && oldW === newSz) return;
+
+      const next = Array.from({ length: newSz }, (_, r) => {
+        const sr = Math.floor((r * oldH) / newSz);
+        return Array.from({ length: newSz }, (_, c) => {
+          const sc = Math.floor((c * oldW) / newSz);
+          return grid[sr][sc];
+        });
+      });
+      grid = next;
+
+      const nextField = newSz === 35 ? '.px16' : (newSz === 28 ? '.px20' : '.px24');
+      if (/\.(px16|px20|px24)\s*=/.test(codeMeta.prefix)) {
+        codeMeta.prefix = codeMeta.prefix.replace(/\.(px16|px20|px24)(\s*=)/, `${nextField}$2`);
+      }
+      codeMeta.fieldName = nextField;
+      fieldBadge.textContent = nextField;
+      dimBadge.textContent = `${newSz} x ${newSz}`;
+      updateSizeButtonsUI(newSz);
+      renderAllPreviews();
+      syncGridToTextarea();
+    }
+
+    function detectPresetFromCode(text) {
+      const nameMatch = text.match(/\b((?:TILE|SPR)_[A-Z0-9_]+)\b/);
+      if (nameMatch) {
+        const sym = nameMatch[1];
+        detectedNameBadge.textContent = sym;
+        if (sym.includes('ELEVATOR'))  return 'ELEVATOR';
+        if (sym.includes('STAIR'))     return 'STAIR';
+        if (sym.includes('WARP'))      return 'WARP';
+        if (sym.includes('DARK'))      return 'DARK';
+        if (sym.includes('SPINNER'))   return 'SPINNER';
+        if (sym.includes('CHUTE'))     return 'CHUTE';
+        if (sym.includes('PIT'))       return 'PIT';
+        if (sym.includes('ANTIMAGIC')) return 'ANTIMAGIC';
+        if (sym.includes('SWITCH'))    return 'SWITCH';
+        if (sym.includes('ENEMY'))     return 'ENEMY';
+        if (sym.includes('EVENT'))     return 'EVENT';
+        if (sym.includes('MSG'))       return 'MSG';
+        if (sym.includes('CONV'))      return 'CONVEYOR';
+        if (sym.includes('ROCK'))      return 'ROCK';
+      } else {
+        detectedNameBadge.textContent = 'CUSTOM';
+      }
+      return null;
+    }
+
+    function extractInlinePalette(text) {
+      const palMatch = text.match(/\.pal\s*=\s*\{((?:\s*\{\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\}\s*,?){6})\}/);
+      if (!palMatch) return null;
+      const triples = [...palMatch[1].matchAll(/\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}/g)];
+      if (triples.length !== 6) return null;
+      return triples.map(t => [
+        Math.max(0, Math.min(255, parseInt(t[1], 10))),
+        Math.max(0, Math.min(255, parseInt(t[2], 10))),
+        Math.max(0, Math.min(255, parseInt(t[3], 10)))
+      ]);
+    }
+
+    function parseCode(text, autoSelectPreset = true) {
+      let searchText = text;
+      let baseOffset = 0;
+      let detectedField = '.px20';
+
+      const fieldMatch = text.match(/\.(px16|px20|px24|pixels)\s*=\s*\{/);
+      if (fieldMatch) {
+        detectedField = '.' + fieldMatch[1];
+        baseOffset = fieldMatch.index + fieldMatch[0].length;
+        let depth = 1;
+        let endIdx = baseOffset;
+        while (endIdx < text.length && depth > 0) {
+          if (text[endIdx] === '{') depth++;
+          else if (text[endIdx] === '}') depth--;
+          endIdx++;
+        }
+        searchText = text.slice(baseOffset, endIdx - 1);
+      }
+
+      const rowRegex = /\{\s*([0-9\s,]+?)\s*\}/g;
+      const matches = [];
+      let m;
+      while ((m = rowRegex.exec(searchText)) !== null) {
+        const nums = m[1]
+          .split(',')
+          .map(s => s.trim())
+          .filter(s => s !== '')
+          .map(s => {
+            const n = parseInt(s, 10);
+            if (isNaN(n)) return 0;
+            return Math.max(0, Math.min(5, n));
+          });
+        if (nums.length > 0) {
+          matches.push({
+            nums,
+            index: baseOffset + m.index,
+            length: m[0].length
+          });
+        }
+      }
+
+      if (matches.length === 0) {
+        parseStatus.textContent = '有効な {0,1,...} 行が見つかりません';
+        parseStatus.className = 'text-xs text-rose-400 font-mono';
+        return false;
+      }
+
+      const maxCols = Math.max(...matches.map(item => item.nums.length));
+      grid = matches.map(item => {
+        const row = [...item.nums];
+        while (row.length < maxCols) row.push(0);
+        return row;
+      });
+
+      const firstMatch = matches[0];
+      const lastMatch = matches[matches.length - 1];
+      const lineStart = text.lastIndexOf('\n', firstMatch.index) + 1;
+      const indentStr = text.slice(lineStart, firstMatch.index);
+
+      codeMeta.prefix = text.slice(0, lineStart);
+      codeMeta.rowIndent = /^[ \t]*$/.test(indentStr) ? indentStr : '            ';
+      codeMeta.suffix = text.slice(lastMatch.index + lastMatch.length);
+      codeMeta.hasPalField = /\.pal\s*=/.test(codeMeta.prefix);
+      codeMeta.fieldName = detectedField;
+
+      const detected = detectPresetFromCode(text);
+      if (detected && PALETTE_PRESETS[detected]) {
+        palettePresetSelect.value = detected;
+      }
+
+      const inlinePal = extractInlinePalette(text);
+      if (inlinePal) {
+        currentPalette = inlinePal;
+        renderPaletteUI();
+      } else if (autoSelectPreset && detected && PALETTE_PRESETS[detected]) {
+        currentPalette = PALETTE_PRESETS[detected].map(c => [...c]);
+        renderPaletteUI();
+      }
+
+      fieldBadge.textContent = detectedField;
+      dimBadge.textContent = `${maxCols} x ${grid.length}`;
+      updateSizeButtonsUI(maxCols);
+      parseStatus.textContent = `パース成功: ${maxCols}列 × ${grid.length}行 (${detectedField})` + (inlinePal ? ' [.pal読込済]' : '');
+      parseStatus.className = 'text-xs text-emerald-400 font-mono';
+
+      renderAllPreviews();
+      return true;
+    }
+
+    function syncGridToTextarea() {
+      if (grid.length === 0) return;
+
+      let prefix = codeMeta.prefix;
+      if (codeMeta.hasPalField) {
+        prefix = prefix.replace(
+          /(\.pal\s*=\s*)\{(?:\s*\{\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\}\s*,?){6}\}/,
+          `$1${formatPaletteLiteral(currentPalette)}`
+        );
+        codeMeta.prefix = prefix;
+      }
+
+      const rowsText = grid.map((row, idx) => {
+        const comma = idx < grid.length - 1 ? ',' : '';
+        return `${codeMeta.rowIndent}{${row.join(',')}}${comma}`;
+      }).join('\n');
+
+      let suffix = codeMeta.suffix;
+      if (suffix.startsWith(',')) {
+        suffix = suffix.slice(1);
+      }
+      codeInput.value = `${prefix}${rowsText}${suffix}`;
+    }
+
+    function updatePaletteCodeOutput() {
+      paletteCodeOutput.textContent = formatPaletteLiteral(currentPalette);
+    }
+
+    function renderPaletteUI() {
+      paletteButtonsWrap.innerHTML = '';
+
+      for (let i = 0; i <= 5; i++) {
+        const isSelected = (activeColorIdx === i);
+        const card = document.createElement('div');
+        card.className = `flex flex-col gap-1.5 p-2 rounded-lg border transition-all cursor-pointer select-none ${
+          isSelected
+            ? 'bg-cyan-950/50 border-cyan-400 ring-1 ring-cyan-400/50'
+            : 'bg-[#121418] border-gray-800 hover:border-gray-600'
+        }`;
+
+        card.addEventListener('click', (e) => {
+          if (e.target.tagName === 'INPUT') return;
+          activeColorIdx = i;
+          renderPaletteUI();
+        });
+
+        const topRow = document.createElement('div');
+        topRow.className = 'flex items-center justify-between gap-1';
+
+        const numLabel = document.createElement('span');
+        numLabel.className = `text-xs font-mono font-bold ${isSelected ? 'text-cyan-300' : 'text-gray-300'}`;
+        numLabel.textContent = i === 0 ? '0:透明' : `${i}`;
+
+        topRow.appendChild(numLabel);
+
+        if (i === 0) {
+          const swatch = document.createElement('div');
+          swatch.className = 'w-5 h-5 rounded border border-gray-600 checkerboard';
+          topRow.appendChild(swatch);
+          card.appendChild(topRow);
+
+          const sub = document.createElement('div');
+          sub.className = 'text-[10px] font-mono text-gray-500 text-center';
+          sub.textContent = '消しゴム';
+          card.appendChild(sub);
+        } else {
+          const [r, g, b] = currentPalette[i];
+          const colorPicker = document.createElement('input');
+          colorPicker.type = 'color';
+          colorPicker.value = rgbToHex(r, g, b);
+          colorPicker.title = `パレット ${i} の色を変更`;
+          colorPicker.className = 'w-6 h-5 bg-transparent border-0 cursor-pointer rounded p-0';
+          colorPicker.addEventListener('input', (e) => {
+            currentPalette[i] = hexToRgb(e.target.value);
+            activeColorIdx = i;
+            rgbText.textContent = `${currentPalette[i].join(',')}`;
+            updatePaletteCodeOutput();
+            renderAllPreviews();
+            syncGridToTextarea();
+          });
+          topRow.appendChild(colorPicker);
+          card.appendChild(topRow);
+
+          const rgbText = document.createElement('div');
+          rgbText.className = 'text-[10px] font-mono text-gray-400 text-center truncate';
+          rgbText.textContent = `${r},${g},${b}`;
+          card.appendChild(rgbText);
+        }
+
+        paletteButtonsWrap.appendChild(card);
+      }
+
+      updatePaletteCodeOutput();
+    }
+
+    function renderMainCanvas() {
+      if (grid.length === 0) return;
+      const rows = grid.length;
+      const cols = grid[0].length;
+
+      const cellPx = Math.max(11, Math.min(24, Math.floor(420 / Math.max(rows, cols))));
+      const w = cols * cellPx;
+      const h = rows * cellPx;
+
+      if (mainCanvas.width !== w || mainCanvas.height !== h) {
+        mainCanvas.width = w;
+        mainCanvas.height = h;
+      }
+
+      const chk = Math.max(5, Math.floor(cellPx / 2));
+      for (let y = 0; y < h; y += chk) {
+        for (let x = 0; x < w; x += chk) {
+          const isEven = ((Math.floor(x / chk) + Math.floor(y / chk)) % 2) === 0;
+          mainCtx.fillStyle = isEven ? '#1c2026' : '#252a33';
+          mainCtx.fillRect(x, y, chk, chk);
+        }
+      }
+
+      for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+          const idx = grid[r][c];
+          const x = c * cellPx;
+          const y = r * cellPx;
+
+          if (idx >= 1 && idx <= 5) {
+            const [cr, cg, cb] = currentPalette[idx];
+            mainCtx.fillStyle = `rgb(${cr},${cg},${cb})`;
+            mainCtx.fillRect(x, y, cellPx, cellPx);
+          }
+
+          if (showNumbers) {
+            mainCtx.font = `bold ${Math.max(8, Math.floor(cellPx * 0.45))}px monospace`;
+            mainCtx.textAlign = 'center';
+            mainCtx.textBaseline = 'middle';
+            if (idx === 0) {
+              mainCtx.fillStyle = 'rgba(156, 163, 175, 0.35)';
+            } else {
+              const [cr, cg, cb] = currentPalette[idx];
+              mainCtx.fillStyle = getLuminance(cr, cg, cb) > 130 ? '#111827' : '#f9fafb';
+            }
+            mainCtx.fillText(String(idx), x + cellPx / 2, y + cellPx / 2 + 1);
+          }
+        }
+      }
+
+      if (showGrid) {
+        mainCtx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+        mainCtx.lineWidth = 1;
+        mainCtx.beginPath();
+        for (let c = 0; c <= cols; c++) {
+          const x = c * cellPx + 0.5;
+          mainCtx.moveTo(x, 0);
+          mainCtx.lineTo(x, h);
+        }
+        for (let r = 0; r <= rows; r++) {
+          const y = r * cellPx + 0.5;
+          mainCtx.moveTo(0, y);
+          mainCtx.lineTo(w, y);
+        }
+        mainCtx.stroke();
+      }
+    }
+
+    function renderActualSizePreview(canvasId, cellPx) {
+      const canvas = document.getElementById(canvasId);
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, cellPx, cellPx);
+
+      ctx.fillStyle = previewBg;
+      ctx.fillRect(0, 0, cellPx, cellPx);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.14)';
+      ctx.fillRect(0, 0, cellPx, 1);
+      ctx.fillRect(0, 0, 1, cellPx);
+
+      if (grid.length === 0) return;
+      const rows = grid.length;
+      const cols = grid[0].length;
+      const inner = cellPx - 1;
+
+      for (let r = 0; r < rows; r++) {
+        const y0 = 1 + Math.floor((r * inner) / rows);
+        const y1 = Math.max(y0 + 1, 1 + Math.floor(((r + 1) * inner) / rows));
+        for (let c = 0; c < cols; c++) {
+          const idx = grid[r][c];
+          if (idx < 1 || idx > 5) continue;
+          const [cr, cg, cb] = currentPalette[idx];
+          ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+
+          const x0 = 1 + Math.floor((c * inner) / cols);
+          const x1 = Math.max(x0 + 1, 1 + Math.floor(((c + 1) * inner) / cols));
+          ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+        }
+      }
+    }
+
+    function render3DFloorPreview() {
+      const canvas = document.getElementById('preview3d');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width;
+      const h = canvas.height;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#12151a');
+      grad.addColorStop(1, '#282f3a');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      const farY = 14;
+      const nearY = h - 10;
+      const farLx = w * 0.28;
+      const farRx = w * 0.72;
+      const nearLx = w * 0.06;
+      const nearRx = w * 0.94;
+
+      ctx.fillStyle = previewBg === '#16181c' ? 'rgba(38, 46, 58, 0.6)' : previewBg;
+      ctx.beginPath();
+      ctx.moveTo(farLx, farY);
+      ctx.lineTo(farRx, farY);
+      ctx.lineTo(nearRx, nearY);
+      ctx.lineTo(nearLx, nearY);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(148, 163, 184, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      if (grid.length === 0) return;
+      const rows = grid.length;
+      const cols = grid[0].length;
+
+      const vPad = 0.04;
+      const vSpan = 1.0 - vPad * 2;
+      const uPad = 0.22;
+      const uSpan = 1.0 - uPad * 2;
+
+      for (let r = 0; r < rows; r++) {
+        const v0 = vPad + vSpan * (r / rows);
+        const v1 = vPad + vSpan * ((r + 1) / rows);
+
+        const y0 = farY + (nearY - farY) * v0;
+        const y1 = farY + (nearY - farY) * v1;
+        const lx0 = farLx + (nearLx - farLx) * v0;
+        const rx0 = farRx + (nearRx - farRx) * v0;
+        const lx1 = farLx + (nearLx - farLx) * v1;
+        const rx1 = farRx + (nearRx - farRx) * v1;
+
+        for (let c = 0; c < cols; c++) {
+          const idx = grid[r][c];
+          if (idx < 1 || idx > 5) continue;
+
+          const u0 = uPad + uSpan * (c / cols);
+          const u1 = uPad + uSpan * ((c + 1) / cols);
+
+          const xTl = lx0 + (rx0 - lx0) * u0;
+          const xTr = lx0 + (rx0 - lx0) * u1;
+          const xBr = lx1 + (rx1 - lx1) * u1;
+          const xBl = lx1 + (rx1 - lx1) * u0;
+
+          const [cr, cg, cb] = currentPalette[idx];
+          ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+          ctx.beginPath();
+          ctx.moveTo(xTl, y0);
+          ctx.lineTo(xTr, y0);
+          ctx.lineTo(xBr, y1);
+          ctx.lineTo(xBl, y1);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+    }
+
+    function renderAllPreviews() {
+      renderMainCanvas();
+      renderActualSizePreview('preview24', 24);
+      renderActualSizePreview('preview29', 29);
+      renderActualSizePreview('preview36', 36);
+      render3DFloorPreview();
+    }
+
+    function getCellFromPointer(clientX, clientY) {
+      if (grid.length === 0) return null;
+      const rect = mainCanvas.getBoundingClientRect();
+      const scaleX = mainCanvas.width / rect.width;
+      const scaleY = mainCanvas.height / rect.height;
+      const x = (clientX - rect.left) * scaleX;
+      const y = (clientY - rect.top) * scaleY;
+
+      const rows = grid.length;
+      const cols = grid[0].length;
+      const cellW = mainCanvas.width / cols;
+      const cellH = mainCanvas.height / rows;
+
+      const c = Math.floor(x / cellW);
+      const r = Math.floor(y / cellH);
+      if (r >= 0 && r < rows && c >= 0 && c < cols) {
+        return { r, c };
+      }
+      return null;
+    }
+
+    function paintCell(r, c, colorIdx) {
+      if (grid[r][c] === colorIdx) return;
+      grid[r][c] = colorIdx;
+      renderAllPreviews();
+      syncGridToTextarea();
+    }
+
+    mainCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    mainCanvas.addEventListener('pointerdown', (e) => {
+      const cell = getCellFromPointer(e.clientX, e.clientY);
+      if (!cell) return;
+
+      if (e.button === 2) {
+        activeColorIdx = grid[cell.r][cell.c];
+        renderPaletteUI();
+        showToast(`スポイト: ${activeColorIdx === 0 ? '0 (透明)' : activeColorIdx}`);
+        return;
+      }
+
+      isDrawing = true;
+      lastDrawnCell = `${cell.r},${cell.c}`;
+      mainCanvas.setPointerCapture(e.pointerId);
+      paintCell(cell.r, cell.c, activeColorIdx);
+    });
+
+    mainCanvas.addEventListener('pointermove', (e) => {
+      if (!isDrawing) return;
+      const cell = getCellFromPointer(e.clientX, e.clientY);
+      if (!cell) return;
+      const key = `${cell.r},${cell.c}`;
+      if (key === lastDrawnCell) return;
+      lastDrawnCell = key;
+      paintCell(cell.r, cell.c, activeColorIdx);
+    });
+
+    function stopDrawing() {
+      isDrawing = false;
+      lastDrawnCell = null;
+    }
+    mainCanvas.addEventListener('pointerup', stopDrawing);
+    mainCanvas.addEventListener('pointercancel', stopDrawing);
+
+    codeInput.addEventListener('input', () => {
+      parseCode(codeInput.value, true);
+    });
+
+    palettePresetSelect.addEventListener('change', (e) => {
+      const key = e.target.value;
+      if (PALETTE_PRESETS[key]) {
+        currentPalette = PALETTE_PRESETS[key].map(c => [...c]);
+        renderPaletteUI();
+        renderAllPreviews();
+        syncGridToTextarea();
+      }
+    });
+
+    document.querySelectorAll('.sz-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        resizeGridTo(parseInt(btn.dataset.sz, 10));
+      });
+    });
+
+    toggleGridEl.addEventListener('change', (e) => {
+      showGrid = e.target.checked;
+      renderMainCanvas();
+    });
+
+    toggleNumbersEl.addEventListener('change', (e) => {
+      showNumbers = e.target.checked;
+      renderMainCanvas();
+    });
+
+    document.querySelectorAll('.bg-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        previewBg = btn.dataset.bg;
+        actualPreviewWrap.style.backgroundColor = previewBg;
+        document.querySelectorAll('.bg-btn').forEach(b => {
+          b.className = 'bg-btn px-2 py-0.5 rounded-md text-gray-400 hover:text-white';
+        });
+        btn.className = 'bg-btn px-2 py-0.5 rounded-md bg-gray-700 text-white font-medium';
+        renderAllPreviews();
+      });
+    });
+
+    document.getElementById('copyArrayBtn').addEventListener('click', () => {
+      copyToClipboard(codeInput.value, 'コードをコピーしました');
+    });
+
+    document.getElementById('copyPaletteBtn').addEventListener('click', () => {
+      copyToClipboard(paletteCodeOutput.textContent, 'パレット定義をコピーしました');
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement === codeInput || document.activeElement.tagName === 'INPUT') return;
+      if (e.key >= '0' && e.key <= '5') {
+        activeColorIdx = parseInt(e.key, 10);
+        renderPaletteUI();
+      }
+    });
+
+    codeInput.value = INITIAL_CODE;
+    renderPaletteUI();
+    parseCode(INITIAL_CODE, true);
+  </script>
+</body>
+</html>

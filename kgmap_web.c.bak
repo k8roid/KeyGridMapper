@@ -1,0 +1,3466 @@
+#if __has_include(<SDL2/SDL.h>)
+  #include <SDL2/SDL.h>
+  #include <SDL2/SDL_ttf.h>
+#else
+  #include "SDL.h"
+  #include "SDL_ttf.h"
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <ctype.h>
+
+#ifdef __EMSCRIPTEN__
+  #include <emscripten.h>
+  #include <emscripten/html5.h>
+#endif
+
+#ifdef _WIN32
+  #include <windows.h>
+#else
+  #include <dirent.h>
+#endif
+
+#define APP_TITLE "KeyGridMapper"
+#define DEFAULT_FILENAME "default.kgm"
+#define FILE_MAGIC "KEYGRIDMAPPER_TXT"
+
+#define MAX_SIZE 24
+#define MAX_FLOORS 20
+#define MEMO_LEN 128
+#define DUNGEON_NAME_LEN 128
+#define MAX_HISTORY 64
+#define MAX_FILE_LIST 128
+#define DEFAULT_WIN_W 1024
+#define DEFAULT_WIN_H 600
+
+/* 言語設定 */
+enum { LANG_EN = 0, LANG_JA = 1 };
+
+/* 視点モード */
+enum { MODE_OVERVIEW = 0, MODE_FIRSTPERSON = 1 };
+
+/* カラーテーマ種別 (7キーで循環切替) */
+enum {
+    THEME_DARK = 0,
+    THEME_LIGHT,
+    THEME_SEPIA,
+    THEME_GREEN_CRT,
+    THEME_HIGH_CONTRAST,
+    THEME_MAX
+};
+
+/* プレイヤー向き (時計回り: 0=北, 1=東, 2=南, 3=西) */
+enum {
+    DIR_N = 0,
+    DIR_E = 1,
+    DIR_S = 2,
+    DIR_W = 3
+};
+
+/* テキスト入力・確認モード種別 */
+enum {
+    INPUT_NONE = 0,
+    INPUT_MEMO,
+    INPUT_DUNGEON_NAME,
+    INPUT_SAVE_AS,
+    INPUT_LOAD_AS,
+    INPUT_CONFIRM_RESET,
+    INPUT_CONFIRM_QUIT,
+    INPUT_SELECT_SIZE,
+    INPUT_CONFIRM_WARP
+};
+
+/* 壁種別:
+ * 0=なし, 1=通常壁, 2=扉, 3=隠し扉,
+ * 4=一方通行A(北/東へ通過可), 5=一方通行B(南/西へ通過可), 6=鉄格子
+ */
+enum {
+    WALL_NONE = 0,
+    WALL_SOLID,
+    WALL_DOOR,
+    WALL_SECRET,
+    WALL_ONEWAY_POS,
+    WALL_ONEWAY_NEG,
+    WALL_GRATE,
+    WALL_MAX
+};
+
+/* 2タッチ配置待機中の種別 */
+enum {
+    PENDING_NONE = 0,
+    PENDING_DOOR,       /* ] -> 矢印 */
+    PENDING_SECRET,     /* [ -> 矢印 */
+    PENDING_ONEWAY_FWD, /* \ -> 矢印 (順方向) */
+    PENDING_ONEWAY_REV, /* / -> 矢印 (逆方向) */
+    PENDING_GRATE,      /* : -> 矢印 */
+    PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
+    PENDING_MAX
+};
+
+/* 床・イベント種別 (既存ID 0..11 は互換性維持) */
+enum {
+    TILE_NONE = 0,
+    TILE_STAIR_UP,   /* f: 上り階段 */
+    TILE_STAIR_DN,   /* f: 下り階段 */
+    TILE_ELEVATOR,   /* f: エレベーター */
+    TILE_WARP,       /* w: ワープ */
+    TILE_DARK,       /* d: ダークゾーン */
+    TILE_SPINNER,    /* @: 回転床 */
+    TILE_PIT,        /* p: ピット */
+    TILE_ANTIMAGIC,  /* a: 魔法禁止 */
+    TILE_SWITCH,     /* s: スイッチ */
+    TILE_EVENT,      /* e: イベント */
+    TILE_MSG,        /* m: メッセージ床 */
+    TILE_CHUTE,      /* p: シュート */
+    TILE_ENEMY,      /* e: 玄室 */
+    TILE_CONV_N,     /* c + ↑: コンベア(北) */
+    TILE_CONV_E,     /* c + →: コンベア(東) */
+    TILE_CONV_S,     /* c + ↓: コンベア(南) */
+    TILE_CONV_W,     /* c + ←: コンベア(西) */
+    TILE_MAX
+};
+
+typedef struct {
+    uint8_t n, s, w, e;
+    uint8_t tile;
+    uint8_t visited;    /* 0=未踏破, 1=踏破済み (Spaceキーで背景色切替) */
+    char memo[MEMO_LEN];
+} Cell;
+
+/* ワープ先座標 (Cell・memoから独立した領域に保持) */
+typedef struct {
+    uint8_t active;
+    uint8_t dest_x;
+    uint8_t dest_y;
+} WarpDest;
+
+typedef struct {
+    char dungeon_name[DUNGEON_NAME_LEN];
+    int size;           /* 16, 20, 24 */
+    int cur_floor;      /* 0..MAX_FLOORS-1 */
+    int cx, cy;         /* 左下原点 (0..size-1) */
+    int dir;            /* 0=N, 1=E, 2=S, 3=W */
+    Cell grid[MAX_FLOORS][MAX_SIZE][MAX_SIZE];
+    WarpDest warps[MAX_FLOORS][MAX_SIZE][MAX_SIZE];
+} MapData;
+
+typedef struct {
+    char base_name[128];
+    char dungeon_name[DUNGEON_NAME_LEN];
+} FileListItem;
+
+typedef struct {
+    Uint8 r, g, b;
+} RgbColor;
+
+typedef struct {
+    const char *name_ja;
+    const char *name_en;
+    SDL_Color bg;
+    SDL_Color grid_line;
+    SDL_Color cell_visited;
+    SDL_Color cell_dark;
+    SDL_Color box_bg;
+    SDL_Color box_border;
+    SDL_Color list_sel_bg;
+    SDL_Color text_main;
+    SDL_Color text_sub;
+    SDL_Color text_dim;
+    SDL_Color accent_cyan;
+    SDL_Color accent_yellow;
+    SDL_Color accent_green;
+    SDL_Color accent_orange;
+    SDL_Color accent_red;
+    SDL_Color wall_solid;
+    SDL_Color wall_door;
+    SDL_Color wall_secret;
+    SDL_Color wall_oneway;
+    SDL_Color wall_grate;
+    SDL_Color fp_sky_far;
+    SDL_Color fp_sky_near;
+    SDL_Color fp_floor_far;
+    SDL_Color fp_floor_near;
+    SDL_Color fp_wall_base;
+    SDL_Color fp_wall_edge;
+    SDL_Color fp_wall_seam;
+} ThemePalette;
+
+static const ThemePalette THEMES[THEME_MAX] = {
+    /* 0: THEME_DARK */
+    {
+        "ダーク", "Dark",
+        {22, 24, 28, 255},      {46, 50, 58, 255},
+        {42, 54, 68, 255},      {55, 42, 68, 255},
+        {34, 38, 44, 255},      {70, 75, 85, 255},
+        {45, 75, 105, 255},
+        {235, 235, 235, 255},   {145, 150, 160, 255},   {90, 95, 105, 255},
+        {100, 225, 225, 255},   {255, 210, 80, 255},    {90, 230, 130, 255},
+        {255, 165, 80, 255},    {255, 110, 110, 255},
+        {235, 235, 235, 255},   {255, 200, 60, 255},    {90, 200, 255, 255},
+        {255, 95, 95, 255},     {170, 170, 190, 255},
+        {14, 17, 22, 255},      {38, 45, 58, 255},
+        {16, 19, 24, 255},      {46, 53, 64, 255},
+        {84, 92, 106, 255},     {128, 138, 156, 255},   {52, 58, 68, 255}
+    },
+    /* 1: THEME_LIGHT */
+    {
+        "ライト", "Light",
+        {242, 244, 247, 255},   {202, 210, 220, 255},
+        {214, 230, 245, 255},   {196, 182, 216, 255},
+        {255, 255, 255, 255},   {150, 160, 175, 255},
+        {200, 224, 248, 255},
+        {24, 28, 36, 255},      {82, 92, 106, 255},     {135, 145, 158, 255},
+        {0, 128, 145, 255},     {180, 110, 0, 255},     {20, 145, 65, 255},
+        {210, 95, 15, 255},     {205, 42, 42, 255},
+        {28, 36, 52, 255},      {215, 125, 10, 255},    {25, 125, 215, 255},
+        {215, 45, 45, 255},     {95, 105, 122, 255},
+        {182, 192, 206, 255},   {226, 232, 240, 255},
+        {172, 182, 196, 255},   {216, 222, 232, 255},
+        {142, 152, 168, 255},   {68, 78, 94, 255},      {108, 118, 134, 255}
+    },
+    /* 2: THEME_SEPIA */
+    {
+        "セピア", "Sepia",
+        {240, 232, 214, 255},   {208, 194, 168, 255},
+        {222, 214, 186, 255},   {186, 168, 188, 255},
+        {248, 242, 228, 255},   {162, 142, 114, 255},
+        {224, 206, 174, 255},
+        {48, 36, 26, 255},      {102, 84, 66, 255},     {148, 132, 112, 255},
+        {32, 118, 112, 255},    {168, 96, 14, 255},     {44, 128, 62, 255},
+        {192, 82, 24, 255},     {185, 40, 36, 255},
+        {64, 44, 28, 255},      {198, 86, 28, 255},     {36, 122, 92, 255},
+        {190, 42, 38, 255},     {122, 108, 90, 255},
+        {176, 160, 134, 255},   {224, 212, 190, 255},
+        {162, 146, 120, 255},   {212, 198, 174, 255},
+        {148, 130, 106, 255},   {84, 66, 48, 255},      {112, 94, 72, 255}
+    },
+    /* 3: THEME_GREEN_CRT */
+    {
+        "グリーンCRT", "Green CRT",
+        {10, 20, 14, 255},      {26, 56, 38, 255},
+        {20, 48, 32, 255},      {32, 26, 48, 255},
+        {14, 30, 20, 255},      {46, 110, 68, 255},
+        {26, 78, 46, 255},
+        {145, 245, 165, 255},   {88, 172, 110, 255},    {52, 106, 68, 255},
+        {85, 235, 215, 255},    {235, 210, 85, 255},    {105, 255, 145, 255},
+        {255, 180, 75, 255},    {255, 105, 95, 255},
+        {110, 250, 145, 255},   {245, 205, 70, 255},    {75, 235, 235, 255},
+        {255, 105, 90, 255},    {95, 180, 125, 255},
+        {8, 18, 12, 255},       {22, 48, 32, 255},
+        {10, 22, 14, 255},      {28, 58, 38, 255},
+        {42, 102, 62, 255},     {95, 215, 130, 255},    {24, 62, 38, 255}
+    },
+    /* 4: THEME_HIGH_CONTRAST */
+    {
+        "ハイコントラスト", "High Contrast",
+        {0, 0, 0, 255},         {64, 64, 72, 255},
+        {24, 52, 84, 255},      {68, 24, 88, 255},
+        {16, 16, 20, 255},      {180, 180, 195, 255},
+        {0, 90, 160, 255},
+        {255, 255, 255, 255},   {200, 205, 215, 255},   {125, 130, 140, 255},
+        {0, 245, 255, 255},     {255, 230, 0, 255},     {0, 255, 110, 255},
+        {255, 150, 0, 255},     {255, 65, 65, 255},
+        {255, 255, 255, 255},   {255, 220, 0, 255},     {0, 225, 255, 255},
+        {255, 55, 55, 255},     {200, 200, 220, 255},
+        {0, 0, 0, 255},         {28, 32, 42, 255},
+        {0, 0, 0, 255},         {36, 40, 50, 255},
+        {78, 86, 102, 255},     {230, 235, 245, 255},   {32, 36, 46, 255}
+    }
+};
+
+static MapData map;
+static MapData *undo_stack = NULL;
+static int undo_count = 0;
+static int undo_pos = 0;
+
+static TTF_Font *font_xs = NULL;
+static TTF_Font *font_sm = NULL;
+static TTF_Font *font_md = NULL;
+static int loaded_font_base = 0;
+
+static int ui_lang = LANG_JA;
+static int ui_theme = THEME_DARK;
+static int view_mode = MODE_OVERVIEW;       /* 9で俯瞰/主観切替 */
+static bool fp_show_help = false;           /* 主観モード中にTabで操作キー表示トグル */
+static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
+static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
+static bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
+static int tp_orig_f = 0;
+static int tp_orig_x = 0;
+static int tp_orig_y = 0;
+static bool warp_select_mode = false;       /* wキー: 同一階層ワープ先選択モード */
+static int warp_orig_x = 0;
+static int warp_orig_y = 0;
+static int confirm_warp_x = 0;
+static int confirm_warp_y = 0;
+static char current_file[512] = DEFAULT_FILENAME;
+static char status_msg[256] = "Ready";
+static int input_mode = INPUT_NONE;
+static char input_buf[256] = "";
+static char composition_buf[MEMO_LEN] = "";
+static bool is_fullscreen = false;
+
+static FileListItem file_list[MAX_FILE_LIST];
+static int file_list_count = 0;
+static int file_list_sel = 0;
+
+static const char *DIR_CHARS = "NESW";
+static const char *DIR_NAMES_JA[] = { "北 (N)", "東 (E)", "南 (S)", "西 (W)" };
+static const char *DIR_NAMES_EN[] = { "North (N)", "East (E)", "South (S)", "West (W)" };
+
+static const char *PENDING_NAMES_EN[] = {
+    "None",
+    "Door (])",
+    "Secret Door ([)",
+    "One-Way Fwd (\\)",
+    "One-Way Rev (/)",
+    "Grate (:)",
+    "Conveyor (c)"
+};
+
+static const char *PENDING_NAMES_JA[] = {
+    "なし",
+    "扉 (])",
+    "隠し扉 ([)",
+    "一方通行・順 (\\)",
+    "一方通行・逆 (/)",
+    "鉄格子 (:)",
+    "コンベア (c)"
+};
+
+static const char *TILE_NAMES_EN[] = {
+    "None",
+    "Stairs Up (f)",
+    "Stairs Down (f)",
+    "Elevator (f)",
+    "Warp (w)",
+    "Dark Zone (d)",
+    "Spinner (@)",
+    "Pit (p)",
+    "Anti-Magic (a)",
+    "Switch (s)",
+    "Event (e)",
+    "Message (m)",
+    "Chute (p)",
+    "Enemy Room (e)",
+    "Conveyor N (c)",
+    "Conveyor E (c)",
+    "Conveyor S (c)",
+    "Conveyor W (c)"
+};
+
+static const char *TILE_NAMES_JA[] = {
+    "なし",
+    "上り階段 (f)",
+    "下り階段 (f)",
+    "エレベーター (f)",
+    "ワープ (w)",
+    "ダークゾーン (d)",
+    "回転床 (@)",
+    "ピット (p)",
+    "魔法禁止 (a)",
+    "スイッチ (s)",
+    "イベント (e)",
+    "メッセージ (m)",
+    "シュート (p)",
+    "玄室 (e)",
+    "コンベア・北 (c)",
+    "コンベア・東 (c)",
+    "コンベア・南 (c)",
+    "コンベア・西 (c)"
+};
+
+static const ThemePalette *cur_theme(void) {
+    return &THEMES[ui_theme % THEME_MAX];
+}
+
+/* ループマップ上の最短相対移動量を算出 */
+static int calc_shortest_delta(int from, int to, int sz) {
+    int d = (to - from) % sz;
+    if (d < 0) d += sz;
+    if (d > sz / 2) d -= sz;
+    return d;
+}
+
+static int get_conveyor_dir(uint8_t tile) {
+    if (tile == TILE_CONV_N) return DIR_N;
+    if (tile == TILE_CONV_E) return DIR_E;
+    if (tile == TILE_CONV_S) return DIR_S;
+    if (tile == TILE_CONV_W) return DIR_W;
+    return -1;
+}
+
+static bool has_valid_warp_dest(int f, int x, int y) {
+    if (f < 0 || f >= MAX_FLOORS || x < 0 || x >= map.size || y < 0 || y >= map.size) {
+        return false;
+    }
+    if (map.grid[f][y][x].tile != TILE_WARP) return false;
+    const WarpDest *wd = &map.warps[f][y][x];
+    return wd->active && wd->dest_x < (uint8_t)map.size && wd->dest_y < (uint8_t)map.size;
+}
+
+static void clear_warp_dest(int f, int x, int y) {
+    if (f < 0 || f >= MAX_FLOORS || x < 0 || x >= MAX_SIZE || y < 0 || y >= MAX_SIZE) return;
+    map.warps[f][y][x].active = 0;
+    map.warps[f][y][x].dest_x = 0;
+    map.warps[f][y][x].dest_y = 0;
+}
+
+/* =========================================================================
+ * 床タイル用ドット絵スプライト (15x15 ピクセルパターン, 0=透明, 1..5=パレット)
+ * ========================================================================= */
+#define TILE_SPR_W 15
+#define TILE_SPR_H 15
+
+static const uint8_t SPR_STAIR_UP[TILE_SPR_H][TILE_SPR_W] = {
+    {0,1,1,1,0,0,0,0,0,0,0,0,0,0,0},
+    {1,5,5,5,1,0,0,0,0,0,0,0,0,0,0},
+    {1,5,5,5,1,1,1,1,0,0,0,0,0,0,0},
+    {1,5,5,5,1,4,4,4,1,0,0,0,0,0,0},
+    {1,5,5,5,1,4,4,4,1,1,1,0,0,0,0},
+    {1,5,5,5,1,4,4,4,1,3,3,1,0,0,0},
+    {1,5,5,5,1,4,4,4,1,3,3,1,1,1,0},
+    {1,2,2,2,1,4,4,4,1,3,3,1,3,3,1},
+    {1,2,2,2,1,4,4,4,1,3,3,1,3,3,1},
+    {1,2,2,2,2,2,2,2,1,3,3,1,3,3,1},
+    {1,2,2,2,2,2,2,2,1,3,3,1,3,3,1},
+    {1,2,2,2,2,2,2,2,2,2,2,1,3,3,1},
+    {1,2,2,2,2,2,2,2,2,2,2,1,3,3,1},
+    {1,2,2,2,2,2,2,2,2,2,2,2,2,2,1},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
+};
+
+static const uint8_t SPR_STAIR_DN[TILE_SPR_H][TILE_SPR_W] = {
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
+    {1,5,5,5,1,2,2,2,2,2,2,2,2,2,1},
+    {1,5,5,5,1,1,1,1,2,2,2,2,2,2,1},
+    {1,5,5,5,1,4,4,4,1,2,2,2,2,2,1},
+    {1,5,5,5,1,4,4,4,1,1,1,2,2,2,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,2,2,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,1,1,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {1,5,5,5,1,4,4,4,1,3,3,1,3,3,1},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
+};
+
+static const uint8_t SPR_ELEVATOR[TILE_SPR_H][TILE_SPR_W] = {
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
+    {1,4,4,4,4,4,4,4,4,4,4,4,4,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,2,3,3,3,5,5,5,3,3,3,2,4,1},
+    {1,4,2,3,3,5,5,5,5,5,3,3,2,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,2,2,2,2,2,2,2,2,2,2,2,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,2,3,3,5,5,5,5,5,3,3,2,4,1},
+    {1,4,2,3,3,3,5,5,5,3,3,3,2,4,1},
+    {1,4,2,3,3,3,3,5,3,3,3,3,2,4,1},
+    {1,4,4,4,4,4,4,4,4,4,4,4,4,4,1},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
+};
+
+
+static const uint8_t SPR_WARP[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0},
+    {0,0,1,2,3,3,3,3,3,3,3,2,1,0,0},
+    {0,1,2,3,3,2,2,2,2,2,3,3,2,1,0},
+    {1,2,3,2,4,4,4,4,4,4,4,2,3,2,1},
+    {1,3,3,4,4,2,2,2,2,2,4,4,3,3,1},
+    {1,3,2,4,2,4,5,5,5,4,2,4,2,3,1},
+    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
+    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
+    {1,3,2,4,2,5,5,5,5,5,2,4,2,3,1},
+    {1,3,2,4,2,4,5,5,5,4,2,4,2,3,1},
+    {1,3,3,4,4,2,2,2,2,2,4,4,3,3,1},
+    {1,2,3,2,4,4,4,4,4,4,4,2,3,2,1},
+    {0,1,2,3,3,2,2,2,2,2,3,3,2,1,0},
+    {0,0,1,2,3,3,3,3,3,3,3,2,1,0,0},
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0}
+};
+
+static const uint8_t SPR_DARK[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0},
+    {0,0,1,1,3,4,4,4,4,3,3,1,1,0,0},
+    {0,1,3,4,4,3,2,2,2,3,4,4,3,1,0},
+    {0,1,4,3,2,2,1,1,1,2,2,3,4,1,0},
+    {1,3,3,2,1,2,3,3,3,2,1,2,3,3,1},
+    {1,4,2,2,2,3,2,2,2,3,2,2,2,4,1},
+    {1,4,2,1,3,2,1,1,1,2,3,1,2,4,1},
+    {1,3,2,1,3,2,1,5,1,2,3,1,2,3,1},
+    {1,4,2,1,3,2,1,1,1,2,3,1,2,4,1},
+    {1,4,2,2,2,3,2,2,2,3,2,2,2,4,1},
+    {1,3,3,2,1,2,3,3,3,2,1,2,3,3,1},
+    {0,1,4,3,2,2,1,1,1,2,2,3,4,1,0},
+    {0,1,3,4,4,3,2,2,2,3,4,4,3,1,0},
+    {0,0,1,1,3,3,4,4,4,4,3,1,1,0,0},
+    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0}
+};
+
+static const uint8_t SPR_SPINNER[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0},
+    {0,0,0,1,1,1,1,4,1,0,0,0,0,0,0},
+    {0,0,1,3,4,4,4,5,4,1,0,0,0,0,0},
+    {0,1,3,4,4,4,4,5,5,4,1,0,0,0,0},
+    {0,1,3,4,1,1,1,4,4,1,0,0,0,0,0},
+    {1,3,4,1,0,0,0,1,1,0,0,0,0,0,0},
+    {1,3,2,1,0,0,0,0,0,0,0,0,1,1,0},
+    {1,2,1,0,0,0,0,0,0,0,0,0,1,2,1},
+    {0,1,1,0,0,0,0,0,0,0,0,1,2,3,1},
+    {0,0,0,0,0,0,1,1,0,0,0,1,4,3,1},
+    {0,0,0,0,0,1,4,4,1,1,1,4,3,1,0},
+    {0,0,0,0,1,4,5,5,4,4,4,4,3,1,0},
+    {0,0,0,0,0,1,4,5,4,4,4,3,1,0,0},
+    {0,0,0,0,0,0,1,4,1,1,1,1,0,0,0},
+    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0}
+};
+
+static const uint8_t SPR_PIT[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0},
+    {0,0,1,4,5,5,5,5,5,5,5,4,1,0,0},
+    {0,1,4,5,4,4,4,4,4,4,4,5,4,1,0},
+    {1,4,4,3,2,2,2,2,2,2,2,3,4,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,3,2,1,1,1,1,1,1,1,2,3,4,1},
+    {1,4,4,3,2,2,2,2,2,2,2,3,4,4,1},
+    {0,1,4,5,4,4,4,4,4,4,4,5,4,1,0},
+    {0,0,1,4,5,5,5,5,5,5,5,4,1,0,0},
+    {0,0,0,1,1,1,1,1,1,1,1,1,0,0,0}
+};
+
+static const uint8_t SPR_ANTIMAGIC[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0},
+    {0,0,1,1,3,3,3,3,3,3,3,1,1,0,0},
+    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
+    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
+    {1,3,3,1,1,3,3,3,3,3,1,1,3,3,1},
+    {1,3,3,1,1,3,3,3,3,3,1,1,3,3,1},
+    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
+    {1,3,3,4,5,3,3,3,3,3,5,4,3,3,1},
+    {1,3,3,3,4,5,3,3,3,5,4,3,3,3,1},
+    {1,2,3,3,3,4,5,3,5,4,3,3,3,2,1},
+    {1,2,3,3,3,3,4,5,4,3,3,3,3,2,1},
+    {0,1,2,3,3,5,4,4,4,5,3,3,2,1,0},
+    {0,1,2,2,5,4,3,3,3,4,5,2,2,1,0},
+    {0,0,1,5,4,2,2,2,2,2,4,5,1,0,0},
+    {0,0,0,0,1,1,1,1,1,1,1,0,0,0,0}
+};
+
+static const uint8_t SPR_SWITCH[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,0,0,1,1,1,1,1,0,0,0,0,0},
+    {0,0,0,0,1,4,4,4,4,4,1,0,0,0,0},
+    {0,0,0,1,4,5,5,4,4,4,4,1,0,0,0},
+    {0,0,0,1,4,5,5,4,4,4,4,1,0,0,0},
+    {0,0,0,1,4,4,4,4,4,4,4,1,0,0,0},
+    {0,0,0,0,1,4,4,4,4,4,1,0,0,0,0},
+    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
+    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
+    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
+    {0,1,1,1,1,1,1,2,1,1,1,1,1,1,0},
+    {1,3,3,3,3,3,3,1,3,3,3,3,3,3,1},
+    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
+    {1,2,2,2,2,2,2,2,2,2,2,2,2,2,1},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}
+};
+
+static const uint8_t SPR_EVENT[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,0,0,0,0,1,1,1,0,0,0,0,0,0},
+    {0,0,0,0,0,1,3,5,3,1,0,0,0,0,0},
+    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
+    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
+    {0,0,0,0,1,3,4,4,4,3,1,0,0,0,0},
+    {0,0,0,0,1,3,4,4,5,3,1,0,0,0,0},
+    {0,0,0,0,1,3,4,5,5,3,1,0,0,0,0},
+    {0,0,0,0,1,2,3,4,3,2,1,0,0,0,0},
+    {0,0,0,0,0,1,2,3,2,1,0,0,0,0,0},
+    {0,0,0,0,0,0,1,2,1,0,0,0,0,0,0},
+    {0,0,0,0,0,0,1,1,1,0,0,0,0,0,0},
+    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
+    {0,0,0,0,0,1,3,4,3,1,0,0,0,0,0},
+    {0,0,0,0,0,0,1,3,1,0,0,0,0,0,0},
+    {0,0,0,0,0,0,0,1,0,0,0,0,0,0,0}
+};
+
+static const uint8_t SPR_MSG[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0},
+    {0,1,3,5,5,5,5,5,5,5,5,5,3,1,0},
+    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
+    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
+    {1,3,5,2,2,2,2,2,2,2,2,5,4,3,1},
+    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
+    {1,3,5,2,2,2,2,2,2,2,2,5,4,3,1},
+    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
+    {1,3,5,2,2,2,2,2,2,5,5,5,4,3,1},
+    {1,3,5,5,5,5,5,5,5,5,5,5,4,3,1},
+    {1,3,5,2,2,2,2,2,2,2,5,5,4,3,1},
+    {1,3,4,4,4,4,4,4,4,4,4,4,4,3,1},
+    {1,3,3,4,4,4,4,4,4,4,4,4,3,3,1},
+    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0}
+};
+
+static const uint8_t SPR_CHUTE[TILE_SPR_H][TILE_SPR_W] = {
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0},
+    {1,3,3,3,2,2,5,5,5,2,2,3,3,3,1},
+    {1,3,2,2,2,1,5,5,5,1,2,2,2,3,1},
+    {1,3,2,1,1,1,4,4,4,1,1,1,2,3,1},
+    {1,3,2,1,4,5,4,4,4,5,4,1,2,3,1},
+    {1,3,2,1,1,4,4,4,4,4,1,1,2,3,1},
+    {1,3,2,1,1,1,4,4,4,1,1,1,2,3,1},
+    {1,3,2,1,1,1,1,4,1,1,1,1,2,3,1},
+    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
+    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
+    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
+    {1,3,2,1,1,1,1,1,1,1,1,1,2,3,1},
+    {1,3,2,2,2,2,2,2,2,2,2,2,2,3,1},
+    {1,3,3,3,3,3,3,3,3,3,3,3,3,3,1},
+    {0,1,1,1,1,1,1,1,1,1,1,1,1,1,0}
+};
+
+static const uint8_t SPR_ENEMY[TILE_SPR_H][TILE_SPR_W] = {
+    {0,1,1,0,0,0,0,0,0,0,0,0,1,1,0},
+    {1,4,5,1,0,0,1,1,1,0,0,1,5,4,1},
+    {1,3,4,1,1,1,3,3,3,1,1,1,4,3,1},
+    {0,1,3,4,3,3,4,4,4,3,3,4,3,1,0},
+    {0,0,1,3,4,4,4,4,4,4,4,3,1,0,0},
+    {0,0,1,3,4,3,4,4,4,3,4,3,1,0,0},
+    {0,1,3,3,1,5,3,3,3,5,1,3,3,1,0},
+    {0,1,3,3,1,5,3,3,3,5,1,3,3,1,0},
+    {0,1,2,3,3,3,2,2,2,3,3,3,2,1,0},
+    {0,0,1,2,3,2,1,1,1,2,3,2,1,0,0},
+    {0,0,1,2,5,2,2,2,2,2,5,2,1,0,0},
+    {0,0,0,1,2,5,2,2,2,5,2,1,0,0,0},
+    {0,0,0,0,1,2,2,2,2,2,1,0,0,0,0},
+    {0,0,0,0,0,1,1,1,1,1,0,0,0,0,0},
+    {0,0,0,0,0,0,0,0,0,0,0,0,0,0,0}
+};
+
+static const uint8_t SPR_CONVEYOR[TILE_SPR_H][TILE_SPR_W] = {
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0},
+    {0,1,2,2,2,2,2,5,2,2,2,2,2,1,0},
+    {0,1,2,2,2,2,5,5,5,2,2,2,2,1,0},
+    {0,1,3,3,3,5,5,4,5,5,3,3,3,1,0},
+    {0,1,2,2,5,5,4,3,4,5,5,2,2,1,0},
+    {0,1,2,5,5,4,2,2,2,4,5,5,2,1,0},
+    {0,1,3,3,3,3,3,5,3,3,3,3,3,1,0},
+    {0,1,2,2,2,2,5,5,5,2,2,2,2,1,0},
+    {0,1,2,2,2,5,5,4,5,5,2,2,2,1,0},
+    {0,1,3,3,5,5,4,3,4,5,5,3,3,1,0},
+    {0,1,2,5,5,4,2,2,2,4,5,5,2,1,0},
+    {0,1,3,3,3,3,3,3,3,3,3,3,3,1,0},
+    {0,1,2,2,2,2,2,2,2,2,2,2,2,1,0},
+    {0,1,2,2,2,2,2,2,2,2,2,2,2,1,0},
+    {0,0,1,1,1,1,1,1,1,1,1,1,1,0,0}
+};
+
+static const RgbColor TILE_PALETTES[TILE_MAX][6] = {
+    /* [0] TILE_NONE: なし (未使用) */
+    { {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0}, {0,0,0} },
+    /* [1] TILE_STAIR_UP: 上り階段 (グレー石段) */
+    { {0,0,0}, {12,14,18}, {68,72,80}, {118,124,134}, {158,166,178}, {205,214,226} },
+    /* [2] TILE_STAIR_DN: 下り階段 (グレー石段) */
+    { {0,0,0}, {12,14,18}, {68,72,80}, {118,124,134}, {158,166,178}, {205,214,226} },
+    /* [3] TILE_ELEVATOR: エレベーター (青灰メタリック＋白矢印) */
+    { {0,0,0}, {12,14,18}, {58,70,86}, {92,107,126}, {176,190,208}, {238,245,255} },
+    /* [4] TILE_WARP: ワープ (紫渦＋シアン発光) */
+    { {0,0,0}, {16,12,24}, {92,46,138}, {155,89,182}, {72,209,204}, {205,255,255} },
+    /* [5] TILE_DARK: ダークゾーン (暗紫モヤ) */
+    { {0,0,0}, {12,8,18}, {30,20,40}, {64,42,88}, {110,78,145}, {148,114,182} },
+    /* [6] TILE_SPINNER: 回転床 (オレンジ〜黄矢印) */
+    { {0,0,0}, {16,14,12}, {158,76,18}, {230,126,34}, {241,196,15}, {255,240,165} },
+    /* [7] TILE_PIT: ピット (ベージュ石枠＋暗穴) */
+    { {0,0,0}, {12,10,14}, {72,62,54}, {132,118,104}, {188,170,152}, {242,224,206} },
+    /* [8] TILE_ANTIMAGIC: 魔法禁止 (青盾＋赤斜線) */
+    { {0,0,0}, {12,14,18}, {32,88,148}, {52,152,219}, {178,42,34}, {235,76,60} },
+    /* [9] TILE_SWITCH: スイッチ (グレー台座＋赤レバー) */
+    { {0,0,0}, {12,14,18}, {76,84,96}, {132,142,158}, {215,58,50}, {255,165,155} },
+    /* [10] TILE_EVENT: イベント (赤〜黄の感嘆符) */
+    { {0,0,0}, {16,12,14}, {150,32,32}, {231,76,60}, {241,196,15}, {255,245,185} },
+    /* [11] TILE_MSG: メッセージ床 (茶縁＋羊皮紙) */
+    { {0,0,0}, {18,14,10}, {102,72,44}, {156,118,78}, {212,198,168}, {238,228,204} },
+    /* [12] TILE_CHUTE: シュート (オリーブ茶枠＋赤橙下向き矢印) */
+    { {0,0,0}, {14,12,10}, {76,66,44}, {124,110,74}, {178,84,52}, {235,134,92} },
+    /* [13] TILE_ENEMY: 玄室 (赤紫の魔物顔＋黄牙) */
+    { {0,0,0}, {18,10,20}, {108,28,68}, {178,44,96}, {225,84,124}, {255,235,160} },
+    /* [14] TILE_CONV_N: コンベア・北 (シアン〜青系ベルト) */
+    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
+    /* [15] TILE_CONV_E: コンベア・東 (シアン〜青系ベルト) */
+    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
+    /* [16] TILE_CONV_S: コンベア・南 (シアン〜青系ベルト) */
+    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} },
+    /* [17] TILE_CONV_W: コンベア・西 (シアン〜青系ベルト) */
+    { {0,0,0}, {10,16,22}, {38,76,98}, {56,112,140}, {82,186,204}, {180,248,255} }
+};
+
+static const uint8_t (*get_tile_sprite(uint8_t tile))[TILE_SPR_W] {
+    switch (tile) {
+        case TILE_STAIR_UP:  return SPR_STAIR_UP;
+        case TILE_STAIR_DN:  return SPR_STAIR_DN;
+        case TILE_ELEVATOR:  return SPR_ELEVATOR;
+        case TILE_WARP:      return SPR_WARP;
+        case TILE_DARK:      return SPR_DARK;
+        case TILE_SPINNER:   return SPR_SPINNER;
+        case TILE_PIT:       return SPR_PIT;
+        case TILE_ANTIMAGIC: return SPR_ANTIMAGIC;
+        case TILE_SWITCH:    return SPR_SWITCH;
+        case TILE_EVENT:     return SPR_EVENT;
+        case TILE_MSG:       return SPR_MSG;
+        case TILE_CHUTE:     return SPR_CHUTE;
+        case TILE_ENEMY:     return SPR_ENEMY;
+        case TILE_CONV_N:
+        case TILE_CONV_E:
+        case TILE_CONV_S:
+        case TILE_CONV_W:    return SPR_CONVEYOR;
+        default:             return NULL;
+    }
+}
+
+static uint8_t sample_sprite_rotated(const uint8_t (*spr)[TILE_SPR_W], int rot, int r, int c) {
+    const int n = TILE_SPR_W; /* 15x15 正方形 */
+    if (rot == 1) {
+        return spr[n - 1 - c][r];
+    } else if (rot == 2) {
+        return spr[n - 1 - r][n - 1 - c];
+    } else if (rot == 3) {
+        return spr[c][n - 1 - r];
+    }
+    return spr[r][c];
+}
+
+static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
+    const uint8_t (*spr)[TILE_SPR_W] = get_tile_sprite(tile);
+    if (!spr || tile >= TILE_MAX) return;
+    const RgbColor *pal = TILE_PALETTES[tile];
+
+    int rot = get_conveyor_dir(tile);
+    if (rot < 0) rot = 0;
+
+    int pad = cell_px / 6;
+    if (pad < 2) pad = 2;
+    int avail = cell_px - pad * 2;
+    if (avail < 8) avail = cell_px - 2;
+
+    int ox = cell_x + (cell_px - avail) / 2;
+    int oy = cell_y + (cell_px - avail) / 2;
+
+    for (int r = 0; r < TILE_SPR_H; r++) {
+        int y0 = oy + (r * avail) / TILE_SPR_H;
+        int y1 = oy + ((r + 1) * avail) / TILE_SPR_H;
+        if (y1 <= y0) y1 = y0 + 1;
+        for (int c = 0; c < TILE_SPR_W; c++) {
+            uint8_t idx = sample_sprite_rotated(spr, rot, r, c);
+            if (idx == 0 || idx > 5) continue;
+            SDL_SetRenderDrawColor(ren, pal[idx].r, pal[idx].g, pal[idx].b, 255);
+            int x0 = ox + (c * avail) / TILE_SPR_W;
+            int x1 = ox + ((c + 1) * avail) / TILE_SPR_W;
+            if (x1 <= x0) x1 = x0 + 1;
+            SDL_Rect pr = { x0, y0, x1 - x0, y1 - y0 };
+            SDL_RenderFillRect(ren, &pr);
+        }
+    }
+}
+
+/* 日本語対応フォントを優先して探索 */
+static TTF_Font *open_best_font(int ptsize) {
+    return TTF_OpenFont("font.ttf", ptsize);
+}
+
+static void update_fonts(int win_h) {
+    int base = win_h / 42;
+    if (base < 10) base = 10;
+    if (base > 28) base = 28;
+    if (base == loaded_font_base && font_xs && font_sm && font_md) return;
+
+    if (font_xs) TTF_CloseFont(font_xs);
+    if (font_sm) TTF_CloseFont(font_sm);
+    if (font_md) TTF_CloseFont(font_md);
+
+    font_xs = open_best_font((base * 11) / 14);
+    font_sm = open_best_font(base);
+    font_md = open_best_font((base * 18) / 14);
+    loaded_font_base = base;
+}
+
+static void utf8_pop_back(char *str) {
+    size_t len = strlen(str);
+    if (len == 0) return;
+    size_t i = len - 1;
+    while (i > 0 && ((unsigned char)str[i] & 0xC0) == 0x80) {
+        i--;
+    }
+    str[i] = '\0';
+}
+
+/* 履歴管理 (Undo / Redo) */
+static void history_clear(void) {
+    undo_count = 0;
+    undo_pos = 0;
+}
+
+static void history_push(void) {
+    if (!undo_stack) return;
+    undo_count = undo_pos;
+    if (undo_count >= MAX_HISTORY) {
+        memmove(&undo_stack[0], &undo_stack[1], sizeof(MapData) * (MAX_HISTORY - 1));
+        undo_count = MAX_HISTORY - 1;
+        undo_pos = undo_count;
+    }
+    undo_stack[undo_pos] = map;
+    undo_pos++;
+    undo_count = undo_pos;
+}
+
+static void perform_undo(void) {
+    if (!undo_stack || undo_pos <= 0) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "これ以上戻せません" : "Nothing to undo");
+        return;
+    }
+    if (undo_pos < MAX_HISTORY) {
+        undo_stack[undo_pos] = map;
+    }
+    undo_pos--;
+    map = undo_stack[undo_pos];
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "元に戻しました (Undo)" : "Undone");
+}
+
+static void perform_redo(void) {
+    if (!undo_stack || undo_pos + 1 >= undo_count) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "やり直す操作がありません" : "Nothing to redo");
+        return;
+    }
+    undo_pos++;
+    map = undo_stack[undo_pos];
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "やり直しました (Redo)" : "Redone");
+}
+
+static void extract_display_name(const char *filepath, char *out, size_t out_sz) {
+    const char *slash = strrchr(filepath, '/');
+    const char *bslash = strrchr(filepath, '\\');
+    const char *base = slash > bslash ? slash + 1 : (bslash ? bslash + 1 : filepath);
+    snprintf(out, out_sz, "%s", base);
+    size_t len = strlen(out);
+    if (len >= 4 &&
+        tolower((unsigned char)out[len - 4]) == '.' &&
+        tolower((unsigned char)out[len - 3]) == 'k' &&
+        tolower((unsigned char)out[len - 2]) == 'g' &&
+        tolower((unsigned char)out[len - 1]) == 'm') {
+        out[len - 4] = '\0';
+    }
+}
+
+static void get_save_dir(char *out_dir, size_t out_sz) {
+#ifdef __EMSCRIPTEN__
+    snprintf(out_dir, out_sz, "/save");
+#else
+    snprintf(out_dir, out_sz, ".");
+#endif
+}
+
+static void normalize_filepath(const char *raw_name, char *out, size_t out_sz) {
+    char name[256];
+    snprintf(name, sizeof(name), "%s", raw_name);
+
+    const char *slash = strrchr(name, '/');
+    const char *bslash = strrchr(name, '\\');
+    const char *base = slash > bslash ? slash + 1 : (bslash ? bslash + 1 : name);
+    if (base[0] != '\0' && strchr(base, '.') == NULL) {
+        size_t len = strlen(name);
+        if (len + 4 < sizeof(name)) strcat(name, ".kgm");
+    }
+
+#ifdef __EMSCRIPTEN__
+    if (name[0] != '/') {
+        snprintf(out, out_sz, "/save/%s", name);
+        return;
+    }
+#endif
+    snprintf(out, out_sz, "%s", name);
+}
+
+static void peek_dungeon_name(const char *filepath, char *out_name, size_t out_sz) {
+    out_name[0] = '\0';
+    FILE *fp = fopen(filepath, "r");
+    if (!fp) return;
+    char line[512];
+    for (int i = 0; i < 6 && fgets(line, sizeof(line), fp); i++) {
+        line[strcspn(line, "\r\n")] = '\0';
+        if (strncmp(line, "NAME ", 5) == 0) {
+            snprintf(out_name, out_sz, "%.127s", line + 5);
+            break;
+        }
+    }
+    fclose(fp);
+}
+
+static int cmp_file_item(const void *a, const void *b) {
+    const FileListItem *fa = (const FileListItem *)a;
+    const FileListItem *fb = (const FileListItem *)b;
+    return strcmp(fa->base_name, fb->base_name);
+}
+
+static void scan_saved_files(void) {
+    file_list_count = 0;
+    file_list_sel = 0;
+
+    char dir_path[512];
+    get_save_dir(dir_path, sizeof(dir_path));
+
+#ifdef _WIN32
+    char pattern[600];
+    snprintf(pattern, sizeof(pattern), "%s\\*.kgm", dir_path);
+    WIN32_FIND_DATAA ffd;
+    HANDLE hFind = FindFirstFileA(pattern, &ffd);
+    if (hFind != INVALID_HANDLE_VALUE) {
+        do {
+            if (!(ffd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+                if (file_list_count < MAX_FILE_LIST) {
+                    FileListItem *it = &file_list[file_list_count++];
+                    extract_display_name(ffd.cFileName, it->base_name, sizeof(it->base_name));
+                    char fullp[1024];
+                    snprintf(fullp, sizeof(fullp), "%s\\%s", dir_path, ffd.cFileName);
+                    peek_dungeon_name(fullp, it->dungeon_name, sizeof(it->dungeon_name));
+                }
+            }
+        } while (FindNextFileA(hFind, &ffd));
+        FindClose(hFind);
+    }
+#else
+    DIR *dp = opendir(dir_path);
+    if (dp) {
+        struct dirent *ent;
+        while ((ent = readdir(dp)) != NULL) {
+            size_t len = strlen(ent->d_name);
+            if (len >= 5 &&
+                tolower((unsigned char)ent->d_name[len - 4]) == '.' &&
+                tolower((unsigned char)ent->d_name[len - 3]) == 'k' &&
+                tolower((unsigned char)ent->d_name[len - 2]) == 'g' &&
+                tolower((unsigned char)ent->d_name[len - 1]) == 'm') {
+                if (file_list_count < MAX_FILE_LIST) {
+                    FileListItem *it = &file_list[file_list_count++];
+                    extract_display_name(ent->d_name, it->base_name, sizeof(it->base_name));
+                    char fullp[1024];
+                    size_t dlen = strlen(dir_path);
+                    if (dlen > 0 && dir_path[dlen - 1] == '/') {
+                        snprintf(fullp, sizeof(fullp), "%s%s", dir_path, ent->d_name);
+                    } else {
+                        snprintf(fullp, sizeof(fullp), "%s/%s", dir_path, ent->d_name);
+                    }
+                    peek_dungeon_name(fullp, it->dungeon_name, sizeof(it->dungeon_name));
+                }
+            }
+        }
+        closedir(dp);
+    }
+#endif
+
+    if (file_list_count > 1) {
+        qsort(file_list, file_list_count, sizeof(FileListItem), cmp_file_item);
+    }
+
+    char cur_disp[128];
+    extract_display_name(current_file, cur_disp, sizeof(cur_disp));
+    for (int i = 0; i < file_list_count; i++) {
+        if (strcmp(file_list[i].base_name, cur_disp) == 0) {
+            file_list_sel = i;
+            break;
+        }
+    }
+}
+
+void init_map(int size) {
+    memset(&map, 0, sizeof(MapData));
+    snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
+    map.size = size;
+    map.cur_floor = 0;
+    map.cx = 0;
+    map.cy = 0;
+    map.dir = DIR_N;
+}
+
+void save_map(const char *filename) {
+    char disp[128];
+    extract_display_name(filename, disp, sizeof(disp));
+
+    FILE *fp = fopen(filename, "w");
+    if (!fp) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "保存失敗: %s" : "Save failed: %s", disp);
+        return;
+    }
+    fprintf(fp, "%s 4\n", FILE_MAGIC);
+    fprintf(fp, "NAME %s\n", map.dungeon_name);
+    fprintf(fp, "SIZE %d\n", map.size);
+    fprintf(fp, "FLOOR %d\n", map.cur_floor);
+    fprintf(fp, "CURSOR %d %d %d\n", map.cx, map.cy, map.dir);
+
+    for (int f = 0; f < MAX_FLOORS; f++) {
+        for (int y = 0; y < MAX_SIZE; y++) {
+            for (int x = 0; x < MAX_SIZE; x++) {
+                Cell *c = &map.grid[f][y][x];
+                if (c->n || c->s || c->w || c->e || c->tile || c->visited || c->memo[0]) {
+                    fprintf(fp, "C %d %d %d %u %u %u %u %u %u %s\n",
+                            f, x, y, c->n, c->s, c->w, c->e, c->tile, c->visited, c->memo);
+                }
+            }
+        }
+    }
+    /* ワープ先座標を独立レコードとして保存 */
+    for (int f = 0; f < MAX_FLOORS; f++) {
+        for (int y = 0; y < MAX_SIZE; y++) {
+            for (int x = 0; x < MAX_SIZE; x++) {
+                WarpDest *wd = &map.warps[f][y][x];
+                if (wd->active && map.grid[f][y][x].tile == TILE_WARP) {
+                    fprintf(fp, "WARP %d %d %d %u %u\n",
+                            f, x, y, wd->dest_x, wd->dest_y);
+                }
+            }
+        }
+    }
+    fclose(fp);
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        if (typeof FS !== 'undefined' && FS.syncfs) {
+            FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
+        }
+    });
+#endif
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "保存完了: %s" : "Saved: %s", disp);
+}
+
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_trigger_export, (const char *path_ptr, const char *filename_ptr), {
+    var path = UTF8ToString(path_ptr);
+    var fname = UTF8ToString(filename_ptr);
+    try {
+        var data = FS.readFile(path);
+        var blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    } catch (e) {
+        console.error('Export failed:', e);
+    }
+});
+
+EM_JS(void, web_trigger_import, (void), {
+    var inp = document.getElementById('kgm-import-input');
+    if (inp) { inp.value = ""; inp.click(); }
+});
+
+static void export_current_kgm(void) {
+    save_map(current_file);
+    char disp[128];
+    extract_display_name(current_file, disp, sizeof(disp));
+    char dl_name[140];
+    snprintf(dl_name, sizeof(dl_name), "%s.kgm", disp);
+    web_trigger_export(current_file, dl_name);
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "エクスポートしました: %s" : "Exported: %s", dl_name);
+}
+
+void load_map(const char *filename);
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_import_complete(const char *virtual_path) {
+    if (!virtual_path || !virtual_path[0]) return;
+    snprintf(current_file, sizeof(current_file), "%s", virtual_path);
+    load_map(current_file);
+    EM_ASM({
+        if (typeof FS !== 'undefined' && FS.syncfs) {
+            FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
+        }
+    });
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_export_request(void) {
+    export_current_kgm();
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_idbfs_ready(void) {
+    load_map(current_file);
+}
+#endif
+
+void load_map(const char *filename) {
+    char disp[128];
+    extract_display_name(filename, disp, sizeof(disp));
+
+    FILE *fp = fopen(filename, "r");
+    if (!fp) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "新規作成: %s" : "New file: %s", disp);
+        return;
+    }
+    char line[512];
+    size_t magic_len = strlen(FILE_MAGIC);
+    if (!fgets(line, sizeof(line), fp) || strncmp(line, FILE_MAGIC, magic_len) != 0) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "形式エラー: %s" : "Invalid format: %s", disp);
+        fclose(fp);
+        return;
+    }
+    int fmt_ver = 1;
+    sscanf(line + magic_len, "%d", &fmt_ver);
+
+    init_map(20);
+    while (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        int a, b, c_val, dx, dy;
+        unsigned int n, s, w, e, t, v;
+        if (strncmp(line, "NAME ", 5) == 0) {
+            snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", line + 5);
+        } else if (sscanf(line, "SIZE %d", &a) == 1) {
+            if (a == 16 || a == 20 || a == 24) map.size = a;
+        } else if (sscanf(line, "FLOOR %d", &a) == 1) {
+            if (a >= 0 && a < MAX_FLOORS) map.cur_floor = a;
+        } else if (strncmp(line, "CURSOR ", 7) == 0) {
+            int d_val = DIR_N;
+            int cnt = sscanf(line + 7, "%d %d %d", &a, &b, &d_val);
+            if (cnt >= 2) {
+                map.cx = a;
+                map.cy = b;
+                if (cnt == 3 && d_val >= 0 && d_val < 4) map.dir = d_val;
+            }
+        } else if (strncmp(line, "WARP ", 5) == 0) {
+            if (sscanf(line + 5, "%d %d %d %d %d", &a, &b, &c_val, &dx, &dy) == 5) {
+                if (a >= 0 && a < MAX_FLOORS &&
+                    b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE &&
+                    dx >= 0 && dx < MAX_SIZE && dy >= 0 && dy < MAX_SIZE) {
+                    map.warps[a][c_val][b].active = 1;
+                    map.warps[a][c_val][b].dest_x = (uint8_t)dx;
+                    map.warps[a][c_val][b].dest_y = (uint8_t)dy;
+                }
+            }
+        } else if (line[0] == 'C' && line[1] == ' ') {
+            int pos = 0;
+            if (fmt_ver >= 2) {
+                if (sscanf(line, "C %d %d %d %u %u %u %u %u %u%n",
+                           &a, &b, &c_val, &n, &s, &w, &e, &t, &v, &pos) == 9) {
+                    if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
+                        Cell *cell = &map.grid[a][c_val][b];
+                        cell->n = (uint8_t)n;
+                        cell->s = (uint8_t)s;
+                        cell->w = (uint8_t)w;
+                        cell->e = (uint8_t)e;
+                        cell->tile = (uint8_t)(t < (unsigned int)TILE_MAX ? t : (unsigned int)TILE_NONE);
+                        cell->visited = (uint8_t)(v ? 1 : 0);
+                        if (line[pos] == ' ') {
+                            snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
+                        }
+                    }
+                }
+            } else {
+                if (sscanf(line, "C %d %d %d %u %u %u %u %u%n",
+                           &a, &b, &c_val, &n, &s, &w, &e, &t, &pos) == 8) {
+                    if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
+                        Cell *cell = &map.grid[a][c_val][b];
+                        cell->n = (uint8_t)n;
+                        cell->s = (uint8_t)s;
+                        cell->w = (uint8_t)w;
+                        cell->e = (uint8_t)e;
+                        if (t == 1) {
+                            cell->visited = 1;
+                            cell->tile = TILE_NONE;
+                        } else if (t > 1 && (t - 1) < (unsigned int)TILE_MAX) {
+                            cell->tile = (uint8_t)(t - 1);
+                        }
+                        if (line[pos] == ' ') {
+                            snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fclose(fp);
+    history_clear();
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "読込完了: %s" : "Loaded: %s", disp);
+}
+
+void set_map_size(int new_size) {
+    if (new_size != 16 && new_size != 20 && new_size != 24) return;
+    if (map.size == new_size) return;
+    history_push();
+    map.size = new_size;
+    if (map.cx >= new_size) map.cx = new_size - 1;
+    if (map.cy >= new_size) map.cy = new_size - 1;
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "マップサイズ: %dx%d" : "Map size: %dx%d", new_size, new_size);
+}
+
+static void set_floor_tile_direct(uint8_t next_t) {
+    if (next_t >= TILE_MAX) return;
+    Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+    history_push();
+    if (c->tile == TILE_WARP && next_t != TILE_WARP) {
+        clear_warp_dest(map.cur_floor, map.cx, map.cy);
+    }
+    c->tile = next_t;
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "床記号: %s" : "Floor: %s",
+             ui_lang == LANG_JA ? TILE_NAMES_JA[c->tile] : TILE_NAMES_EN[c->tile]);
+}
+
+static void toggle_floor_tile(uint8_t t) {
+    if (t <= TILE_NONE || t >= TILE_MAX) return;
+    Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+    uint8_t next_t = (c->tile == t) ? (uint8_t)TILE_NONE : t;
+    set_floor_tile_direct(next_t);
+}
+
+/* 巡回切替 (seq配列の順に巡回し、末尾の次はTILE_NONEへ) */
+static void cycle_floor_tiles(const uint8_t *seq, int count) {
+    Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+    uint8_t next_t = seq[0];
+    for (int i = 0; i < count; i++) {
+        if (c->tile == seq[i]) {
+            next_t = (i + 1 < count) ? seq[i + 1] : (uint8_t)TILE_NONE;
+            break;
+        }
+    }
+    set_floor_tile_direct(next_t);
+}
+
+static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val) {
+    int sz = map.size;
+    Cell *c = &map.grid[f][y][x];
+    if (abs_dir == DIR_N) {
+        c->n = new_val;
+        if (y + 1 < sz) map.grid[f][y + 1][x].s = new_val;
+    } else if (abs_dir == DIR_S) {
+        c->s = new_val;
+        if (y - 1 >= 0) map.grid[f][y - 1][x].n = new_val;
+    } else if (abs_dir == DIR_W) {
+        c->w = new_val;
+        if (x - 1 >= 0) map.grid[f][y][x - 1].e = new_val;
+    } else if (abs_dir == DIR_E) {
+        c->e = new_val;
+        if (x + 1 < sz) map.grid[f][y][x + 1].w = new_val;
+    }
+}
+
+static uint8_t get_cell_wall(const Cell *c, int abs_dir) {
+    if (abs_dir == DIR_N) return c->n;
+    if (abs_dir == DIR_E) return c->e;
+    if (abs_dir == DIR_S) return c->s;
+    return c->w;
+}
+
+/* Shift+矢印: 壁なしなら通常壁ON、何らかの壁(特殊壁含む)があればOFF */
+static void toggle_solid_or_clear_wall(int f, int x, int y, int abs_dir) {
+    history_push();
+    Cell *c = &map.grid[f][y][x];
+    uint8_t cur = get_cell_wall(c, abs_dir);
+    uint8_t next_v = (cur == WALL_NONE) ? (uint8_t)WALL_SOLID : (uint8_t)WALL_NONE;
+    set_wall_edge(f, x, y, abs_dir, next_v);
+}
+
+/* 特殊壁・コンベアの2タッチ配置 */
+static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) {
+    if (pend_type == PENDING_CONVEYOR) {
+        static const uint8_t conv_tiles[4] = {
+            TILE_CONV_N, TILE_CONV_E, TILE_CONV_S, TILE_CONV_W
+        };
+        uint8_t target_tile = conv_tiles[abs_dir & 3];
+        Cell *c = &map.grid[f][y][x];
+        uint8_t next_t = (c->tile == target_tile) ? (uint8_t)TILE_NONE : target_tile;
+        set_floor_tile_direct(next_t);
+        return;
+    }
+
+    uint8_t target = WALL_NONE;
+    if (pend_type == PENDING_DOOR) {
+        target = WALL_DOOR;
+    } else if (pend_type == PENDING_SECRET) {
+        target = WALL_SECRET;
+    } else if (pend_type == PENDING_GRATE) {
+        target = WALL_GRATE;
+    } else if (pend_type == PENDING_ONEWAY_FWD) {
+        target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_ONEWAY_POS : WALL_ONEWAY_NEG;
+    } else if (pend_type == PENDING_ONEWAY_REV) {
+        target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_ONEWAY_NEG : WALL_ONEWAY_POS;
+    }
+    if (target == WALL_NONE) return;
+
+    history_push();
+    set_wall_edge(f, x, y, abs_dir, target);
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "配置しました: %s" : "Placed: %s",
+             ui_lang == LANG_JA ? PENDING_NAMES_JA[pend_type] : PENDING_NAMES_EN[pend_type]);
+}
+
+static void toggle_pending_wall(int pend_type) {
+    if (pending_wall == pend_type) {
+        pending_wall = PENDING_NONE;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "配置待機を解除しました" : "Placement canceled");
+    } else {
+        pending_wall = pend_type;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "[%s] 配置する方向の矢印キーを押してください (Esc:取消)"
+                                    : "[%s] Press Arrow key to place (Esc:Cancel)",
+                 ui_lang == LANG_JA ? PENDING_NAMES_JA[pend_type] : PENDING_NAMES_EN[pend_type]);
+    }
+}
+
+void clear_cell_and_walls(int f, int x, int y) {
+    history_push();
+    int sz = map.size;
+    Cell *c = &map.grid[f][y][x];
+    memset(c, 0, sizeof(Cell));
+    clear_warp_dest(f, x, y);
+
+    if (y + 1 < sz) map.grid[f][y + 1][x].s = WALL_NONE;
+    if (y - 1 >= 0) map.grid[f][y - 1][x].n = WALL_NONE;
+    if (x - 1 >= 0) map.grid[f][y][x - 1].e = WALL_NONE;
+    if (x + 1 < sz) map.grid[f][y][x + 1].w = WALL_NONE;
+
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "セルと四方の壁を消去しました" : "Cleared cell & walls");
+}
+
+static bool can_pass_wall(uint8_t wtype, int move_dir) {
+    if (wtype == WALL_NONE || wtype == WALL_DOOR || wtype == WALL_SECRET) {
+        return true;
+    }
+    if (wtype == WALL_ONEWAY_POS) {
+        return (move_dir == DIR_N || move_dir == DIR_E);
+    }
+    if (wtype == WALL_ONEWAY_NEG) {
+        return (move_dir == DIR_S || move_dir == DIR_W);
+    }
+    return false;
+}
+
+static void step_forward(int delta) {
+    int sz = map.size;
+    static const int dx[4] = { 0, 1, 0, -1 };
+    static const int dy[4] = { 1, 0, -1, 0 };
+
+    if (!fp_noclip) {
+        int move_dir = (delta >= 0) ? map.dir : (map.dir + 2) % 4;
+        Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+        uint8_t wtype = get_cell_wall(c, move_dir);
+        if (!can_pass_wall(wtype, move_dir)) {
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "壁に阻まれて進めません [n:すり抜け]" : "Blocked by wall [n:NoClip]");
+            return;
+        }
+    }
+
+    map.cx = (map.cx + dx[map.dir] * delta + sz) % sz;
+    map.cy = (map.cy + dy[map.dir] * delta + sz) % sz;
+
+    /* 主観モードでワープ先設定済みセルへ進入した場合は確認ダイアログを表示 */
+    if (has_valid_warp_dest(map.cur_floor, map.cx, map.cy)) {
+        const WarpDest *wd = &map.warps[map.cur_floor][map.cy][map.cx];
+        confirm_warp_x = wd->dest_x;
+        confirm_warp_y = wd->dest_y;
+        input_mode = INPUT_CONFIRM_WARP;
+    }
+}
+
+void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SDL_Color col) {
+    if (!f || !str || !str[0]) return;
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
+    if (!surf) return;
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
+    if (tex) {
+        SDL_Rect dst = {x, y, surf->w, surf->h};
+        SDL_RenderCopy(ren, tex, NULL, &dst);
+        SDL_DestroyTexture(tex);
+    }
+    SDL_FreeSurface(surf);
+}
+
+static void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
+                               int bx, int by, int bw, int bh, SDL_Color col) {
+    if (!f || !str || !str[0]) return;
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
+    if (!surf) return;
+    SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
+    if (!tex) {
+        SDL_FreeSurface(surf);
+        return;
+    }
+
+    int tx = bx + (bw - surf->w) / 2;
+    int ty = by + (bh - surf->h) / 2;
+
+    if (str[1] == '\0' && (unsigned char)str[0] < 128) {
+        int minx = 0, maxx = 0, miny = 0, maxy = 0, adv = 0;
+        if (TTF_GlyphMetrics(f, (Uint16)(unsigned char)str[0],
+                             &minx, &maxx, &miny, &maxy, &adv) == 0) {
+            int ink_w = maxx - minx;
+            int ink_left = (minx > 0) ? minx : 0;
+            if (ink_w > 0) {
+                tx = bx + (bw - ink_w) / 2 - ink_left;
+            }
+        }
+    }
+
+    SDL_Rect dst = {tx, ty, surf->w, surf->h};
+    SDL_RenderCopy(ren, tex, NULL, &dst);
+    SDL_DestroyTexture(tex);
+    SDL_FreeSurface(surf);
+}
+
+static void draw_arrow_triangle(SDL_Renderer *ren, int mx, int my, char dir, int sz) {
+    if (dir == 'U') {
+        for (int i = 0; i <= sz; i++) {
+            SDL_RenderDrawLine(ren, mx - i, my - sz / 2 + i, mx + i, my - sz / 2 + i);
+        }
+    } else if (dir == 'D') {
+        for (int i = 0; i <= sz; i++) {
+            SDL_RenderDrawLine(ren, mx - i, my + sz / 2 - i, mx + i, my + sz / 2 - i);
+        }
+    } else if (dir == 'R') {
+        for (int i = 0; i <= sz; i++) {
+            SDL_RenderDrawLine(ren, mx + sz / 2 - i, my - i, mx + sz / 2 - i, my + i);
+        }
+    } else if (dir == 'L') {
+        for (int i = 0; i <= sz; i++) {
+            SDL_RenderDrawLine(ren, mx - sz / 2 + i, my - i, mx - sz / 2 + i, my + i);
+        }
+    }
+}
+
+/* 2Dグリッド上のワープ先強調表示と、1回90度折れ曲がる半透明青矢印の描画 */
+static void draw_warp_link_2d(SDL_Renderer *ren, int ox, int oy, int cell_px,
+                              int src_x, int src_y, int dst_x, int dst_y) {
+    int sz = map.size;
+    int sx0 = ox + src_x * cell_px + cell_px / 2;
+    int sy0 = oy + (sz - 1 - src_y) * cell_px + cell_px / 2;
+    int dpx = ox + dst_x * cell_px;
+    int dpy = oy + (sz - 1 - dst_y) * cell_px;
+    int dx0 = dpx + cell_px / 2;
+    int dy0 = dpy + cell_px / 2;
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+
+    /* ワープ先セルの半透明青ハイライト */
+    SDL_SetRenderDrawColor(ren, 50, 160, 255, 72);
+    SDL_Rect dst_fill = { dpx + 2, dpy + 2, cell_px - 4, cell_px - 4 };
+    SDL_RenderFillRect(ren, &dst_fill);
+
+    SDL_SetRenderDrawColor(ren, 75, 195, 255, 215);
+    SDL_Rect dst_r1 = { dpx + 2, dpy + 2, cell_px - 4, cell_px - 4 };
+    SDL_Rect dst_r2 = { dpx + 3, dpy + 3, cell_px - 6, cell_px - 6 };
+    SDL_RenderDrawRect(ren, &dst_r1);
+    SDL_RenderDrawRect(ren, &dst_r2);
+
+    if (src_x == dst_x && src_y == dst_y) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        return;
+    }
+
+    int thick = cell_px / 8;
+    if (thick < 3) thick = 3;
+    int half_t = thick / 2;
+
+    int head_sz = cell_px / 4;
+    if (head_sz < 5) head_sz = 5;
+
+    /* 1回90度曲がるL字ライン: (sx0, sy0) -> (dx0, sy0) -> (dx0, dy0) */
+    int corner_x = dx0;
+    int corner_y = sy0;
+
+    char arr_dir = 'U';
+    int end_x = dx0;
+    int end_y = dy0;
+
+    if (dy0 != sy0) {
+        arr_dir = (dy0 < sy0) ? 'U' : 'D';
+        end_y = (dy0 < sy0) ? (dy0 + head_sz / 2) : (dy0 - head_sz / 2);
+    } else {
+        arr_dir = (dx0 > sx0) ? 'R' : 'L';
+        end_x = (dx0 > sx0) ? (dx0 - head_sz / 2) : (dx0 + head_sz / 2);
+    }
+
+    SDL_SetRenderDrawColor(ren, 55, 175, 255, 175);
+
+    /* 水平区間 (sx0 -> corner_x) */
+    int hx_target = (dy0 == sy0) ? end_x : corner_x;
+    if (hx_target != sx0) {
+        int hx0 = (sx0 < hx_target) ? sx0 : hx_target;
+        int hx1 = (sx0 < hx_target) ? hx_target : sx0;
+        SDL_Rect hrect = { hx0 - half_t, sy0 - half_t, (hx1 - hx0) + thick, thick };
+        SDL_RenderFillRect(ren, &hrect);
+    }
+
+    /* 垂直区間 (corner_y -> end_y) */
+    if (dy0 != sy0) {
+        int vy0 = (corner_y < end_y) ? corner_y : end_y;
+        int vy1 = (corner_y < end_y) ? end_y : corner_y;
+        SDL_Rect vrect = { corner_x - half_t, vy0 - half_t, thick, (vy1 - vy0) + thick };
+        SDL_RenderFillRect(ren, &vrect);
+    }
+
+    /* 終点矢印ヘッド */
+    SDL_SetRenderDrawColor(ren, 85, 205, 255, 220);
+    draw_arrow_triangle(ren, dx0, dy0, arr_dir, head_sz);
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
+void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_t type, bool horiz, int cell_px) {
+    if (type == WALL_NONE) return;
+    const ThemePalette *th = cur_theme();
+    int mx = (x1 + x2) / 2;
+    int my = (y1 + y2) / 2;
+    int half = cell_px / 6;
+    if (half < 3) half = 3;
+
+    if (type == WALL_SOLID) {
+        SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
+        else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
+    } else if (type == WALL_DOOR) {
+        SDL_SetRenderDrawColor(ren, th->wall_door.r, th->wall_door.g, th->wall_door.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        SDL_Rect r = horiz ? (SDL_Rect){mx - half, my - 3, half * 2 + 1, 7}
+                           : (SDL_Rect){mx - 3, my - half, 7, half * 2 + 1};
+        SDL_RenderFillRect(ren, &r);
+    } else if (type == WALL_SECRET) {
+        SDL_SetRenderDrawColor(ren, th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        SDL_Rect r = horiz ? (SDL_Rect){mx - half, my - 3, half * 2 + 1, 7}
+                           : (SDL_Rect){mx - 3, my - half, 7, half * 2 + 1};
+        SDL_RenderDrawRect(ren, &r);
+    } else if (type == WALL_ONEWAY_POS || type == WALL_ONEWAY_NEG) {
+        SDL_SetRenderDrawColor(ren, th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        int tri_sz = cell_px / 5;
+        if (tri_sz < 4) tri_sz = 4;
+        if (horiz) {
+            draw_arrow_triangle(ren, mx, my, (type == WALL_ONEWAY_POS) ? 'U' : 'D', tri_sz);
+        } else {
+            draw_arrow_triangle(ren, mx, my, (type == WALL_ONEWAY_POS) ? 'R' : 'L', tri_sz);
+        }
+    } else if (type == WALL_GRATE) {
+        SDL_SetRenderDrawColor(ren, th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, 255);
+        if (horiz) {
+            for (int x = x1; x < x2; x += 4) SDL_RenderDrawLine(ren, x, y1 - 1, x, y1 + 1);
+        } else {
+            for (int y = y1; y < y2; y += 4) SDL_RenderDrawLine(ren, x1 - 1, y, x1 + 1, y);
+        }
+    }
+}
+
+/* =========================================================================
+ * グラフィカル主観3Dダンジョン描画
+ * ========================================================================= */
+static void fill_quad(SDL_Renderer *ren, float x0, float y0, float x1, float y1,
+                      float x2, float y2, float x3, float y3, SDL_Color col) {
+    SDL_Vertex v[4];
+    v[0].position.x = x0; v[0].position.y = y0; v[0].color = col; v[0].tex_coord.x = 0; v[0].tex_coord.y = 0;
+    v[1].position.x = x1; v[1].position.y = y1; v[1].color = col; v[1].tex_coord.x = 0; v[1].tex_coord.y = 0;
+    v[2].position.x = x2; v[2].position.y = y2; v[2].color = col; v[2].tex_coord.x = 0; v[2].tex_coord.y = 0;
+    v[3].position.x = x3; v[3].position.y = y3; v[3].color = col; v[3].tex_coord.x = 0; v[3].tex_coord.y = 0;
+    int idx[6] = { 0, 1, 2, 0, 2, 3 };
+    SDL_RenderGeometry(ren, NULL, v, 4, idx, 6);
+}
+
+static void fill_tri(SDL_Renderer *ren, float x0, float y0, float x1, float y1,
+                     float x2, float y2, SDL_Color col) {
+    SDL_Vertex v[3];
+    v[0].position.x = x0; v[0].position.y = y0; v[0].color = col; v[0].tex_coord.x = 0; v[0].tex_coord.y = 0;
+    v[1].position.x = x1; v[1].position.y = y1; v[1].color = col; v[1].tex_coord.x = 0; v[1].tex_coord.y = 0;
+    v[2].position.x = x2; v[2].position.y = y2; v[2].color = col; v[2].tex_coord.x = 0; v[2].tex_coord.y = 0;
+    int idx[3] = { 0, 1, 2 };
+    SDL_RenderGeometry(ren, NULL, v, 3, idx, 3);
+}
+
+static SDL_Color shade_color(Uint8 r, Uint8 g, Uint8 b, int depth, int extra_shift) {
+    int pct = 100 - depth * 15 + extra_shift;
+    if (pct < 22) pct = 22;
+    if (pct > 115) pct = 115;
+    int nr = (r * pct) / 100;
+    int ng = (g * pct) / 100;
+    int nb = (b * pct) / 100;
+    if (nr > 255) nr = 255;
+    if (ng > 255) ng = 255;
+    if (nb > 255) nb = 255;
+    SDL_Color c = { (Uint8)nr, (Uint8)ng, (Uint8)nb, 255 };
+    return c;
+}
+
+static void draw_3d_tile_sprite_floor(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
+                                      uint8_t tile, int depth) {
+    const uint8_t (*spr)[TILE_SPR_W] = get_tile_sprite(tile);
+    if (!spr || tile >= TILE_MAX) return;
+    const RgbColor *pal = TILE_PALETTES[tile];
+
+    int conv_dir = get_conveyor_dir(tile);
+    int rot = (conv_dir >= 0) ? ((conv_dir - map.dir + 4) % 4) : 0;
+
+    float near_lx = (float)f_near.x;
+    float near_rx = (float)(f_near.x + f_near.w);
+    float far_lx  = (float)f_far.x;
+    float far_rx  = (float)(f_far.x + f_far.w);
+    float near_y  = (float)(f_near.y + f_near.h);
+    float far_y   = (float)(f_far.y + f_far.h);
+
+    const float v_pad = 0.06f;
+    const float v_span = 1.0f - v_pad * 2.0f;
+    const float u_pad = 0.24f;
+    const float u_span = 1.0f - u_pad * 2.0f;
+
+    for (int r = 0; r < TILE_SPR_H; r++) {
+        float v0 = v_pad + v_span * ((float)r / (float)TILE_SPR_H);
+        float v1 = v_pad + v_span * ((float)(r + 1) / (float)TILE_SPR_H);
+
+        float y0  = far_y + (near_y - far_y) * v0;
+        float y1  = far_y + (near_y - far_y) * v1;
+        float lx0 = far_lx + (near_lx - far_lx) * v0;
+        float rx0 = far_rx + (near_rx - far_rx) * v0;
+        float lx1 = far_lx + (near_lx - far_lx) * v1;
+        float rx1 = far_rx + (near_rx - far_rx) * v1;
+
+        for (int c = 0; c < TILE_SPR_W; c++) {
+            uint8_t idx = sample_sprite_rotated(spr, rot, r, c);
+            if (idx == 0 || idx > 5) continue;
+
+            float u0 = u_pad + u_span * ((float)c / (float)TILE_SPR_W);
+            float u1 = u_pad + u_span * ((float)(c + 1) / (float)TILE_SPR_W);
+
+            float x_tl = lx0 + (rx0 - lx0) * u0;
+            float x_tr = lx0 + (rx0 - lx0) * u1;
+            float x_br = lx1 + (rx1 - lx1) * u1;
+            float x_bl = lx1 + (rx1 - lx1) * u0;
+
+            SDL_Color col = shade_color(pal[idx].r, pal[idx].g, pal[idx].b, depth, 8);
+            fill_quad(ren, x_tl, y0, x_tr, y0, x_br, y1, x_bl, y1, col);
+        }
+    }
+}
+
+static void draw_3d_floor_feature(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
+                                  const Cell *c, int depth) {
+    const ThemePalette *th = cur_theme();
+    int fn_y = f_near.y + f_near.h;
+    int ff_y = f_far.y + f_far.h;
+
+    if (c->tile == TILE_DARK) {
+        SDL_Color dcol = shade_color(th->cell_dark.r, th->cell_dark.g, th->cell_dark.b, depth, 0);
+        fill_quad(ren,
+            (float)(f_near.x + 2), (float)(fn_y - 1),
+            (float)(f_far.x + 1),  (float)(ff_y + 1),
+            (float)(f_far.x + f_far.w - 1),  (float)(ff_y + 1),
+            (float)(f_near.x + f_near.w - 2), (float)(fn_y - 1),
+            dcol);
+    } else if (c->visited) {
+        SDL_Color vcol = shade_color(th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, depth, 0);
+        fill_quad(ren,
+            (float)(f_near.x + 4), (float)(fn_y - 1),
+            (float)(f_far.x + 2),  (float)(ff_y + 1),
+            (float)(f_far.x + f_far.w - 2),  (float)(ff_y + 1),
+            (float)(f_near.x + f_near.w - 4), (float)(fn_y - 1),
+            vcol);
+    }
+
+    if (c->tile > TILE_NONE && c->tile < TILE_MAX) {
+        draw_3d_tile_sprite_floor(ren, f_near, f_far, c->tile, depth);
+    }
+}
+
+/* 3Dビュー上の床面ワープ先ハイライトとL字半透明青矢印 */
+static void draw_3d_warp_overlay_step(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
+                                      int step, int dest_fwd, int dest_side) {
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+
+    SDL_Color fill_col = { 55, 175, 255, 135 };
+    SDL_Color line_col = { 90, 215, 255, 225 };
+
+    float fn_y = (float)(f_near.y + f_near.h);
+    float ff_y = (float)(f_far.y + f_far.h);
+
+    /* 1) ワープ先セルの床面ハイライト */
+    if (step == dest_fwd) {
+        float nlx = (float)(f_near.x + dest_side * f_near.w);
+        float nrx = nlx + (float)f_near.w;
+        float flx = (float)(f_far.x + dest_side * f_far.w);
+        float frx = flx + (float)f_far.w;
+
+        SDL_Color dest_fill = { 50, 165, 255, 110 };
+        fill_quad(ren, nlx, fn_y, flx, ff_y, frx, ff_y, nrx, fn_y, dest_fill);
+
+        SDL_SetRenderDrawColor(ren, line_col.r, line_col.g, line_col.b, line_col.a);
+        SDL_RenderDrawLine(ren, (int)nlx, (int)fn_y, (int)flx, (int)ff_y);
+        SDL_RenderDrawLine(ren, (int)flx, (int)ff_y, (int)frx, (int)ff_y);
+        SDL_RenderDrawLine(ren, (int)frx, (int)ff_y, (int)nrx, (int)fn_y);
+        SDL_RenderDrawLine(ren, (int)nrx, (int)fn_y, (int)nlx, (int)fn_y);
+    }
+
+    /* 2) 前方区間のL字ライン (lat = 0, 0 <= step <= dest_fwd) */
+    if (step >= 0 && step <= dest_fwd && !(dest_fwd == 0 && dest_side == 0)) {
+        float v_start = (step == 0) ? 0.50f : 0.0f;
+        float v_end   = (step == dest_fwd) ? 0.50f : 1.0f;
+
+        if (v_end > v_start) {
+            float y0 = fn_y + (ff_y - fn_y) * v_start;
+            float y1 = fn_y + (ff_y - fn_y) * v_end;
+            float w0 = (float)f_near.w + ((float)f_far.w - (float)f_near.w) * v_start;
+            float w1 = (float)f_near.w + ((float)f_far.w - (float)f_near.w) * v_end;
+            float cx0 = (float)f_near.x + (float)f_near.w * 0.5f;
+            float hw0 = w0 * 0.08f;
+            float hw1 = w1 * 0.08f;
+
+            if (step == dest_fwd && dest_side == 0) {
+                float v_neck = 0.30f;
+                float yn = fn_y + (ff_y - fn_y) * v_neck;
+                float wn = (float)f_near.w + ((float)f_far.w - (float)f_near.w) * v_neck;
+                float hwn = wn * 0.08f;
+                float head_hw = wn * 0.24f;
+                fill_quad(ren, cx0 - hw0, y0, cx0 - hwn, yn, cx0 + hwn, yn, cx0 + hw0, y0, fill_col);
+                fill_tri(ren, cx0 - head_hw, yn, cx0, y1, cx0 + head_hw, yn, line_col);
+            } else {
+                fill_quad(ren, cx0 - hw0, y0, cx0 - hw1, y1, cx0 + hw1, y1, cx0 + hw0, y0, fill_col);
+            }
+        }
+    }
+
+    /* 3) 横方向区間のL字ライン (step == dest_fwd, lat: 0 -> dest_side) */
+    if (step == dest_fwd && dest_side != 0) {
+        float vm = 0.50f;
+        float ym = fn_y + (ff_y - fn_y) * vm;
+        float wm = (float)f_near.w + ((float)f_far.w - (float)f_near.w) * vm;
+        float dest_cx = (float)(f_near.x + dest_side * f_near.w) + ((float)(f_far.x + dest_side * f_far.w) - (float)(f_near.x + dest_side * f_near.w)) * vm + wm * 0.5f;
+        float origin_cx = (float)f_near.x + ((float)f_far.x - (float)f_near.x) * vm + wm * 0.5f;
+
+        float dy_span = fn_y - ff_y;
+        float hh = dy_span * 0.09f;
+        if (hh < 2.0f) hh = 2.0f;
+
+        float head_len = wm * 0.26f;
+        float head_hh  = dy_span * 0.24f;
+        if (head_hh < 4.0f) head_hh = 4.0f;
+
+        if (dest_side > 0) {
+            float neck_x = dest_cx - head_len;
+            if (neck_x > origin_cx) {
+                fill_quad(ren, origin_cx, ym - hh, neck_x, ym - hh, neck_x, ym + hh, origin_cx, ym + hh, fill_col);
+            }
+            fill_tri(ren, neck_x, ym - head_hh, dest_cx, ym, neck_x, ym + head_hh, line_col);
+        } else {
+            float neck_x = dest_cx + head_len;
+            if (neck_x < origin_cx) {
+                fill_quad(ren, neck_x, ym - hh, origin_cx, ym - hh, origin_cx, ym + hh, neck_x, ym + hh, fill_col);
+            }
+            fill_tri(ren, neck_x, ym - head_hh, dest_cx, ym, neck_x, ym + head_hh, line_col);
+        }
+    }
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+}
+
+static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int depth, int front_dir) {
+    if (r.w <= 0 || r.h <= 0) return;
+    const ThemePalette *th = cur_theme();
+    if (wtype == WALL_GRATE) {
+        SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 0);
+        SDL_Color hi_col  = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 15);
+        SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
+        SDL_RenderDrawRect(ren, &r);
+
+        int bars = 7;
+        for (int i = 1; i < bars; i++) {
+            int bx = r.x + (r.w * i) / bars;
+            SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
+            SDL_RenderDrawLine(ren, bx, r.y, bx, r.y + r.h);
+            SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
+            SDL_RenderDrawLine(ren, bx - 1, r.y, bx - 1, r.y + r.h);
+        }
+        SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
+        SDL_RenderDrawLine(ren, r.x, r.y + r.h / 3, r.x + r.w, r.y + r.h / 3);
+        SDL_RenderDrawLine(ren, r.x, r.y + (r.h * 2) / 3, r.x + r.w, r.y + (r.h * 2) / 3);
+        return;
+    }
+
+    SDL_Color base = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 8);
+    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 10);
+    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, 0);
+
+    if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        base = shade_color(96, 56, 62, depth, 8);
+        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 10);
+    }
+
+    SDL_SetRenderDrawColor(ren, base.r, base.g, base.b, 255);
+    SDL_RenderFillRect(ren, &r);
+
+    int rows = 4;
+    SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
+    for (int row = 1; row < rows; row++) {
+        int ry = r.y + (r.h * row) / rows;
+        SDL_RenderDrawLine(ren, r.x + 1, ry, r.x + r.w - 1, ry);
+    }
+    for (int row = 0; row < rows; row++) {
+        int y_top = r.y + (r.h * row) / rows;
+        int y_bot = r.y + (r.h * (row + 1)) / rows;
+        int cols = 3;
+        int offset = (row % 2 == 0) ? (r.w / (cols * 2)) : 0;
+        for (int col = 0; col < cols; col++) {
+            int vx = r.x + offset + (r.w * col) / cols;
+            if (vx > r.x + 2 && vx < r.x + r.w - 2) {
+                SDL_RenderDrawLine(ren, vx, y_top + 1, vx, y_bot - 1);
+            }
+        }
+    }
+
+    SDL_SetRenderDrawColor(ren, edge.r, edge.g, edge.b, 255);
+    SDL_RenderDrawRect(ren, &r);
+
+    if (wtype == WALL_DOOR) {
+        int dw = (r.w * 46) / 100;
+        int dh = (r.h * 76) / 100;
+        int dx = r.x + (r.w - dw) / 2;
+        int dy = r.y + r.h - dh;
+
+        SDL_Color frame_c = shade_color(145, 150, 162, depth, 10);
+        SDL_Rect frect = {dx - 3, dy - 3, dw + 6, dh + 3};
+        SDL_SetRenderDrawColor(ren, frame_c.r, frame_c.g, frame_c.b, 255);
+        SDL_RenderFillRect(ren, &frect);
+
+        SDL_Color wood = shade_color(168, 112, 48, depth, 10);
+        SDL_Color wood_dark = shade_color(105, 68, 26, depth, 0);
+        SDL_Color knob = shade_color(250, 215, 90, depth, 15);
+        SDL_Rect drect = {dx, dy, dw, dh};
+        SDL_SetRenderDrawColor(ren, wood.r, wood.g, wood.b, 255);
+        SDL_RenderFillRect(ren, &drect);
+
+        SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
+        SDL_RenderDrawRect(ren, &drect);
+        SDL_RenderDrawLine(ren, dx + dw / 2, dy, dx + dw / 2, dy + dh);
+
+        if (dw > 8 && dh > 8) {
+            SDL_Rect krect = {dx + dw - dw / 4, dy + dh / 2, 3, 3};
+            SDL_SetRenderDrawColor(ren, knob.r, knob.g, knob.b, 255);
+            SDL_RenderFillRect(ren, &krect);
+        }
+    } else if (wtype == WALL_SECRET) {
+        int dw = (r.w * 44) / 100;
+        int dh = (r.h * 74) / 100;
+        int dx = r.x + (r.w - dw) / 2;
+        int dy = r.y + r.h - dh;
+        SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 5);
+        SDL_SetRenderDrawColor(ren, sec_c.r, sec_c.g, sec_c.b, 255);
+        SDL_Rect srect = {dx, dy, dw, dh};
+        SDL_RenderDrawRect(ren, &srect);
+    } else if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        bool pass_away = false;
+        if ((front_dir == DIR_N || front_dir == DIR_E) && wtype == WALL_ONEWAY_POS) pass_away = true;
+        if ((front_dir == DIR_S || front_dir == DIR_W) && wtype == WALL_ONEWAY_NEG) pass_away = true;
+
+        int mx = r.x + r.w / 2;
+        int my = r.y + r.h / 2;
+        int tri = r.h / 5;
+        if (tri < 5) tri = 5;
+        SDL_Color acol = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 15);
+        SDL_SetRenderDrawColor(ren, acol.r, acol.g, acol.b, 255);
+        draw_arrow_triangle(ren, mx, my, pass_away ? 'U' : 'D', tri);
+    }
+}
+
+static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
+                              int bx, int by1, int by2, uint8_t wtype, int depth) {
+    const ThemePalette *th = cur_theme();
+    if (wtype == WALL_GRATE) {
+        SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -4);
+        SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
+        SDL_RenderDrawLine(ren, fx, fy1, bx, by1);
+        SDL_RenderDrawLine(ren, fx, fy2, bx, by2);
+        SDL_RenderDrawLine(ren, bx, by1, bx, by2);
+        for (int i = 1; i <= 3; i++) {
+            int mx = fx + ((bx - fx) * i) / 4;
+            int mt = fy1 + ((by1 - fy1) * i) / 4;
+            int mb = fy2 + ((by2 - fy2) * i) / 4;
+            SDL_RenderDrawLine(ren, mx, mt, mx, mb);
+        }
+        SDL_RenderDrawLine(ren, fx, (fy1 + fy2) / 2, bx, (by1 + by2) / 2);
+        return;
+    }
+
+    SDL_Color base = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, -8);
+    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 0);
+    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, -4);
+
+    if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        base = shade_color(84, 48, 54, depth, -4);
+        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 0);
+    }
+
+    fill_quad(ren,
+        (float)fx, (float)fy1,
+        (float)bx, (float)by1,
+        (float)bx, (float)by2,
+        (float)fx, (float)fy2,
+        base);
+
+    SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
+    for (int row = 1; row < 4; row++) {
+        int ly1 = fy1 + ((fy2 - fy1) * row) / 4;
+        int ly2 = by1 + ((by2 - by1) * row) / 4;
+        SDL_RenderDrawLine(ren, fx, ly1, bx, ly2);
+    }
+    int mid_x = (fx + bx) / 2;
+    SDL_RenderDrawLine(ren, mid_x, (fy1 + by1) / 2, mid_x, (fy2 + by2) / 2);
+
+    SDL_SetRenderDrawColor(ren, edge.r, edge.g, edge.b, 255);
+    SDL_RenderDrawLine(ren, fx, fy1, bx, by1);
+    SDL_RenderDrawLine(ren, fx, fy2, bx, by2);
+    SDL_RenderDrawLine(ren, bx, by1, bx, by2);
+    SDL_RenderDrawLine(ren, fx, fy1, fx, fy2);
+
+    if (wtype == WALL_DOOR || wtype == WALL_SECRET) {
+        int x_a = fx + ((bx - fx) * 26) / 100;
+        int x_b = fx + ((bx - fx) * 74) / 100;
+        int t_a = fy1 + ((by1 - fy1) * 26) / 100;
+        int t_b = fy1 + ((by1 - fy1) * 74) / 100;
+        int b_a = fy2 + ((by2 - fy2) * 26) / 100;
+        int b_b = fy2 + ((by2 - fy2) * 74) / 100;
+
+        int d_top_a = b_a - ((b_a - t_a) * 76) / 100;
+        int d_top_b = b_b - ((b_b - t_b) * 76) / 100;
+
+        if (wtype == WALL_DOOR) {
+            SDL_Color wood = shade_color(150, 98, 40, depth, 0);
+            SDL_Color wood_d = shade_color(95, 60, 22, depth, -4);
+            fill_quad(ren,
+                (float)x_a, (float)d_top_a,
+                (float)x_b, (float)d_top_b,
+                (float)x_b, (float)b_b,
+                (float)x_a, (float)b_a,
+                wood);
+            SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
+            SDL_RenderDrawLine(ren, x_a, b_a, x_a, d_top_a);
+            SDL_RenderDrawLine(ren, x_a, d_top_a, x_b, d_top_b);
+            SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
+        } else {
+            SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 0);
+            SDL_SetRenderDrawColor(ren, sec_c.r, sec_c.g, sec_c.b, 255);
+            SDL_RenderDrawLine(ren, x_a, b_a, x_a, d_top_a);
+            SDL_RenderDrawLine(ren, x_a, d_top_a, x_b, d_top_b);
+            SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
+        }
+    } else if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        int tri = ((fy2 + by2) / 2 - (fy1 + by1) / 2) / 6;
+        if (tri < 3) tri = 3;
+        SDL_Color acol = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 8);
+        SDL_SetRenderDrawColor(ren, acol.r, acol.g, acol.b, 255);
+        draw_arrow_triangle(ren, mid_x, ((fy1 + by1) / 2 + (fy2 + by2) / 2) / 2, 'U', tri);
+    }
+}
+
+static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh) {
+    const ThemePalette *th = cur_theme();
+    SDL_Rect vp = {vx, vy, vw, vh};
+    SDL_RenderSetClipRect(ren, &vp);
+
+    int f = map.cur_floor;
+    int sz = map.size;
+    int d = map.dir;
+    int left_dir = (d + 3) % 4;
+    int right_dir = (d + 1) % 4;
+
+    static const int dx[4] = { 0, 1, 0, -1 };
+    static const int dy[4] = { 1, 0, -1, 0 };
+
+    Cell *here = &map.grid[f][map.cy][map.cx];
+    if (here->tile == TILE_DARK) {
+        SDL_SetRenderDrawColor(ren, 12, 10, 18, 255);
+        SDL_RenderFillRect(ren, &vp);
+        SDL_Color col_dark = {160, 130, 205, 255};
+        const char *msg = (ui_lang == LANG_JA) ? "真っ暗で何も見えない！ (d)" : "IT IS PITCH DARK! (d)";
+        draw_text(ren, font_sm, msg, vx + 16, vy + vh / 2 - 10, col_dark);
+        SDL_RenderSetClipRect(ren, NULL);
+        SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+        SDL_RenderDrawRect(ren, &vp);
+        return;
+    }
+
+    int top_h = loaded_font_base + 8;
+    int bot_h = loaded_font_base + 8;
+    int eff_y = vy + top_h;
+    int eff_h = vh - top_h - bot_h;
+    if (eff_h < 40) {
+        eff_y = vy;
+        eff_h = vh;
+    }
+
+    int ceil_h = (eff_h * 34) / 100;
+    int floor_h = eff_h - ceil_h;
+    int cy = eff_y + ceil_h;
+
+    int top_span = cy - vy;
+    int bot_span = (vy + vh) - cy;
+    if (top_span < 1) top_span = 1;
+    if (bot_span < 1) bot_span = 1;
+
+    for (int y = vy; y < cy; y++) {
+        int dist = cy - y;
+        Uint8 r = (Uint8)(th->fp_sky_far.r + ((th->fp_sky_near.r - th->fp_sky_far.r) * dist) / top_span);
+        Uint8 g = (Uint8)(th->fp_sky_far.g + ((th->fp_sky_near.g - th->fp_sky_far.g) * dist) / top_span);
+        Uint8 b = (Uint8)(th->fp_sky_far.b + ((th->fp_sky_near.b - th->fp_sky_far.b) * dist) / top_span);
+        SDL_SetRenderDrawColor(ren, r, g, b, 255);
+        SDL_RenderDrawLine(ren, vx, y, vx + vw, y);
+    }
+    for (int y = cy; y < vy + vh; y++) {
+        int dist = y - cy;
+        Uint8 r = (Uint8)(th->fp_floor_far.r + ((th->fp_floor_near.r - th->fp_floor_far.r) * dist) / bot_span);
+        Uint8 g = (Uint8)(th->fp_floor_far.g + ((th->fp_floor_near.g - th->fp_floor_far.g) * dist) / bot_span);
+        Uint8 b = (Uint8)(th->fp_floor_far.b + ((th->fp_floor_near.b - th->fp_floor_far.b) * dist) / bot_span);
+        SDL_SetRenderDrawColor(ren, r, g, b, 255);
+        SDL_RenderDrawLine(ren, vx, y, vx + vw, y);
+    }
+
+    /* 透視投影フレーム (奥行き 0..5) */
+    const int max_depth = 5;
+    SDL_Rect frame[6];
+    int cx = vx + vw / 2;
+
+    static const int scale_pct[6] = { 100, 56, 32, 19, 11, 6 };
+    for (int i = 0; i <= max_depth; i++) {
+        int fw = (vw * scale_pct[i]) / 100;
+        int f_ceil = (ceil_h * scale_pct[i]) / 100;
+        int f_floor = (floor_h * scale_pct[i]) / 100;
+        frame[i].x = cx - fw / 2;
+        frame[i].y = cy - f_ceil;
+        frame[i].w = fw;
+        frame[i].h = f_ceil + f_floor;
+    }
+
+    /* 最奥の消失点帯 */
+    SDL_Rect horizon_band = { vx, frame[max_depth].y, vw, frame[max_depth].h };
+    SDL_SetRenderDrawColor(ren, th->fp_sky_far.r, th->fp_sky_far.g, th->fp_sky_far.b, 255);
+    SDL_RenderFillRect(ren, &horizon_band);
+
+    /* 現在地がワープ床なら、プレイヤー視点でのワープ先相対位置(fwd, side)を算出 */
+    bool show_3d_warp = false;
+    int warp_fwd = -1;
+    int warp_side = 0;
+    if (!tp_mode && !warp_select_mode && has_valid_warp_dest(f, map.cx, map.cy)) {
+        const WarpDest *wd = &map.warps[f][map.cy][map.cx];
+        int gx = calc_shortest_delta(map.cx, wd->dest_x, sz);
+        int gy = calc_shortest_delta(map.cy, wd->dest_y, sz);
+        warp_fwd  = gx * dx[d] + gy * dy[d];
+        warp_side = gx * dx[right_dir] + gy * dy[right_dir];
+        show_3d_warp = true;
+    }
+
+    /* 奥の階層から手前へペインターアルゴリズムで描画 (画面の左右端まで展開) */
+    for (int step = max_depth - 1; step >= 0; step--) {
+        SDL_Rect f_near = frame[step];
+        SDL_Rect f_far  = frame[step + 1];
+
+        int far_w = (f_far.w > 0) ? f_far.w : 1;
+        int max_lat = (vw / 2) / far_w + 2;
+        if (max_lat > 10) max_lat = 10;
+
+        int base_x = (map.cx + dx[d] * step + sz * 16) % sz;
+        int base_y = (map.cy + dy[d] * step + sz * 16) % sz;
+
+        /* 1) 該当奥行きの床・床オブジェクトを描画 */
+        for (int lat = -max_lat; lat <= max_lat; lat++) {
+            int tx = (base_x + dx[right_dir] * lat + sz * 16) % sz;
+            int ty = (base_y + dy[right_dir] * lat + sz * 16) % sz;
+            Cell *c = &map.grid[f][ty][tx];
+
+            SDL_Rect cell_near = {
+                f_near.x + lat * f_near.w,
+                f_near.y,
+                f_near.w,
+                f_near.h
+            };
+            SDL_Rect cell_far = {
+                f_far.x + lat * f_far.w,
+                f_far.y,
+                f_far.w,
+                f_far.h
+            };
+
+            if (cell_near.x + cell_near.w < vx && cell_far.x + cell_far.w < vx) continue;
+            if (cell_near.x > vx + vw && cell_far.x > vx + vw) continue;
+
+            draw_3d_floor_feature(ren, cell_near, cell_far, c, step);
+
+        /* 1.5) 床面上のワープ先強調表示とL字半透明青矢印 */
+        if (show_3d_warp && warp_fwd >= 0 && warp_fwd < max_depth && abs(warp_side) <= max_lat) {
+            draw_3d_warp_overlay_step(ren, f_near, f_far, step, warp_fwd, warp_side);
+        }
+        	
+        	
+        }
+
+        /* 2) 正面壁を外側から中央に向かって描画 */
+        for (int lat_abs = max_lat; lat_abs >= 0; lat_abs--) {
+            for (int side = 0; side < 2; side++) {
+                if (lat_abs == 0 && side == 1) continue;
+                int lat = (side == 0) ? -lat_abs : lat_abs;
+
+                int fx0 = f_far.x + lat * f_far.w;
+                int fx1 = fx0 + f_far.w;
+                if (fx1 < vx || fx0 > vx + vw) continue;
+
+                int tx = (base_x + dx[right_dir] * lat + sz * 16) % sz;
+                int ty = (base_y + dy[right_dir] * lat + sz * 16) % sz;
+                Cell *c = &map.grid[f][ty][tx];
+
+                uint8_t fw = get_cell_wall(c, d);
+                if (fw != WALL_NONE) {
+                    SDL_Rect front_r = { fx0, f_far.y, f_far.w, f_far.h };
+                    draw_3d_front_wall(ren, front_r, fw, step, d);
+                }
+            }
+        }
+
+        /* 3) 側面壁を外側から中央に向かって描画 (手前に伸びる側面壁が奥・正面を上書き) */
+        for (int lat_abs = max_lat; lat_abs >= 0; lat_abs--) {
+            /* 左側列 (lat = -lat_abs) の左壁 */
+            {
+                int lat = -lat_abs;
+                int near_lx = f_near.x + lat * f_near.w;
+                int far_lx  = f_far.x  + lat * f_far.w;
+                if (far_lx >= vx - f_near.w && near_lx <= vx + vw + f_near.w) {
+                    int tx = (base_x + dx[right_dir] * lat + sz * 16) % sz;
+                    int ty = (base_y + dy[right_dir] * lat + sz * 16) % sz;
+                    Cell *c = &map.grid[f][ty][tx];
+                    uint8_t lw = get_cell_wall(c, left_dir);
+                    if (lw != WALL_NONE) {
+                        draw_3d_side_wall(ren,
+                            near_lx, f_near.y, f_near.y + f_near.h,
+                            far_lx,  f_far.y,  f_far.y + f_far.h,
+                            lw, step);
+                    }
+                }
+            }
+            /* 右側列 (lat = +lat_abs) の右壁 */
+            {
+                int lat = lat_abs;
+                int near_rx = f_near.x + (lat + 1) * f_near.w;
+                int far_rx  = f_far.x  + (lat + 1) * f_far.w;
+                if (near_rx >= vx - f_near.w && far_rx <= vx + vw + f_near.w) {
+                    int tx = (base_x + dx[right_dir] * lat + sz * 16) % sz;
+                    int ty = (base_y + dy[right_dir] * lat + sz * 16) % sz;
+                    Cell *c = &map.grid[f][ty][tx];
+                    uint8_t rw = get_cell_wall(c, right_dir);
+                    if (rw != WALL_NONE) {
+                        draw_3d_side_wall(ren,
+                            near_rx, f_near.y, f_near.y + f_near.h,
+                            far_rx,  f_far.y,  f_far.y + f_far.h,
+                            rw, step);
+                    }
+                }
+            }
+        }
+    }
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 215);
+    SDL_Rect top_badge = {vx + 4, vy + 4, vw - 8, loaded_font_base + 4};
+    SDL_RenderFillRect(ren, &top_badge);
+    SDL_Rect bot_badge = {vx + 4, vy + vh - loaded_font_base - 6, vw - 8, loaded_font_base + 4};
+    SDL_RenderFillRect(ren, &bot_badge);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+    char compass[64];
+    const char *clip_lbl = fp_noclip
+        ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
+        : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
+    snprintf(compass, sizeof(compass), "[%c] %s  |  %s",
+             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl);
+    draw_text(ren, font_xs, compass, vx + 8, vy + 6,
+              fp_noclip ? th->accent_orange : th->accent_green);
+
+    const char *hint = (ui_lang == LANG_JA)
+        ? "[n:すり抜け / t:転送計測 / Tab:キー / 9:俯瞰]"
+        : "[n:NoClip / t:Teleport / Tab:Keys / 9:Over]";
+    draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
+
+    SDL_RenderSetClipRect(ren, NULL);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawRect(ren, &vp);
+}
+
+void render(SDL_Renderer *ren) {
+    const ThemePalette *th = cur_theme();
+    int win_w = DEFAULT_WIN_W;
+    int win_h = DEFAULT_WIN_H;
+    SDL_GetRendererOutputSize(ren, &win_w, &win_h);
+    update_fonts(win_h);
+
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderClear(ren);
+
+    int sz = map.size;
+    int f = map.cur_floor;
+    Cell *cur_c = &map.grid[f][map.cy][map.cx];
+
+    int margin_x = win_w / 28;
+    int margin_y = win_h / 18;
+    int max_grid_h = win_h - margin_y * 2;
+    int max_grid_w = (win_w * 56) / 100 - margin_x;
+    int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+
+    int cell_px = avail_px / sz;
+    if (cell_px < 14) cell_px = 14;
+    int grid_px = cell_px * sz;
+
+    int ox = margin_x;
+    int oy = (win_h - grid_px) / 2;
+
+    /* 外周座標目盛り */
+    char num[16];
+    int lbl_off = (loaded_font_base > 0) ? loaded_font_base + 2 : 16;
+    SDL_Color axis_hi = warp_select_mode
+        ? th->accent_yellow
+        : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green);
+    for (int i = 0; i < sz; i++) {
+        snprintf(num, sizeof(num), "%02d", i);
+        int tx = ox + i * cell_px;
+        draw_text_centered(ren, font_xs, num, tx, oy - lbl_off, cell_px, lbl_off,
+                           (i == map.cx) ? axis_hi : th->text_dim);
+        draw_text_centered(ren, font_xs, num, tx, oy + grid_px + 2, cell_px, lbl_off,
+                           (i == map.cx) ? axis_hi : th->text_dim);
+
+        int ty = oy + (sz - 1 - i) * cell_px;
+        draw_text_centered(ren, font_xs, num, ox - lbl_off - 4, ty, lbl_off, cell_px,
+                           (i == map.cy) ? axis_hi : th->text_dim);
+        draw_text_centered(ren, font_xs, num, ox + grid_px + 4, ty, lbl_off, cell_px,
+                           (i == map.cy) ? axis_hi : th->text_dim);
+    }
+
+    /* グリッド描画 */
+    for (int y = 0; y < sz; y++) {
+        int py = oy + (sz - 1 - y) * cell_px;
+        for (int x = 0; x < sz; x++) {
+            int px = ox + x * cell_px;
+            Cell *c = &map.grid[f][y][x];
+
+            if (c->tile == TILE_DARK) {
+                SDL_SetRenderDrawColor(ren, th->cell_dark.r, th->cell_dark.g, th->cell_dark.b, 255);
+                SDL_Rect r = {px + 1, py + 1, cell_px - 2, cell_px - 2};
+                SDL_RenderFillRect(ren, &r);
+            } else if (c->visited) {
+                SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
+                SDL_Rect r = {px + 1, py + 1, cell_px - 2, cell_px - 2};
+                SDL_RenderFillRect(ren, &r);
+            }
+
+            SDL_SetRenderDrawColor(ren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_Rect box = {px, py, cell_px, cell_px};
+            SDL_RenderDrawRect(ren, &box);
+
+            if (c->memo[0] != '\0') {
+                SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+                SDL_Rect dot = {px + cell_px - 5, py + 3, 3, 3};
+                SDL_RenderFillRect(ren, &dot);
+            }
+
+            if (c->tile > TILE_NONE && c->tile < TILE_MAX) {
+                draw_tile_sprite(ren, px, py, cell_px, c->tile);
+            }
+
+            draw_wall_segment(ren, px, py, px + cell_px, py, c->n, true, cell_px);
+            draw_wall_segment(ren, px, py + cell_px, px + cell_px, py + cell_px, c->s, true, cell_px);
+            draw_wall_segment(ren, px, py, px, py + cell_px, c->w, false, cell_px);
+            draw_wall_segment(ren, px + cell_px, py, px + cell_px, py + cell_px, c->e, false, cell_px);
+        }
+    }
+
+/* 俯瞰・主観の両モード共通: ワープ先セルの強調表示と90度屈曲の半透明青矢印 */
+    if (!tp_mode) {
+        if (warp_select_mode) {
+            draw_warp_link_2d(ren, ox, oy, cell_px, warp_orig_x, warp_orig_y, map.cx, map.cy);
+        } else if (has_valid_warp_dest(f, map.cx, map.cy)) {
+            const WarpDest *wd = &map.warps[f][map.cy][map.cx];
+            draw_warp_link_2d(ren, ox, oy, cell_px, map.cx, map.cy, wd->dest_x, wd->dest_y);
+        }
+    }
+	
+    /* ワープ先選択中の起点マーカー描画 */
+    if (warp_select_mode) {
+        int op_x = ox + warp_orig_x * cell_px;
+        int op_y = oy + (sz - 1 - warp_orig_y) * cell_px;
+        int pad = cell_px / 5;
+        if (pad < 3) pad = 3;
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawLine(ren, op_x + pad, op_y + pad, op_x + cell_px - pad, op_y + cell_px - pad);
+        SDL_RenderDrawLine(ren, op_x + cell_px - pad, op_y + pad, op_x + pad, op_y + cell_px - pad);
+        SDL_Rect orig_r = {op_x + 2, op_y + 2, cell_px - 4, cell_px - 4};
+        SDL_RenderDrawRect(ren, &orig_r);
+    }
+
+    /* テレポート計測中の起点マーカー描画 (同一階層の場合) */
+    if (tp_mode && f == tp_orig_f) {
+        int op_x = ox + tp_orig_x * cell_px;
+        int op_y = oy + (sz - 1 - tp_orig_y) * cell_px;
+        int pad = cell_px / 5;
+        if (pad < 3) pad = 3;
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawLine(ren, op_x + pad, op_y + pad, op_x + cell_px - pad, op_y + cell_px - pad);
+        SDL_RenderDrawLine(ren, op_x + cell_px - pad, op_y + pad, op_x + pad, op_y + cell_px - pad);
+        SDL_Rect orig_r = {op_x + 2, op_y + 2, cell_px - 4, cell_px - 4};
+        SDL_RenderDrawRect(ren, &orig_r);
+    }
+
+    /* カーソル描画 */
+    int cur_px = ox + map.cx * cell_px;
+    int cur_py = oy + (sz - 1 - map.cy) * cell_px;
+    if (warp_select_mode) {
+        SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
+        SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
+        SDL_RenderDrawRect(ren, &cur_r1);
+        SDL_RenderDrawRect(ren, &cur_r2);
+    } else if (tp_mode) {
+        SDL_Color cc = cur_c->visited ? th->accent_cyan : th->accent_red;
+        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
+        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
+        SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
+        SDL_RenderDrawRect(ren, &cur_r1);
+        SDL_RenderDrawRect(ren, &cur_r2);
+    } else if (view_mode == MODE_OVERVIEW) {
+        SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
+        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
+        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
+        SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
+        SDL_RenderDrawRect(ren, &cur_r1);
+        SDL_RenderDrawRect(ren, &cur_r2);
+    } else {
+        SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
+        SDL_RenderDrawRect(ren, &cur_r1);
+
+        int mcx = cur_px + cell_px / 2;
+        int mcy = cur_py + cell_px / 2;
+        int p_sz = cell_px / 3;
+        if (p_sz < 4) p_sz = 4;
+        char arrow_c = 'U';
+        if (map.dir == DIR_E) arrow_c = 'R';
+        else if (map.dir == DIR_S) arrow_c = 'D';
+        else if (map.dir == DIR_W) arrow_c = 'L';
+        SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+        draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
+    }
+
+    /* 右側サイドパネル */
+    int sx = ox + grid_px + lbl_off + 20;
+    int panel_w = win_w - sx - 16;
+    if (panel_w < 180) panel_w = 180;
+
+    int line_sm = (loaded_font_base * 3) / 2;
+    int line_md = (loaded_font_base * 2);
+    int sy = oy;
+    char line[512];
+
+    snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
+    draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
+    sy += line_md - 2;
+
+    char disp_file[128];
+    extract_display_name(current_file, disp_file, sizeof(disp_file));
+
+    const char *mode_tag = warp_select_mode
+        ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
+        : (tp_mode
+            ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
+            : ((view_mode == MODE_FIRSTPERSON)
+                ? (ui_lang == LANG_JA ? "主観" : "1stP")
+                : (ui_lang == LANG_JA ? "俯瞰" : "Over")));
+    snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+             APP_TITLE, disp_file, mode_tag,
+             ui_lang == LANG_JA ? "JA" : "EN",
+             ui_lang == LANG_JA ? th->name_ja : th->name_en);
+    draw_text(ren, font_xs, line, sx, sy,
+              warp_select_mode ? th->accent_yellow
+                               : (tp_mode ? th->accent_cyan
+                                          : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+    sy += line_sm;
+
+    if (ui_lang == LANG_JA) {
+        snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
+    } else {
+        snprintf(line, sizeof(line), "Floor: B%dF   Size: %dx%d", f + 1, sz, sz);
+    }
+    draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
+
+    if (warp_select_mode) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
+                     map.cx, map.cy, warp_orig_x, warp_orig_y);
+        } else {
+            snprintf(line, sizeof(line), "WarpTo: (E%02d, N%02d) [From:E%02d,N%02d]",
+                     map.cx, map.cy, warp_orig_x, warp_orig_y);
+        }
+        draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
+    } else if (tp_mode) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "目的: (E%02d, N%02d) [起点:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+        } else {
+            snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+        }
+        draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
+    } else if (view_mode == MODE_FIRSTPERSON) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
+                     map.cx, map.cy, DIR_NAMES_JA[map.dir]);
+        } else {
+            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) Dir:%c",
+                     map.cx, map.cy, DIR_CHARS[map.dir]);
+        }
+        draw_text(ren, font_md, line, sx, sy, th->accent_green);
+    } else {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
+        } else {
+            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
+        }
+        draw_text(ren, font_md, line, sx, sy, th->accent_green);
+    }
+    sy += line_md;
+
+    if (!warp_select_mode && has_valid_warp_dest(f, map.cx, map.cy)) {
+        const WarpDest *wd = &map.warps[f][map.cy][map.cx];
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "現在床: %s -> (E%02d, N%02d)%s",
+                     TILE_NAMES_JA[cur_c->tile], wd->dest_x, wd->dest_y,
+                     cur_c->visited ? " [踏破済]" : "");
+        } else {
+            snprintf(line, sizeof(line), "Cell  : %s -> (E%02d, N%02d)%s",
+                     TILE_NAMES_EN[cur_c->tile], wd->dest_x, wd->dest_y,
+                     cur_c->visited ? " [Visited]" : "");
+        }
+    } else {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "現在床: %s%s",
+                     TILE_NAMES_JA[cur_c->tile], cur_c->visited ? " [踏破済]" : "");
+        } else {
+            snprintf(line, sizeof(line), "Cell  : %s%s",
+                     TILE_NAMES_EN[cur_c->tile], cur_c->visited ? " [Visited]" : "");
+        }
+    }
+    draw_text(ren, font_sm, line, sx, sy, th->text_main); sy += line_sm;
+
+    if (warp_select_mode) {
+        const char *ws_hint = (ui_lang == LANG_JA)
+            ? "ワープ先選択: 矢印で移動 / Enter:確定 / Esc,w:取消 (階層ロック)"
+            : "Warp Select: Arrows / Enter:OK / Esc,w:Cancel (Floor locked)";
+        draw_text(ren, font_sm, ws_hint, sx, sy, th->accent_yellow);
+    } else if (tp_mode) {
+        const char *tp_hint = (ui_lang == LANG_JA)
+            ? "計測中: 矢印 / < > で移動 (編集ロック中)"
+            : "TP Mode: Arrows / < > to move (Edit locked)";
+        draw_text(ren, font_sm, tp_hint, sx, sy, th->accent_cyan);
+    } else if (pending_wall != PENDING_NONE) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "配置待機: %s -> 矢印キー", PENDING_NAMES_JA[pending_wall]);
+        } else {
+            snprintf(line, sizeof(line), "Pending: %s -> Arrow", PENDING_NAMES_EN[pending_wall]);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
+    } else {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "壁/床2タッチ: Shift+矢 / ] [ \\ / : c -> 矢印");
+        } else {
+            snprintf(line, sizeof(line), "2-Touch: Shift+Arr / ] [ \\ / : c -> Arr");
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_yellow);
+    }
+    sy += line_sm + 2;
+
+    /* 入力・確認・メモ表示ボックス */
+    int box_h = line_sm * 2 + 8;
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_Rect memo_box = {sx, sy, panel_w, box_h};
+    SDL_RenderFillRect(ren, &memo_box);
+
+    SDL_Color border_col = th->box_border;
+    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_QUIT) {
+        border_col = th->accent_red;
+    } else if (input_mode == INPUT_CONFIRM_WARP) {
+        border_col = th->accent_cyan;
+    } else if (input_mode != INPUT_NONE) {
+        border_col = th->accent_green;
+    } else if (warp_select_mode) {
+        border_col = th->accent_yellow;
+    } else if (tp_mode) {
+        border_col = cur_c->visited ? th->accent_cyan : th->accent_red;
+    }
+    SDL_SetRenderDrawColor(ren, border_col.r, border_col.g, border_col.b, 255);
+    SDL_RenderDrawRect(ren, &memo_box);
+
+    if (input_mode == INPUT_CONFIRM_WARP) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "ワープ先 (E%02d, N%02d) に移動しますか？",
+                     confirm_warp_x, confirm_warp_y);
+        } else {
+            snprintf(line, sizeof(line), "Warp to (E%02d, N%02d)?",
+                     confirm_warp_x, confirm_warp_y);
+        }
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+            : "[y / Enter] Warp       [n / Esc] Cancel";
+        draw_text(ren, font_xs, line, sx + 6, sy + 4, th->accent_cyan);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: マップ全体を初期化しますか？"
+            : "Confirm: Initialize/Reset entire map?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 初期化を実行   [n / Esc] キャンセル"
+            : "[y] Confirm Reset   [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_QUIT) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: アプリを終了しますか？"
+            : "Confirm: Quit application?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 終了する   [n / Esc] キャンセル"
+            : "[y] Quit       [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_SELECT_SIZE) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "マップサイズ選択 (Esc:取消):"
+            : "Select Map Size (Esc:Cancel):";
+        const char *sz_hint = "[1] 16x16   [2] 20x20   [3] 24x24";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_cyan);
+        draw_text(ren, font_sm, sz_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode != INPUT_NONE) {
+        SDL_SetTextInputRect(&memo_box);
+        const char *prompt = "";
+        if (input_mode == INPUT_MEMO) {
+            prompt = (ui_lang == LANG_JA) ? "メモ入力 (Enter:確定 / Esc:取消):" : "Memo (Enter:OK / Esc:Cancel):";
+        } else if (input_mode == INPUT_DUNGEON_NAME) {
+            prompt = (ui_lang == LANG_JA) ? "ダンジョン名入力 (Enter:確定 / Esc:取消):" : "Dungeon Name (Enter:OK / Esc:Cancel):";
+        } else if (input_mode == INPUT_SAVE_AS) {
+            prompt = (ui_lang == LANG_JA) ? "別名保存ファイル名 (Enter:保存 / Esc:取消):" : "Save As name (Enter:Save / Esc:Cancel):";
+        } else if (input_mode == INPUT_LOAD_AS) {
+            prompt = (ui_lang == LANG_JA)
+                ? "読込ファイル名 (↑↓:選択 / Enter:読込 / Esc:取消):"
+                : "Load file (Up/Down:Select / Enter:OK / Esc:Cancel):";
+        }
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_green);
+
+        if (composition_buf[0] != '\0') {
+            snprintf(line, sizeof(line), "%s[%s]_", input_buf, composition_buf);
+        } else {
+            snprintf(line, sizeof(line), "%s_", input_buf);
+        }
+        draw_text(ren, font_sm, line, sx + 6, sy + line_sm, th->text_main);
+    } else {
+        const char *memo_hdr = (tp_mode || warp_select_mode)
+            ? (ui_lang == LANG_JA ? "選択先メモ:" : "Target Memo:")
+            : (ui_lang == LANG_JA ? "メモ [Enterキーで編集]:" : "Memo [Enter to edit]:");
+        draw_text(ren, font_xs, memo_hdr, sx + 6, sy + 4, th->text_sub);
+        const char *empty_lbl = (ui_lang == LANG_JA) ? "(なし)" : "(none)";
+        draw_text(ren, font_sm, cur_c->memo[0] ? cur_c->memo : empty_lbl, sx + 6, sy + line_sm,
+                  cur_c->memo[0] ? th->accent_yellow : th->text_dim);
+    }
+    sy += box_h + line_sm / 2;
+
+    int area_bottom = win_h - line_sm - 12;
+    int area_h = area_bottom - sy;
+
+    if (input_mode == INPUT_LOAD_AS) {
+        const char *list_hdr = (ui_lang == LANG_JA)
+            ? "[保存済みファイル一覧] (↑/↓で選択)"
+            : "[Saved Files] (Up/Down to select)";
+        draw_text(ren, font_sm, list_hdr, sx, sy, th->accent_cyan);
+        sy += line_sm + 2;
+
+        if (file_list_count == 0) {
+            draw_text(ren, font_sm,
+                      ui_lang == LANG_JA ? "(保存済みファイルがありません)" : "(No saved files found)",
+                      sx + 8, sy, th->text_dim);
+        } else {
+            int max_rows = (area_bottom - sy) / line_sm;
+            if (max_rows < 1) max_rows = 1;
+            int start_idx = 0;
+            if (file_list_sel >= max_rows) {
+                start_idx = file_list_sel - max_rows + 1;
+            }
+            for (int i = start_idx; i < file_list_count && (i - start_idx) < max_rows; i++) {
+                bool is_sel = (i == file_list_sel);
+                if (is_sel) {
+                    SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm };
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sel_r);
+                }
+                if (file_list[i].dungeon_name[0] != '\0') {
+                    snprintf(line, sizeof(line), "%s %s  (%s)",
+                             is_sel ? ">" : " ",
+                             file_list[i].base_name,
+                             file_list[i].dungeon_name);
+                } else {
+                    snprintf(line, sizeof(line), "%s %s",
+                             is_sel ? ">" : " ",
+                             file_list[i].base_name);
+                }
+                draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
+                sy += line_sm;
+            }
+        }
+    } else if (warp_select_mode) {
+        const char *ws_title = (ui_lang == LANG_JA)
+            ? "[ワープ先座標の選択 (同一階層限定)]"
+            : "[Select Warp Destination (Same Floor)]";
+        draw_text(ren, font_sm, ws_title, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "ワープ元: B%dF (E%02d, N%02d)", f + 1, warp_orig_x, warp_orig_y);
+        } else {
+            snprintf(line, sizeof(line), "Origin  : B%dF (E%02d, N%02d)", f + 1, warp_orig_x, warp_orig_y);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->text_main);
+        sy += line_sm;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "ワープ先: B%dF (E%02d, N%02d)", f + 1, map.cx, map.cy);
+        } else {
+            snprintf(line, sizeof(line), "Dest    : B%dF (E%02d, N%02d)", f + 1, map.cx, map.cy);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
+        sy += line_sm + 6;
+
+        const char *ws_k1 = (ui_lang == LANG_JA)
+            ? "矢印キー : ワープ先座標を移動 (端ループ)"
+            : "Arrows   : Move destination (Edge loop)";
+        const char *ws_k2 = (ui_lang == LANG_JA)
+            ? "Enter    : ワープ先を確定して起点へ戻る"
+            : "Enter    : Confirm destination & return";
+        const char *ws_k3 = (ui_lang == LANG_JA)
+            ? "Esc / w  : キャンセルして起点へ戻る"
+            : "Esc / w  : Cancel & return to origin";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k1, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k2, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k3, sx, sy, th->text_sub); }
+    } else if (tp_mode) {
+        /* テレポーテーション相対座標計算パネル */
+        int dx = calc_shortest_delta(tp_orig_x, map.cx, sz);
+        int dy = calc_shortest_delta(tp_orig_y, map.cy, sz);
+        int df = map.cur_floor - tp_orig_f;
+
+        const char *tp_title = (ui_lang == LANG_JA)
+            ? "[テレポーテーション計測]"
+            : "[Teleport Calculator]";
+        draw_text(ren, font_sm, tp_title, sx, sy, th->accent_cyan);
+        sy += line_sm + 2;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "起点: B%dF (E%02d, N%02d)  ->  目的: B%dF (E%02d, N%02d)",
+                     tp_orig_f + 1, tp_orig_x, tp_orig_y, f + 1, map.cx, map.cy);
+        } else {
+            snprintf(line, sizeof(line), "Orig: B%dF (E%02d, N%02d)  ->  Dest: B%dF (E%02d, N%02d)",
+                     tp_orig_f + 1, tp_orig_x, tp_orig_y, f + 1, map.cx, map.cy);
+        }
+        draw_text(ren, font_xs, line, sx, sy, th->text_sub);
+        sy += line_sm;
+
+        /* 相対座標ボックス (左: 負数なし・方向反転 / 右: 負数あり・方向固定) */
+        int tp_box_h = line_md * 3 + 12;
+        SDL_Rect tp_box = {sx, sy, panel_w, tp_box_h};
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &tp_box);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &tp_box);
+
+        int mid_x = sx + panel_w / 2;
+        SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+        SDL_RenderDrawLine(ren, mid_x, sy + 4, mid_x, sy + tp_box_h - 4);
+
+        const char *pos_ja[3] = { "下", "東", "北" };
+        const char *neg_ja[3] = { "上", "西", "南" };
+        const char *pos_en[3] = { "Down", "East", "North" };
+        const char *neg_en[3] = { "Up", "West", "South" };
+        int tp_vals[3] = { df, dx, dy };
+
+        for (int i = 0; i < 3; i++) {
+            int row_y = sy + 6 + i * line_md;
+            int val = tp_vals[i];
+            int vw = 0, vh = 0;
+
+            /* 左列: 負数なし (負のとき方向反転 + 絶対値) */
+            const char *lbl_l = (ui_lang == LANG_JA)
+                ? (val < 0 ? neg_ja[i] : pos_ja[i])
+                : (val < 0 ? neg_en[i] : pos_en[i]);
+            draw_text(ren, font_md, lbl_l, sx + 12, row_y, th->text_main);
+
+            snprintf(line, sizeof(line), "%d", abs(val));
+            if (font_md) TTF_SizeUTF8(font_md, line, &vw, &vh);
+            draw_text(ren, font_md, line, mid_x - 14 - vw, row_y, th->accent_yellow);
+
+            /* 右列: 既存の負数あり (方向固定 + 符号付き) */
+            const char *lbl_r = (ui_lang == LANG_JA) ? pos_ja[i] : pos_en[i];
+            draw_text(ren, font_md, lbl_r, mid_x + 12, row_y, th->text_sub);
+
+            snprintf(line, sizeof(line), "%+d", val);
+            vw = 0;
+            if (font_md) TTF_SizeUTF8(font_md, line, &vw, &vh);
+            draw_text(ren, font_md, line, sx + panel_w - 14 - vw, row_y, th->text_main);
+        }
+        sy += tp_box_h + line_sm / 2;
+
+        /* 着地予定マスの安全性表示 (未踏破警告) */
+        if (!cur_c->visited) {
+            const char *warn = (ui_lang == LANG_JA)
+                ? "警告: 未踏破セルです (石の中・壁内の危険あり)"
+                : "WARNING: Unvisited cell (Risk of solid rock!)";
+            draw_text(ren, font_sm, warn, sx, sy, th->accent_red);
+        } else {
+            const char *safe = (ui_lang == LANG_JA)
+                ? "安全確認: 踏破済みセル"
+                : "Status: Visited cell";
+            draw_text(ren, font_sm, safe, sx, sy, th->accent_green);
+        }
+        sy += line_sm;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "着地床: %s", TILE_NAMES_JA[cur_c->tile]);
+        } else {
+            snprintf(line, sizeof(line), "Tile  : %s", TILE_NAMES_EN[cur_c->tile]);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->text_main);
+        sy += line_sm + 4;
+
+        const char *tp_keys1 = (ui_lang == LANG_JA)
+            ? "矢印 / < > : 目的地移動 (端ループ対応)"
+            : "Arrows / < > : Move target (Edge loop)";
+        const char *tp_keys2 = (ui_lang == LANG_JA)
+            ? "Enter      : 目的地にカーソル確定して終了"
+            : "Enter        : Confirm target & exit";
+        const char *tp_keys3 = (ui_lang == LANG_JA)
+            ? "Esc / t    : キャンセルして起点へ戻る"
+            : "Esc / t      : Cancel & return to origin";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys1, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys2, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys3, sx, sy, th->text_sub); }
+    } else if (view_mode == MODE_FIRSTPERSON && !fp_show_help && area_h > 60) {
+        render_first_person_view(ren, sx, sy, panel_w, area_h);
+    } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
+        const char *help_fp_en[] = {
+            "[1st-Person Keys] (Tab: 3D View)",
+            "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
+            "n / t         : Wall NoClip / Teleport calc",
+            "Shift+Arrows  : Wall ON / Any Wall OFF",
+            "] [ \\ / : c+A : Door/Sec/1Way/Grate/Conv",
+            "< / >         : Floor Up / Floor Down",
+            "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
+            "w d @ a s m   : Warp/Dark/Spin/Anti/Sw/Msg",
+            "Spc/Ent/Del   : Visited / Memo / Clear",
+            "Ctrl+z / y    : Undo / Redo",
+            "1 / 2 / 3     : Lang / Name / Map Size",
+            "4 / 5 / 6     : SaveAs / Save / Load",
+            "7 / 8 / 9 / 0 : Theme/Reset/Over/Full",
+            "Esc           : Cancel / Quit",
+            NULL
+        };
+        const char *help_fp_ja[] = {
+            "[主観モード操作] (Tab: 3D画面へ戻る)",
+            "上/下 / 左/右 : 前進/後退 / 左旋回/右旋回",
+            "n / t         : 壁すり抜け / 転送座標計測",
+            "Shift+矢印    : 通常壁ON / 各種壁OFF",
+            "] [ \\ / : c-> : 扉/隠扉/一方/格子/コンベア",
+            "< / >         : 上の階層 / 下の階層へ移動",
+            "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
+            "w d @ a s m   : ワープ/暗闇/回転/禁呪/SW/Msg",
+            "Spc/Ent/Del   : 踏破色 / メモ / 消去",
+            "Ctrl+z / y    : 元に戻す / やり直し",
+            "1 / 2 / 3     : 言語 / 名変更 / サイズ",
+            "4 / 5 / 6     : 別名保存 / 保存 / 読込",
+            "7 / 8 / 9 / 0 : 色切替/初期化/俯瞰/全画面",
+            "Esc           : 待機解除 / 終了",
+            NULL
+        };
+        const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
+        for (int i = 0; help[i]; i++) {
+            if (sy + line_sm > win_h - line_sm - 8) break;
+            draw_text(ren, font_sm, help[i], sx, sy, i == 0 ? th->accent_orange : th->text_sub);
+            sy += line_sm;
+        }
+    } else {
+        const char *help_en[] = {
+            "[Overview Keys] (9: 1st-Person)",
+            "Arrows        : Move cursor (Edge loop)",
+            "Shift+Arrows  : Wall ON / Any Wall OFF",
+            "] [ \\ / : c+A : Door/Sec/1Way/Grate/Conv",
+            "< / >         : Floor Up / Floor Down",
+            "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
+            "w d @ a s m   : Warp/Dark/Spin/Anti/Sw/Msg",
+            "Spc/Ent/Del   : Visited / Memo / Clear",
+            "Ctrl+z/y / t  : Undo / Redo / Teleport",
+            "1 / 2 / 3     : Lang / Name / Map Size",
+            "4 / 5 / 6     : SaveAs / Save / Load",
+            "7 / 8 / 9 / 0 : Theme/Reset/1stP/Full",
+            "Esc           : Cancel / Quit",
+            NULL
+        };
+        const char *help_ja[] = {
+            "[俯瞰モード操作] (9: 主観モード)",
+            "矢印キー      : カーソル移動 (端ループ)",
+            "Shift+矢印    : 通常壁ON / 各種壁OFF",
+            "] [ \\ / : c-> : 扉/隠扉/一方/格子/コンベア",
+            "< / >         : 上の階層 / 下の階層へ移動",
+            "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
+            "w d @ a s m   : ワープ/暗闇/回転/禁呪/SW/Msg",
+            "Spc/Ent/Del   : 踏破色 / メモ / 消去",
+            "Ctrl+z/y / t  : 戻す / やり直し / 転送計測",
+            "1 / 2 / 3     : 言語 / 名変更 / サイズ",
+            "4 / 5 / 6     : 別名保存 / 保存 / 読込",
+            "7 / 8 / 9 / 0 : 色切替/初期化/主観/全画面",
+            "Esc           : 待機解除 / 終了",
+            NULL
+        };
+
+        const char **help = (ui_lang == LANG_JA) ? help_ja : help_en;
+        for (int i = 0; help[i]; i++) {
+            if (sy + line_sm > win_h - line_sm - 8) break;
+            draw_text(ren, font_sm, help[i], sx, sy, i == 0 ? th->text_main : th->text_sub);
+            sy += line_sm;
+        }
+    }
+
+    draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
+
+    SDL_RenderPresent(ren);
+}
+
+static void update_fullscreen_cursor(SDL_Window *win, bool fullscreen) {
+    if (fullscreen) {
+        int w = DEFAULT_WIN_W, h = DEFAULT_WIN_H;
+        SDL_GetWindowSize(win, &w, &h);
+        SDL_WarpMouseInWindow(win, w - 1, h - 1);
+        SDL_ShowCursor(SDL_DISABLE);
+    } else {
+        SDL_ShowCursor(SDL_ENABLE);
+    }
+}
+
+static bool is_modifier_key(SDL_Keycode k) {
+    return (k == SDLK_LSHIFT || k == SDLK_RSHIFT ||
+            k == SDLK_LCTRL  || k == SDLK_RCTRL  ||
+            k == SDLK_LALT   || k == SDLK_RALT   ||
+            k == SDLK_LGUI   || k == SDLK_RGUI   ||
+            k == SDLK_CAPSLOCK || k == SDLK_NUMLOCKCLEAR);
+}
+
+static SDL_Window *g_win = NULL;
+static SDL_Renderer *g_ren = NULL;
+static bool g_running = true;
+
+static void process_event(SDL_Event *ev_ptr) {
+    SDL_Event ev = *ev_ptr;
+    bool running = g_running;
+        if (ev.type == SDL_QUIT) {
+            running = false;
+        } else if (input_mode == INPUT_CONFIRM_WARP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (confirm_warp_x >= 0 && confirm_warp_x < map.size &&
+                        confirm_warp_y >= 0 && confirm_warp_y < map.size) {
+                        map.cx = confirm_warp_x;
+                        map.cy = confirm_warp_y;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ワープしました -> (E%02d, N%02d)"
+                                                    : "Warped -> (E%02d, N%02d)",
+                                 map.cx, map.cy);
+                    }
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープをキャンセルしました" : "Warp canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y) {
+                    int keep_sz = map.size;
+                    history_push();
+                    init_map(keep_sz);
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "マップを初期化しました" : "Map initialized");
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_QUIT) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y) {
+                    running = false;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "終了をキャンセルしました" : "Quit canceled");
+                }
+            }
+        } else if (input_mode == INPUT_SELECT_SIZE) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_1 || k == SDLK_KP_1) {
+                    set_map_size(16);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_2 || k == SDLK_KP_2) {
+                    set_map_size(20);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_3 || k == SDLK_KP_3) {
+                    set_map_size(24);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "サイズ変更をキャンセルしました" : "Size change canceled");
+                }
+            }
+        } else if (input_mode != INPUT_NONE) {
+            if (ev.type == SDL_TEXTINPUT) {
+                composition_buf[0] = '\0';
+                size_t max_len = (input_mode == INPUT_MEMO) ? MEMO_LEN - 1 :
+                                 (input_mode == INPUT_DUNGEON_NAME) ? DUNGEON_NAME_LEN - 1 :
+                                 sizeof(input_buf) - 1;
+                if (strlen(input_buf) + strlen(ev.text.text) < max_len) {
+                    strcat(input_buf, ev.text.text);
+                }
+            } else if (ev.type == SDL_TEXTEDITING) {
+                snprintf(composition_buf, MEMO_LEN, "%.127s", ev.edit.text);
+            } else if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (composition_buf[0] != '\0') return;
+
+                if (input_mode == INPUT_LOAD_AS && file_list_count > 0 &&
+                    (k == SDLK_UP || k == SDLK_DOWN)) {
+                    if (k == SDLK_UP) {
+                        file_list_sel = (file_list_sel - 1 + file_list_count) % file_list_count;
+                    } else {
+                        file_list_sel = (file_list_sel + 1) % file_list_count;
+                    }
+                    snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+                    return;
+                }
+
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (input_mode == INPUT_MEMO) {
+                        Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+                        if (strcmp(c->memo, input_buf) != 0) {
+                            history_push();
+                            snprintf(c->memo, MEMO_LEN, "%.127s", input_buf);
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "メモを更新しました" : "Memo updated");
+                    } else if (input_mode == INPUT_DUNGEON_NAME) {
+                        if (input_buf[0] != '\0' && strcmp(map.dungeon_name, input_buf) != 0) {
+                            history_push();
+                            snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", input_buf);
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
+                    } else if (input_mode == INPUT_SAVE_AS) {
+                        if (input_buf[0] != '\0') {
+                            normalize_filepath(input_buf, current_file, sizeof(current_file));
+                            save_map(current_file);
+                        }
+                    } else if (input_mode == INPUT_LOAD_AS) {
+                        if (input_buf[0] != '\0') {
+                            normalize_filepath(input_buf, current_file, sizeof(current_file));
+                            load_map(current_file);
+                        }
+                    }
+                    input_mode = INPUT_NONE;
+                    SDL_StopTextInput();
+                } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    SDL_StopTextInput();
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+                } else if (k == SDLK_BACKSPACE) {
+                    utf8_pop_back(input_buf);
+                }
+            }
+        } else if (warp_select_mode) {
+            /* ワープ先座標選択モード (同一階層限定・俯瞰操作系・階層移動ロック) */
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                Uint16 mod = ev.key.keysym.mod;
+                bool shift = (mod & KMOD_SHIFT) != 0;
+                int sz = map.size;
+
+                if (is_modifier_key(k)) return;
+
+                if (k == SDLK_UP) {
+                    map.cy = (map.cy + 1) % sz;
+                } else if (k == SDLK_DOWN) {
+                    map.cy = (map.cy - 1 + sz) % sz;
+                } else if (k == SDLK_LEFT) {
+                    map.cx = (map.cx - 1 + sz) % sz;
+                } else if (k == SDLK_RIGHT) {
+                    map.cx = (map.cx + 1) % sz;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    int dest_x = map.cx;
+                    int dest_y = map.cy;
+                    map.cx = warp_orig_x;
+                    map.cy = warp_orig_y;
+                    history_push();
+                    map.grid[map.cur_floor][warp_orig_y][warp_orig_x].tile = TILE_WARP;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].active = 1;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_x = (uint8_t)dest_x;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_y = (uint8_t)dest_y;
+                    warp_select_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープ設定: (E%02d, N%02d) -> (E%02d, N%02d)"
+                                                : "Warp set: (E%02d, N%02d) -> (E%02d, N%02d)",
+                             warp_orig_x, warp_orig_y, dest_x, dest_y);
+                } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_w)) {
+                    map.cx = warp_orig_x;
+                    map.cy = warp_orig_y;
+                    warp_select_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープ設定をキャンセルしました" : "Warp setup canceled");
+                }
+            }
+        } else if (tp_mode) {
+            /* テレポーテーション計測モード (編集系キーはロック) */
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                Uint16 mod = ev.key.keysym.mod;
+                bool shift = (mod & KMOD_SHIFT) != 0;
+                int sz = map.size;
+
+                if (is_modifier_key(k)) return;
+
+                if (k == SDLK_COMMA || k == SDLK_LESS) {
+                    if (map.cur_floor > 0) map.cur_floor--;
+                } else if (k == SDLK_PERIOD || k == SDLK_GREATER) {
+                    if (map.cur_floor + 1 < MAX_FLOORS) map.cur_floor++;
+                } else if (k == SDLK_UP) {
+                    map.cy = (map.cy + 1) % sz;
+                } else if (k == SDLK_DOWN) {
+                    map.cy = (map.cy - 1 + sz) % sz;
+                } else if (k == SDLK_LEFT) {
+                    map.cx = (map.cx - 1 + sz) % sz;
+                } else if (k == SDLK_RIGHT) {
+                    map.cx = (map.cx + 1) % sz;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    tp_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "転送先を確定しました (B%dF E%02d, N%02d)"
+                                                : "Teleport target set (B%dF E%02d, N%02d)",
+                             map.cur_floor + 1, map.cx, map.cy);
+                } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_t)) {
+                    map.cur_floor = tp_orig_f;
+                    map.cx = tp_orig_x;
+                    map.cy = tp_orig_y;
+                    tp_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "テレポート計測をキャンセルしました" : "Teleport canceled");
+                }
+            }
+        } else if (ev.type == SDL_KEYDOWN) {
+            SDL_Keycode k = ev.key.keysym.sym;
+            SDL_Scancode sc = ev.key.keysym.scancode;
+            Uint16 mod = ev.key.keysym.mod;
+            bool shift = (mod & KMOD_SHIFT) != 0;
+            bool ctrl  = (mod & KMOD_CTRL) != 0;
+            int sz = map.size;
+            Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+
+            if (is_modifier_key(k)) return;
+
+            if (ctrl) {
+                pending_wall = PENDING_NONE;
+                if (k == SDLK_s) {
+                    if (shift) {
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_SAVE_AS;
+                        SDL_StartTextInput();
+                    } else {
+                        save_map(current_file);
+                    }
+                } else if (k == SDLK_l) {
+                    scan_saved_files();
+                    extract_display_name(current_file, input_buf, sizeof(input_buf));
+                    composition_buf[0] = '\0';
+                    input_mode = INPUT_LOAD_AS;
+                    SDL_StartTextInput();
+                } else if (k == SDLK_z) {
+                    perform_undo();
+                } else if (k == SDLK_y) {
+                    perform_redo();
+#ifdef __EMSCRIPTEN__
+                } else if (k == SDLK_e) {
+                    export_current_kgm();
+                } else if (k == SDLK_i) {
+                    web_trigger_import();
+#endif
+                }
+            } else if (!shift && (k == SDLK_BACKSLASH ||
+                                  sc == SDL_SCANCODE_INTERNATIONAL1 ||
+                                  sc == SDL_SCANCODE_INTERNATIONAL3)) {
+                toggle_pending_wall(PENDING_ONEWAY_FWD);
+            } else if (!shift && k == SDLK_RIGHTBRACKET) {
+                toggle_pending_wall(PENDING_DOOR);
+            } else if (!shift && k == SDLK_LEFTBRACKET) {
+                toggle_pending_wall(PENDING_SECRET);
+            } else if (!shift && k == SDLK_SLASH) {
+                toggle_pending_wall(PENDING_ONEWAY_REV);
+            } else if (k == SDLK_COLON || (k == SDLK_SEMICOLON && shift)) {
+                toggle_pending_wall(PENDING_GRATE);
+            } else if (!shift && k == SDLK_c) {
+                toggle_pending_wall(PENDING_CONVEYOR);
+            } else {
+                bool is_arrow = (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT);
+                if (!is_arrow && k != SDLK_ESCAPE && pending_wall != PENDING_NONE) {
+                    pending_wall = PENDING_NONE;
+                }
+
+                switch (k) {
+                    case SDLK_ESCAPE:
+                        {
+                            if (pending_wall != PENDING_NONE) {
+                                pending_wall = PENDING_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "配置待機を解除しました" : "Placement canceled");
+                            } else {
+                                input_mode = INPUT_CONFIRM_QUIT;
+                            }
+                        }
+                        break;
+                    case SDLK_TAB:
+                        if (view_mode == MODE_FIRSTPERSON) {
+                            fp_show_help = !fp_show_help;
+                        }
+                        break;
+                    case SDLK_RETURN:
+                    case SDLK_KP_ENTER:
+                        snprintf(input_buf, MEMO_LEN, "%.127s", c->memo);
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_MEMO;
+                        SDL_StartTextInput();
+                        break;
+                    case SDLK_t:
+                        if (!shift) {
+                            tp_mode = true;
+                            tp_orig_f = map.cur_floor;
+                            tp_orig_x = map.cx;
+                            tp_orig_y = map.cy;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "テレポート計測中 (Enter:確定 / Esc,t:取消)"
+                                                        : "Teleport calc (Enter:OK / Esc,t:Cancel)");
+                        }
+                        break;
+                    case SDLK_n:
+                        if (view_mode == MODE_FIRSTPERSON) {
+                            fp_noclip = !fp_noclip;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     fp_noclip
+                                         ? (ui_lang == LANG_JA ? "壁すり抜け: ON" : "Wall NoClip: ON")
+                                         : (ui_lang == LANG_JA ? "壁すり抜け: OFF (壁判定あり)" : "Wall NoClip: OFF"));
+                        }
+                        break;
+                    case SDLK_UP: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? map.dir : DIR_N;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            step_forward(1);
+                        } else {
+                            map.cy = (map.cy + 1) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_DOWN: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 2) % 4 : DIR_S;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            step_forward(-1);
+                        } else {
+                            map.cy = (map.cy - 1 + sz) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_LEFT: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 3) % 4 : DIR_W;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 3) % 4;
+                        } else {
+                            map.cx = (map.cx - 1 + sz) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_RIGHT: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 1) % 4 : DIR_E;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 1) % 4;
+                        } else {
+                            map.cx = (map.cx + 1) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_1:
+                    case SDLK_KP_1:
+                        if (!shift) {
+                            ui_lang = (ui_lang == LANG_JA) ? LANG_EN : LANG_JA;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "表示言語: 日本語" : "Language: English");
+                        }
+                        break;
+                    case SDLK_2:
+                    case SDLK_KP_2:
+                        if (shift) {
+                            toggle_floor_tile(TILE_SPINNER);
+                        } else {
+                            snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
+                            composition_buf[0] = '\0';
+                            input_mode = INPUT_DUNGEON_NAME;
+                            SDL_StartTextInput();
+                        }
+                        break;
+                    case SDLK_3:
+                    case SDLK_KP_3:
+                        input_mode = INPUT_SELECT_SIZE;
+                        break;
+                    case SDLK_4:
+                    case SDLK_KP_4:
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_SAVE_AS;
+                        SDL_StartTextInput();
+                        break;
+                    case SDLK_5:
+                    case SDLK_KP_5:
+                        save_map(current_file);
+                        break;
+                    case SDLK_6:
+                    case SDLK_KP_6:
+                        scan_saved_files();
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_LOAD_AS;
+                        SDL_StartTextInput();
+                        break;
+                    case SDLK_7:
+                    case SDLK_KP_7:
+                        ui_theme = (ui_theme + 1) % THEME_MAX;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "テーマ変更: %s" : "Theme: %s",
+                                 ui_lang == LANG_JA ? THEMES[ui_theme].name_ja : THEMES[ui_theme].name_en);
+                        break;
+                    case SDLK_8:
+                    case SDLK_KP_8:
+                        input_mode = INPUT_CONFIRM_RESET;
+                        break;
+                    case SDLK_9:
+                    case SDLK_KP_9:
+                        view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+                        fp_show_help = false;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 view_mode == MODE_FIRSTPERSON
+                                     ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
+                                     : (ui_lang == LANG_JA ? "俯瞰モードへ切替" : "Switched to Overview mode"));
+                        break;
+                    case SDLK_0:
+                    case SDLK_KP_0:
+                        is_fullscreen = !is_fullscreen;
+                        SDL_SetWindowFullscreen(g_win, is_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                        update_fullscreen_cursor(g_win, is_fullscreen);
+                        break;
+                    case SDLK_SPACE:
+                        history_push();
+                        c->visited = c->visited ? 0 : 1;
+                        break;
+                    case SDLK_COMMA:
+                    case SDLK_LESS:
+                        if (map.cur_floor > 0) {
+                            map.cur_floor--;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "上の階層へ移動 (B%dF)" : "Moved up (B%dF)", map.cur_floor + 1);
+                        }
+                        break;
+                    case SDLK_PERIOD:
+                    case SDLK_GREATER:
+                        if (map.cur_floor + 1 < MAX_FLOORS) {
+                            map.cur_floor++;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "下の階層へ移動 (B%dF)" : "Moved down (B%dF)", map.cur_floor + 1);
+                        }
+                        break;
+                    case SDLK_f: {
+                        static const uint8_t seq_f[3] = { TILE_STAIR_UP, TILE_STAIR_DN, TILE_ELEVATOR };
+                        cycle_floor_tiles(seq_f, 3);
+                        break;
+                    }
+                    case SDLK_p: {
+                        static const uint8_t seq_p[2] = { TILE_PIT, TILE_CHUTE };
+                        cycle_floor_tiles(seq_p, 2);
+                        break;
+                    }
+                    case SDLK_e: {
+                        static const uint8_t seq_e[2] = { TILE_ENEMY, TILE_EVENT };
+                        cycle_floor_tiles(seq_e, 2);
+                        break;
+                    }
+                    case SDLK_w:
+                        if (!shift) {
+                            if (c->tile == TILE_WARP) {
+                                set_floor_tile_direct(TILE_NONE);
+                            } else {
+                                warp_select_mode = true;
+                                warp_orig_x = map.cx;
+                                warp_orig_y = map.cy;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "ワープ先を選択してください (Enter:確定 / Esc,w:取消)"
+                                                            : "Select warp target (Enter:OK / Esc,w:Cancel)");
+                            }
+                        }
+                        break;
+                    case SDLK_d:
+                        toggle_floor_tile(TILE_DARK);
+                        break;
+                    case SDLK_AT:
+                        toggle_floor_tile(TILE_SPINNER);
+                        break;
+                    case SDLK_a:
+                        toggle_floor_tile(TILE_ANTIMAGIC);
+                        break;
+                    case SDLK_s:
+                        toggle_floor_tile(TILE_SWITCH);
+                        break;
+                    case SDLK_m:
+                        toggle_floor_tile(TILE_MSG);
+                        break;
+                    case SDLK_DELETE:
+                        clear_cell_and_walls(map.cur_floor, map.cx, map.cy);
+                        break;
+                }
+            }
+        }
+    g_running = running;
+}
+
+static void main_loop_step(void) {
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        process_event(&ev);
+    }
+    if (!g_running) {
+#ifdef __EMSCRIPTEN__
+        emscripten_cancel_main_loop();
+#endif
+        return;
+    }
+    render(g_ren);
+}
+
+int main(int argc, char *argv[]) {
+    SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
+
+    if (SDL_Init(SDL_INIT_VIDEO) < 0) return 1;
+    if (TTF_Init() < 0) return 1;
+
+    undo_stack = (MapData *)calloc(MAX_HISTORY, sizeof(MapData));
+
+    Uint32 win_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
+    g_win = SDL_CreateWindow(APP_TITLE,
+        SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, DEFAULT_WIN_W, DEFAULT_WIN_H, win_flags);
+    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
+
+    update_fonts(DEFAULT_WIN_H);
+    if (!font_sm) {
+        fprintf(stderr, "Font not found. Place a TTF font as font.ttf\n");
+        return 1;
+    }
+
+    init_map(20);
+    if (argc > 1) {
+        normalize_filepath(argv[1], current_file, sizeof(current_file));
+    } else {
+        normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
+    }
+#ifndef __EMSCRIPTEN__
+    load_map(current_file);
+#endif
+
+    SDL_StopTextInput();
+
+#ifdef __EMSCRIPTEN__
+    emscripten_set_main_loop(main_loop_step, 0, 1);
+#else
+    while (g_running) {
+        render(g_ren);
+        SDL_Event ev;
+        if (SDL_WaitEvent(&ev)) {
+            process_event(&ev);
+        }
+    }
+    free(undo_stack);
+    if (font_xs) TTF_CloseFont(font_xs);
+    if (font_sm) TTF_CloseFont(font_sm);
+    if (font_md) TTF_CloseFont(font_md);
+    SDL_DestroyRenderer(g_ren);
+    SDL_DestroyWindow(g_win);
+    TTF_Quit();
+    SDL_Quit();
+#endif
+    return 0;
+}

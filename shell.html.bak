@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>KeyGridMapper Web</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #16181c;
+      color: #ebebeb;
+      font-family: sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 12px;
+      background: #22262c;
+      border-bottom: 1px solid #464b55;
+      font-size: 13px;
+    }
+    header strong { color: #ffd250; margin-right: 8px; }
+    button {
+      background: #2d4b69;
+      color: #fff;
+      border: 1px solid #5a7a9a;
+      border-radius: 4px;
+      padding: 4px 10px;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    button:hover { background: #3b6288; }
+    #canvas-wrap {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+    canvas {
+      display: block;
+      outline: none;
+      max-width: 100%;
+      max-height: 100%;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>KeyGridMapper</strong>
+    <button type="button" id="btn-import">KGMインポート (Ctrl+I)</button>
+    <button type="button" id="btn-export">KGMエクスポート (Ctrl+E)</button>
+    <span style="color:#9196a0; margin-left:auto;">※マップデータはブラウザに保存されます</span>
+    <input type="file" id="kgm-import-input" accept=".kgm,.txt" style="display:none">
+  </header>
+  <div id="canvas-wrap">
+    <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+  </div>
+
+  <script>
+    var Module = {
+      canvas: (function() {
+        var c = document.getElementById('canvas');
+        c.focus();
+        return c;
+      })(),
+      onRuntimeInitialized: function() {
+        var fs = Module.FS || FS;
+        var idbfs = (typeof IDBFS !== 'undefined') ? IDBFS : (fs.filesystems && fs.filesystems.IDBFS);
+        try { fs.mkdir('/save'); } catch (e) {}
+        fs.mount(idbfs, {}, '/save');
+        fs.syncfs(true, function(err) {
+          if (err) console.error('IDBFS init error:', err);
+          Module.ccall('on_web_idbfs_ready', null, [], []);
+        });
+      }
+    };
+
+    document.getElementById('btn-export').addEventListener('click', function() {
+      Module.ccall('on_web_export_request', null, [], []);
+      document.getElementById('canvas').focus();
+    });
+
+    document.getElementById('btn-import').addEventListener('click', function() {
+      var inp = document.getElementById('kgm-import-input');
+      inp.value = '';
+      inp.click();
+    });
+
+    document.getElementById('kgm-import-input').addEventListener('change', function(e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function(ev) {
+        var bytes = new Uint8Array(ev.target.result);
+        var safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        if (!safeName.toLowerCase().endsWith('.kgm')) safeName += '.kgm';
+        var vpath = '/save/' + safeName;
+        (Module.FS || FS).writeFile(vpath, bytes);
+        Module.ccall('on_web_import_complete', null, ['string'], [vpath]);
+        document.getElementById('canvas').focus();
+      };
+      reader.readAsArrayBuffer(file);
+    });
+  </script>
+  {{{ SCRIPT }}}
+</body>
+</html>

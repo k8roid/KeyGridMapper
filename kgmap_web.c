@@ -2490,9 +2490,9 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
     } else {
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "壁/床2打: Shift+矢 / d扉 o一通 i格子 c流床 -> 矢");
+            snprintf(line, sizeof(line), "壁/2打: Shift+矢 / d扉 o一通 i格子 c流床 -> 矢");
         } else {
-            snprintf(line, sizeof(line), "2-Touch: Shift+Arr / d(Door) o(1Way) i(Grate) c(Conv) -> Arr");
+            snprintf(line, sizeof(line), "Wall/2-Touch: Shift+Arr / d o i c -> Arr");
         }
         draw_text(ren, font_sm, line, sx, sy, th->accent_yellow);
     }
