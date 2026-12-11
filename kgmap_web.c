@@ -193,7 +193,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ダーク", "Dark",
         {22, 24, 28, 255},      {46, 50, 58, 255},
-        {42, 54, 68, 255},      {55, 42, 68, 255},
+        {44, 86, 118, 255},     {55, 42, 68, 255},
         {34, 38, 44, 255},      {70, 75, 85, 255},
         {45, 75, 105, 255},
         {235, 235, 235, 255},   {145, 150, 160, 255},   {90, 95, 105, 255},
@@ -209,7 +209,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ライト", "Light",
         {242, 244, 247, 255},   {202, 210, 220, 255},
-        {214, 230, 245, 255},   {196, 182, 216, 255},
+        {172, 212, 248, 255},   {196, 182, 216, 255},
         {255, 255, 255, 255},   {150, 160, 175, 255},
         {200, 224, 248, 255},
         {24, 28, 36, 255},      {82, 92, 106, 255},     {135, 145, 158, 255},
@@ -225,7 +225,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "セピア", "Sepia",
         {240, 232, 214, 255},   {208, 194, 168, 255},
-        {222, 214, 186, 255},   {186, 168, 188, 255},
+        {182, 206, 162, 255},   {186, 168, 188, 255},
         {248, 242, 228, 255},   {162, 142, 114, 255},
         {224, 206, 174, 255},
         {48, 36, 26, 255},      {102, 84, 66, 255},     {148, 132, 112, 255},
@@ -241,7 +241,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "グリーンCRT", "Green CRT",
         {10, 20, 14, 255},      {26, 56, 38, 255},
-        {20, 48, 32, 255},      {32, 26, 48, 255},
+        {26, 78, 52, 255},      {32, 26, 48, 255},
         {14, 30, 20, 255},      {46, 110, 68, 255},
         {26, 78, 46, 255},
         {145, 245, 165, 255},   {88, 172, 110, 255},    {52, 106, 68, 255},
@@ -257,7 +257,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ハイコントラスト", "High Contrast",
         {0, 0, 0, 255},         {64, 64, 72, 255},
-        {24, 52, 84, 255},      {68, 24, 88, 255},
+        {30, 88, 142, 255},     {68, 24, 88, 255},
         {16, 16, 20, 255},      {180, 180, 195, 255},
         {0, 90, 160, 255},
         {255, 255, 255, 255},   {200, 205, 215, 255},   {125, 130, 140, 255},
@@ -286,6 +286,7 @@ static int ui_theme = THEME_DARK;
 static int view_mode = MODE_OVERVIEW;       /* 9で俯瞰/主観切替 */
 static bool fp_show_help = false;           /* 主観モード中にTabで操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
+static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 static bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 static int tp_orig_f = 0;
@@ -1589,6 +1590,11 @@ static void step_forward(int delta) {
     map.cx = (map.cx + dx[map.dir] * delta + sz) % sz;
     map.cy = (map.cy + dy[map.dir] * delta + sz) % sz;
 
+    if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+        history_push();
+        map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+    }
+
     /* 主観モードでワープ先設定済みセルへ進入した場合は確認ダイアログを表示 */
     if (has_valid_warp_dest(map.cur_floor, map.cx, map.cy)) {
         const WarpDest *wd = &map.warps[map.cur_floor][map.cy][map.cx];
@@ -2441,18 +2447,21 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     SDL_RenderFillRect(ren, &bot_badge);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
-    char compass[64];
+    char compass[96];
     const char *clip_lbl = fp_noclip
         ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
         : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
-    snprintf(compass, sizeof(compass), "[%c] %s  |  %s",
-             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl);
+    const char *visit_lbl = fp_autovisit
+        ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
+        : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
+    snprintf(compass, sizeof(compass), "[%c] %s | %s | %s",
+             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl, visit_lbl);
     draw_text(ren, font_xs, compass, vx + 8, vy + 6,
-              fp_noclip ? th->accent_orange : th->accent_green);
+              fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
 
     const char *hint = (ui_lang == LANG_JA)
-        ? "[n:すり抜け / t:転送計測 / Tab:キー / 9:俯瞰]"
-        : "[n:NoClip / t:Teleport / Tab:Keys / 9:Over]";
+        ? "[n:すり抜け / v:自動踏破 / t:転送 / Tab:キー / 9:俯瞰]"
+        : "[n:NoClip / v:AutoVisit / t:Teleport / Tab:Keys / 9:Over]";
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
     SDL_RenderSetClipRect(ren, NULL);
@@ -3126,7 +3135,7 @@ void render(SDL_Renderer *ren) {
         const char *help_fp_en[] = {
             "[1st-Person Keys] (Tab: 3D View)",
             "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
-            "n / t         : Wall NoClip / Teleport calc",
+            "n / v / t     : NoClip / AutoVisit / Teleport",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
@@ -3143,7 +3152,7 @@ void render(SDL_Renderer *ren) {
         const char *help_fp_ja[] = {
             "[主観モード操作] (Tab: 3D画面へ戻る)",
             "上/下 / 左/右 : 前進/後退 / 左旋回/右旋回",
-            "n / t         : 壁すり抜け / 転送座標計測",
+            "n / v / t     : すり抜け / 自動踏破 / 転送計測",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d o i c -> 矢 : 扉(隠)/一方(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
@@ -3270,6 +3279,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         confirm_warp_y >= 0 && confirm_warp_y < map.size) {
                         map.cx = confirm_warp_x;
                         map.cy = confirm_warp_y;
+                        if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+                            history_push();
+                            map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+                        }
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "ワープしました -> (E%02d, N%02d)"
                                                     : "Warped -> (E%02d, N%02d)",
@@ -3612,6 +3625,15 @@ static void process_event(SDL_Event *ev_ptr) {
                                      fp_noclip
                                          ? (ui_lang == LANG_JA ? "壁すり抜け: ON" : "Wall NoClip: ON")
                                          : (ui_lang == LANG_JA ? "壁すり抜け: OFF (壁判定あり)" : "Wall NoClip: OFF"));
+                        }
+                        break;
+                    case SDLK_v:
+                        if (!shift && view_mode == MODE_FIRSTPERSON) {
+                            fp_autovisit = !fp_autovisit;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     fp_autovisit
+                                         ? (ui_lang == LANG_JA ? "自動踏破塗り: ON" : "Auto-Visited: ON")
+                                         : (ui_lang == LANG_JA ? "自動踏破塗り: OFF" : "Auto-Visited: OFF"));
                         }
                         break;
                     case SDLK_UP: {
