@@ -13,6 +13,11 @@
 #include <stdint.h>
 #include <ctype.h>
 
+#ifdef __EMSCRIPTEN__
+  #include <emscripten.h>
+  #include <emscripten/html5.h>
+#endif
+
 #ifdef _WIN32
   #include <windows.h>
 #else
@@ -87,11 +92,9 @@ enum {
 /* 2タッチ配置待機中の種別 */
 enum {
     PENDING_NONE = 0,
-    PENDING_DOOR,       /* ] -> 矢印 */
-    PENDING_SECRET,     /* [ -> 矢印 */
-    PENDING_ONEWAY_FWD, /* \ -> 矢印 (順方向) */
-    PENDING_ONEWAY_REV, /* / -> 矢印 (逆方向) */
-    PENDING_GRATE,      /* : -> 矢印 */
+    PENDING_DOOR,       /* d -> 矢印 (扉 / 隠し扉循環) */
+    PENDING_ONEWAY,     /* o -> 矢印 (一方通行 / 反転) */
+    PENDING_GRATE,      /* i -> 矢印 */
     PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
     PENDING_MAX
 };
@@ -116,6 +119,7 @@ enum {
     TILE_CONV_E,     /* c + →: コンベア(東) */
     TILE_CONV_S,     /* c + ↓: コンベア(南) */
     TILE_CONV_W,     /* c + ←: コンベア(西) */
+    TILE_ROCK,       /* r: 石 (Rock) */
     TILE_MAX
 };
 
@@ -189,7 +193,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ダーク", "Dark",
         {22, 24, 28, 255},      {46, 50, 58, 255},
-        {42, 54, 68, 255},      {55, 42, 68, 255},
+        {44, 86, 118, 255},     {55, 42, 68, 255},
         {34, 38, 44, 255},      {70, 75, 85, 255},
         {45, 75, 105, 255},
         {235, 235, 235, 255},   {145, 150, 160, 255},   {90, 95, 105, 255},
@@ -205,7 +209,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ライト", "Light",
         {242, 244, 247, 255},   {202, 210, 220, 255},
-        {214, 230, 245, 255},   {196, 182, 216, 255},
+        {172, 212, 248, 255},   {196, 182, 216, 255},
         {255, 255, 255, 255},   {150, 160, 175, 255},
         {200, 224, 248, 255},
         {24, 28, 36, 255},      {82, 92, 106, 255},     {135, 145, 158, 255},
@@ -221,7 +225,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "セピア", "Sepia",
         {240, 232, 214, 255},   {208, 194, 168, 255},
-        {222, 214, 186, 255},   {186, 168, 188, 255},
+        {182, 206, 162, 255},   {186, 168, 188, 255},
         {248, 242, 228, 255},   {162, 142, 114, 255},
         {224, 206, 174, 255},
         {48, 36, 26, 255},      {102, 84, 66, 255},     {148, 132, 112, 255},
@@ -237,7 +241,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "グリーンCRT", "Green CRT",
         {10, 20, 14, 255},      {26, 56, 38, 255},
-        {20, 48, 32, 255},      {32, 26, 48, 255},
+        {26, 78, 52, 255},      {32, 26, 48, 255},
         {14, 30, 20, 255},      {46, 110, 68, 255},
         {26, 78, 46, 255},
         {145, 245, 165, 255},   {88, 172, 110, 255},    {52, 106, 68, 255},
@@ -253,7 +257,7 @@ static const ThemePalette THEMES[THEME_MAX] = {
     {
         "ハイコントラスト", "High Contrast",
         {0, 0, 0, 255},         {64, 64, 72, 255},
-        {24, 52, 84, 255},      {68, 24, 88, 255},
+        {30, 88, 142, 255},     {68, 24, 88, 255},
         {16, 16, 20, 255},      {180, 180, 195, 255},
         {0, 90, 160, 255},
         {255, 255, 255, 255},   {200, 205, 215, 255},   {125, 130, 140, 255},
@@ -282,6 +286,7 @@ static int ui_theme = THEME_DARK;
 static int view_mode = MODE_OVERVIEW;       /* 9で俯瞰/主観切替 */
 static bool fp_show_help = false;           /* 主観モード中にTabで操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
+static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 static bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 static int tp_orig_f = 0;
@@ -297,7 +302,67 @@ static char status_msg[256] = "Ready";
 static int input_mode = INPUT_NONE;
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
-static bool is_fullscreen = false;
+static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
+static bool header_adjust_mode = false; /* hキー: ヘッダー上部余白調整モード */
+static int header_top_pad = 0;          /* ヘッダー追加上部余白 (px: 0〜160) */
+
+#ifdef __EMSCRIPTEN__
+static void save_web_prefs(void) {
+    EM_ASM({
+        try {
+            localStorage.setItem('kgmap_prefs', JSON.stringify({
+                ui_lang: $0,
+                ui_theme: $1,
+                header_top_pad: $2
+            }));
+        } catch (e) {}
+    }, ui_lang, ui_theme, header_top_pad);
+}
+
+static void apply_web_header_pad(void) {
+    EM_ASM({
+        var pos = ($0 > 0) ? $0 : 0;
+        var neg = ($0 < 0) ? $0 : 0;
+        document.documentElement.style.setProperty('--kgm-header-top-pad', pos + 'px');
+        document.documentElement.style.setProperty('--kgm-header-neg-margin', neg + 'px');
+        if (typeof kgmSyncCanvasSize === 'function') {
+            setTimeout(kgmSyncCanvasSize, 20);
+            setTimeout(kgmSyncCanvasSize, 120);
+        }
+    }, header_top_pad);
+}
+
+static void load_web_prefs(void) {
+    int loaded_lang = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.ui_lang === 'number') ? p.ui_lang : -1;
+        } catch (e) { return -1; }
+    });
+    int loaded_theme = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.ui_theme === 'number') ? p.ui_theme : -1;
+        } catch (e) { return -1; }
+    });
+    int loaded_pad = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.header_top_pad === 'number') ? p.header_top_pad : -1;
+        } catch (e) { return -1; }
+    });
+    if (loaded_lang == LANG_JA || loaded_lang == LANG_EN) {
+        ui_lang = loaded_lang;
+    }
+    if (loaded_theme >= 0 && loaded_theme < THEME_MAX) {
+        ui_theme = loaded_theme;
+    }
+    if (loaded_pad >= -60 && loaded_pad <= 160) {
+        header_top_pad = loaded_pad;
+        apply_web_header_pad();
+    }
+}
+#endif
 
 static FileListItem file_list[MAX_FILE_LIST];
 static int file_list_count = 0;
@@ -309,21 +374,17 @@ static const char *DIR_NAMES_EN[] = { "North (N)", "East (E)", "South (S)", "Wes
 
 static const char *PENDING_NAMES_EN[] = {
     "None",
-    "Door (])",
-    "Secret Door ([)",
-    "One-Way Fwd (\\)",
-    "One-Way Rev (/)",
-    "Grate (:)",
+    "Door / Secret (d)",
+    "One-Way (o)",
+    "Grate (i)",
     "Conveyor (c)"
 };
 
 static const char *PENDING_NAMES_JA[] = {
     "なし",
-    "扉 (])",
-    "隠し扉 ([)",
-    "一方通行・順 (\\)",
-    "一方通行・逆 (/)",
-    "鉄格子 (:)",
+    "扉 / 隠し扉 (d)",
+    "一方通行 (o)",
+    "鉄格子 (i)",
     "コンベア (c)"
 };
 
@@ -333,7 +394,7 @@ static const char *TILE_NAMES_EN[] = {
     "Stairs Down (f)",
     "Elevator (f)",
     "Warp (w)",
-    "Dark Zone (d)",
+    "Dark Zone (z)",
     "Spinner (@)",
     "Pit (p)",
     "Anti-Magic (a)",
@@ -345,7 +406,8 @@ static const char *TILE_NAMES_EN[] = {
     "Conveyor N (c)",
     "Conveyor E (c)",
     "Conveyor S (c)",
-    "Conveyor W (c)"
+    "Conveyor W (c)",
+    "Rock (r)"
 };
 
 static const char *TILE_NAMES_JA[] = {
@@ -354,7 +416,7 @@ static const char *TILE_NAMES_JA[] = {
     "下り階段 (f)",
     "エレベーター (f)",
     "ワープ (w)",
-    "ダークゾーン (d)",
+    "ダークゾーン (z)",
     "回転床 (@)",
     "ピット (p)",
     "魔法禁止 (a)",
@@ -366,7 +428,8 @@ static const char *TILE_NAMES_JA[] = {
     "コンベア・北 (c)",
     "コンベア・東 (c)",
     "コンベア・南 (c)",
-    "コンベア・西 (c)"
+    "コンベア・西 (c)",
+    "石 (r)"
 };
 
 static const ThemePalette *cur_theme(void) {
@@ -406,8 +469,20 @@ static void clear_warp_dest(int f, int x, int y) {
 }
 
 /* =========================================================================
- * 床タイル用ドット絵スプライト (216色Webセーフパレット + tile_icons.h)
+ * 床タイル用ドット絵スプライト (15x15 ピクセルパターン, 0=透明, 1..5=パレット)
  * ========================================================================= */
+#define TILE_SPR_16 35
+#define TILE_SPR_20 28
+#define TILE_SPR_24 23
+#define TILE_SPR_MAX 40
+
+typedef struct {
+    bool active;
+    uint8_t px16[TILE_SPR_16][TILE_SPR_16]; /* 0:透明, 1..216:Webセーフカラー */
+    uint8_t px20[TILE_SPR_20][TILE_SPR_20];
+    uint8_t px24[TILE_SPR_24][TILE_SPR_24];
+} TileIconDef;
+
 static inline RgbColor websafe_color(uint8_t idx) {
     if (idx == 0 || idx > 216) {
         RgbColor z = {0, 0, 0};
@@ -513,55 +588,39 @@ static TTF_Font *open_best_font(int ptsize) {
         snprintf(local_path, sizeof(local_path), "%slocalfont.ttf", base_path);
         SDL_free(base_path);
         TTF_Font *f = TTF_OpenFont(local_path, ptsize);
-        if (f) {
-            fprintf(stderr, "[font] loaded: %s\n", local_path);
-            return f;
-        }
+        if (f) return f;
     }
-
     /* 2. カレントディレクトリの localfont.ttf */
     {
         TTF_Font *f = TTF_OpenFont("localfont.ttf", ptsize);
-        if (f) {
-            fprintf(stderr, "[font] loaded: localfont.ttf\n");
-            return f;
-        }
+        if (f) return f;
     }
-
-    static const char *candidates[] = {
+    /* 3. フォールバック用システムフォント */
+    const char *candidates[] = {
 #ifdef _WIN32
-        "C:\\Windows\\Fonts\\msgothic.ttc",
-        "C:\\Windows\\Fonts\\YuGothM.ttc",
         "C:\\Windows\\Fonts\\meiryo.ttc",
-        "C:\\Windows\\Fonts\\consola.ttf",
-#endif
-        "/data/data/com.termux/files/usr/share/fonts/TTF/NotoSansCJK-Regular.ttc",
-        "/data/data/com.termux/files/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-        "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSansMono.ttf",
-        "/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf",
-        "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+#else
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-        "/usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-        "/system/fonts/NotoSansCJK-Regular.ttc",
-        "/system/fonts/DroidSansFallback.ttf",
-        "/system/fonts/DroidSansMono.ttf",
+        "/usr/share/fonts/truetype/fonts-japanese-gothic.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+#endif
         NULL
     };
-
     for (int i = 0; candidates[i] != NULL; i++) {
         TTF_Font *f = TTF_OpenFont(candidates[i], ptsize);
-        if (f) {
-            fprintf(stderr, "[font] fallback: %s\n", candidates[i]);
-            return f;
-        }
+        if (f) return f;
     }
     return NULL;
 }
 
-static void update_fonts(int win_h) {
+static void update_fonts_for_size(int win_w, int win_h, bool portrait) {
     int base = win_h / 42;
+    if (portrait) {
+        int w_base = win_w / 30;
+        if (w_base < base) base = w_base;
+    }
     if (base < 10) base = 10;
     if (base > 28) base = 28;
     if (base == loaded_font_base && font_xs && font_sm && font_md) return;
@@ -648,17 +707,11 @@ static void extract_display_name(const char *filepath, char *out, size_t out_sz)
 }
 
 static void get_save_dir(char *out_dir, size_t out_sz) {
-#if defined(__ANDROID__)
-    if (getenv("PREFIX") == NULL) {
-        char *pref = SDL_GetPrefPath("keygridmapper", "maps");
-        if (pref) {
-            snprintf(out_dir, out_sz, "%s", pref);
-            SDL_free(pref);
-            return;
-        }
-    }
-#endif
+#ifdef __EMSCRIPTEN__
+    snprintf(out_dir, out_sz, "/save");
+#else
     snprintf(out_dir, out_sz, ".");
+#endif
 }
 
 static void normalize_filepath(const char *raw_name, char *out, size_t out_sz) {
@@ -670,19 +723,13 @@ static void normalize_filepath(const char *raw_name, char *out, size_t out_sz) {
     const char *base = slash > bslash ? slash + 1 : (bslash ? bslash + 1 : name);
     if (base[0] != '\0' && strchr(base, '.') == NULL) {
         size_t len = strlen(name);
-        if (len + 4 < sizeof(name)) {
-            strcat(name, ".kgm");
-        }
+        if (len + 4 < sizeof(name)) strcat(name, ".kgm");
     }
 
-#if defined(__ANDROID__)
-    if (getenv("PREFIX") == NULL && name[0] != '/') {
-        char *pref = SDL_GetPrefPath("keygridmapper", "maps");
-        if (pref) {
-            snprintf(out, out_sz, "%s%s", pref, name);
-            SDL_free(pref);
-            return;
-        }
+#ifdef __EMSCRIPTEN__
+    if (name[0] != '/') {
+        snprintf(out, out_sz, "/save/%s", name);
+        return;
     }
 #endif
     snprintf(out, out_sz, "%s", name);
@@ -828,9 +875,131 @@ void save_map(const char *filename) {
         }
     }
     fclose(fp);
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        if (typeof FS !== 'undefined' && FS.syncfs) {
+            FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
+        }
+    });
+#endif
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "保存完了: %s" : "Saved: %s", disp);
 }
+
+#ifdef __EMSCRIPTEN__
+EM_JS(void, web_trigger_export, (const char *path_ptr, const char *filename_ptr), {
+    var path = UTF8ToString(path_ptr);
+    var fname = UTF8ToString(filename_ptr);
+    try {
+        var data = FS.readFile(path);
+        var blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = fname;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    } catch (e) {
+        console.error('Export failed:', e);
+    }
+});
+
+EM_JS(void, web_trigger_import, (void), {
+    var inp = document.getElementById('kgm-import-input');
+    if (inp) { inp.value = ""; inp.click(); }
+});
+
+static void export_current_kgm(void) {
+    save_map(current_file);
+    char disp[128];
+    extract_display_name(current_file, disp, sizeof(disp));
+    char dl_name[140];
+    snprintf(dl_name, sizeof(dl_name), "%s.kgm", disp);
+    web_trigger_export(current_file, dl_name);
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "エクスポートしました: %s" : "Exported: %s", dl_name);
+}
+
+void load_map(const char *filename);
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_import_complete(const char *virtual_path) {
+    if (!virtual_path || !virtual_path[0]) return;
+    snprintf(current_file, sizeof(current_file), "%s", virtual_path);
+    load_map(current_file);
+    EM_ASM({
+        if (typeof FS !== 'undefined' && FS.syncfs) {
+            FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
+        }
+    });
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_export_request(void) {
+    export_current_kgm();
+}
+
+static void web_open_text_input(const char *label, const char *initial) {
+    snprintf(input_buf, sizeof(input_buf), "%s",
+             ui_lang == LANG_JA ? "(上部入力欄で入力中)" : "(Typing in top bar)");
+    EM_ASM({
+        if (typeof kgmOpenImeInput === 'function') {
+            kgmOpenImeInput(UTF8ToString($0), UTF8ToString($1));
+        }
+    }, label, initial ? initial : "");
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_text_submit(const char *text) {
+    const char *src_str = text ? text : "";
+    if (input_mode == INPUT_MEMO) {
+        Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+        char next_memo[MEMO_LEN];
+        snprintf(next_memo, MEMO_LEN, "%.127s", src_str);
+        if (strcmp(c->memo, next_memo) != 0) {
+            history_push();
+            snprintf(c->memo, MEMO_LEN, "%.127s", next_memo);
+        }
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "メモを更新しました" : "Memo updated");
+    } else if (input_mode == INPUT_DUNGEON_NAME) {
+        if (src_str[0] != '\0') {
+            char next_name[DUNGEON_NAME_LEN];
+            snprintf(next_name, DUNGEON_NAME_LEN, "%.127s", src_str);
+            if (strcmp(map.dungeon_name, next_name) != 0) {
+                history_push();
+                snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", next_name);
+            }
+        }
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
+    } else if (input_mode == INPUT_SAVE_AS) {
+        if (src_str[0] != '\0') {
+            normalize_filepath(src_str, current_file, sizeof(current_file));
+            save_map(current_file);
+        }
+    }
+    input_mode = INPUT_NONE;
+    input_buf[0] = '\0';
+    composition_buf[0] = '\0';
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_text_cancel(void) {
+    input_mode = INPUT_NONE;
+    input_buf[0] = '\0';
+    composition_buf[0] = '\0';
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_idbfs_ready(void) {
+    load_map(current_file);
+}
+#endif
 
 void load_map(const char *filename) {
     char disp[128];
@@ -1020,17 +1189,40 @@ static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) 
         return;
     }
 
+    Cell *cur_cell = &map.grid[f][y][x];
+    uint8_t cur_wall = get_cell_wall(cur_cell, abs_dir);
     uint8_t target = WALL_NONE;
+    const char *placed_ja = PENDING_NAMES_JA[pend_type];
+    const char *placed_en = PENDING_NAMES_EN[pend_type];
+
     if (pend_type == PENDING_DOOR) {
-        target = WALL_DOOR;
-    } else if (pend_type == PENDING_SECRET) {
-        target = WALL_SECRET;
+        if (cur_wall == WALL_DOOR) {
+            target = WALL_SECRET;
+            placed_ja = "隠し扉";
+            placed_en = "Secret Door";
+        } else {
+            target = WALL_DOOR;
+            placed_ja = "扉";
+            placed_en = "Door";
+        }
+    } else if (pend_type == PENDING_ONEWAY) {
+        if (cur_wall == WALL_ONEWAY_POS) {
+            target = WALL_ONEWAY_NEG;
+            placed_ja = "一方通行 (反転)";
+            placed_en = "One-Way (Flipped)";
+        } else if (cur_wall == WALL_ONEWAY_NEG) {
+            target = WALL_ONEWAY_POS;
+            placed_ja = "一方通行 (反転)";
+            placed_en = "One-Way (Flipped)";
+        } else {
+            target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_ONEWAY_POS : WALL_ONEWAY_NEG;
+            placed_ja = "一方通行";
+            placed_en = "One-Way";
+        }
     } else if (pend_type == PENDING_GRATE) {
         target = WALL_GRATE;
-    } else if (pend_type == PENDING_ONEWAY_FWD) {
-        target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_ONEWAY_POS : WALL_ONEWAY_NEG;
-    } else if (pend_type == PENDING_ONEWAY_REV) {
-        target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_ONEWAY_NEG : WALL_ONEWAY_POS;
+        placed_ja = "鉄格子";
+        placed_en = "Grate";
     }
     if (target == WALL_NONE) return;
 
@@ -1038,7 +1230,7 @@ static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) 
     set_wall_edge(f, x, y, abs_dir, target);
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "配置しました: %s" : "Placed: %s",
-             ui_lang == LANG_JA ? PENDING_NAMES_JA[pend_type] : PENDING_NAMES_EN[pend_type]);
+             ui_lang == LANG_JA ? placed_ja : placed_en);
 }
 
 static void toggle_pending_wall(int pend_type) {
@@ -1102,6 +1294,11 @@ static void step_forward(int delta) {
 
     map.cx = (map.cx + dx[map.dir] * delta + sz) % sz;
     map.cy = (map.cy + dy[map.dir] * delta + sz) % sz;
+
+    if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+        history_push();
+        map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+    }
 
     /* 主観モードでワープ先設定済みセルへ進入した場合は確認ダイアログを表示 */
     if (has_valid_warp_dest(map.cur_floor, map.cx, map.cy)) {
@@ -1420,6 +1617,35 @@ static void draw_3d_tile_sprite_floor(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
     }
 }
 
+static void draw_3d_floor_feature(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
+                                  const Cell *c, int depth) {
+    const ThemePalette *th = cur_theme();
+    int fn_y = f_near.y + f_near.h;
+    int ff_y = f_far.y + f_far.h;
+
+    if (c->tile == TILE_DARK) {
+        SDL_Color dcol = shade_color(th->cell_dark.r, th->cell_dark.g, th->cell_dark.b, depth, 0);
+        fill_quad(ren,
+            (float)(f_near.x + 2), (float)(fn_y - 1),
+            (float)(f_far.x + 1),  (float)(ff_y + 1),
+            (float)(f_far.x + f_far.w - 1),  (float)(ff_y + 1),
+            (float)(f_near.x + f_near.w - 2), (float)(fn_y - 1),
+            dcol);
+    } else if (c->visited) {
+        SDL_Color vcol = shade_color(th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, depth, 0);
+        fill_quad(ren,
+            (float)(f_near.x + 4), (float)(fn_y - 1),
+            (float)(f_far.x + 2),  (float)(ff_y + 1),
+            (float)(f_far.x + f_far.w - 2),  (float)(ff_y + 1),
+            (float)(f_near.x + f_near.w - 4), (float)(fn_y - 1),
+            vcol);
+    }
+
+    if (c->tile > TILE_NONE && c->tile < TILE_MAX) {
+        draw_3d_tile_sprite_floor(ren, f_near, f_far, c->tile, depth);
+    }
+}
+
 /* 3Dビュー上の床面ワープ先ハイライトとL字半透明青矢印 */
 static void draw_3d_warp_overlay_step(SDL_Renderer *ren, SDL_Rect f_near, SDL_Rect f_far,
                                       int step, int dest_fwd, int dest_side) {
@@ -1723,12 +1949,20 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     static const int dy[4] = { 1, 0, -1, 0 };
 
     Cell *here = &map.grid[f][map.cy][map.cx];
-    if (here->tile == TILE_DARK) {
-        SDL_SetRenderDrawColor(ren, 12, 10, 18, 255);
-        SDL_RenderFillRect(ren, &vp);
-        SDL_Color col_dark = {160, 130, 205, 255};
-        const char *msg = (ui_lang == LANG_JA) ? "真っ暗で何も見えない！ (d)" : "IT IS PITCH DARK! (d)";
-        draw_text(ren, font_sm, msg, vx + 16, vy + vh / 2 - 10, col_dark);
+    if (here->tile == TILE_DARK || here->tile == TILE_ROCK) {
+        if (here->tile == TILE_DARK) {
+            SDL_SetRenderDrawColor(ren, 12, 10, 18, 255);
+            SDL_RenderFillRect(ren, &vp);
+            SDL_Color col_dark = {160, 130, 205, 255};
+            const char *msg = (ui_lang == LANG_JA) ? "真っ暗で何も見えない！" : "IT IS PITCH DARK!";
+            draw_text_centered(ren, font_sm, msg, vx, vy, vw, vh, col_dark);
+        } else {
+            SDL_SetRenderDrawColor(ren, 20, 22, 26, 255);
+            SDL_RenderFillRect(ren, &vp);
+            SDL_Color col_rock = {195, 202, 212, 255};
+            const char *msg = (ui_lang == LANG_JA) ? "＊ いしのなかにいる ＊" : "** YOU ARE IN ROCK **";
+            draw_text_centered(ren, font_sm, msg, vx, vy, vw, vh, col_rock);
+        }
         SDL_RenderSetClipRect(ren, NULL);
         SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
         SDL_RenderDrawRect(ren, &vp);
@@ -1919,18 +2153,21 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     SDL_RenderFillRect(ren, &bot_badge);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
-    char compass[64];
+    char compass[96];
     const char *clip_lbl = fp_noclip
         ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
         : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
-    snprintf(compass, sizeof(compass), "[%c] %s  |  %s",
-             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl);
+    const char *visit_lbl = fp_autovisit
+        ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
+        : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
+    snprintf(compass, sizeof(compass), "[%c] %s | %s | %s",
+             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl, visit_lbl);
     draw_text(ren, font_xs, compass, vx + 8, vy + 6,
-              fp_noclip ? th->accent_orange : th->accent_green);
+              fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
 
     const char *hint = (ui_lang == LANG_JA)
-        ? "[n:すり抜け / t:転送計測 / Tab:キー / 9:俯瞰]"
-        : "[n:NoClip / t:Teleport / Tab:Keys / 9:Over]";
+        ? "[n:すり抜け / v:自動踏破 / t:転送 / Tab:キー / 9:俯瞰]"
+        : "[n:NoClip / v:AutoVisit / t:Teleport / Tab:Keys / 9:Over]";
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
     SDL_RenderSetClipRect(ren, NULL);
@@ -1943,7 +2180,8 @@ void render(SDL_Renderer *ren) {
     int win_w = DEFAULT_WIN_W;
     int win_h = DEFAULT_WIN_H;
     SDL_GetRendererOutputSize(ren, &win_w, &win_h);
-    update_fonts(win_h);
+    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
+    update_fonts_for_size(win_w, win_h, portrait);
 
     SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
     SDL_RenderClear(ren);
@@ -1952,20 +2190,34 @@ void render(SDL_Renderer *ren) {
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 
-    int lbl_off = (loaded_font_base > 0) ? loaded_font_base : 14;
-    int margin_left = lbl_off + 8;
-    int margin_top = 3;
-    int margin_bottom = lbl_off + 1;
-    int max_grid_h = win_h - margin_top - margin_bottom;
-    int max_grid_w = (win_w * 61) / 100 - margin_left;
-    int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
+    int cell_px, grid_px, ox, oy;
 
-    int cell_px = avail_px / sz;
-    if (cell_px < 14) cell_px = 14;
-    int grid_px = cell_px * sz;
-
-    int ox = margin_left;
-    int oy = margin_top + (max_grid_h - grid_px) / 2;
+    if (portrait) {
+        int left_pad = lbl_off + 8;
+        int right_pad = 8;
+        int top_margin = 8;
+        int max_grid_w = win_w - (left_pad + right_pad);
+        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 12) cell_px = 12;
+        grid_px = cell_px * sz;
+        ox = left_pad + (max_grid_w - grid_px) / 2;
+        oy = top_margin;
+    } else {
+        int margin_left = lbl_off + 8;
+        int margin_top = 4;
+        int margin_bottom = lbl_off + 12;
+        int max_grid_h = win_h - margin_top - margin_bottom;
+        int max_grid_w = (win_w * 61) / 100 - margin_left;
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 14) cell_px = 14;
+        grid_px = cell_px * sz;
+        ox = margin_left;
+        oy = margin_top + (max_grid_h - grid_px) / 2;
+    }
 
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
@@ -2098,81 +2350,135 @@ void render(SDL_Renderer *ren) {
         draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
     }
 
-    /* 右側サイドパネル */
-    int sx = ox + grid_px + 14;
-    int panel_w = win_w - sx - 16;
-    if (panel_w < 180) panel_w = 180;
+    /* 情報・操作パネル (横長:右側 / 縦長全画面:下部) */
+    int sx, sy, panel_w;
+    if (portrait) {
+        sx = 14;
+        sy = oy + grid_px + lbl_off + 10;
+        panel_w = win_w - 28;
+        if (panel_w < 200) panel_w = 200;
+    } else {
+        sx = ox + grid_px + 14;
+        sy = oy;
+        panel_w = win_w - sx - 16;
+        if (panel_w < 180) panel_w = 180;
+    }
 
     int line_sm = (loaded_font_base * 3) / 2;
     int line_md = (loaded_font_base * 2);
-    int sy = oy;
     char line[512];
-
-    snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
-    draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
-    sy += line_md - 2;
 
     char disp_file[128];
     extract_display_name(current_file, disp_file, sizeof(disp_file));
 
-    const char *mode_tag = warp_select_mode
+    const char *mode_tag = header_adjust_mode
+        ? (ui_lang == LANG_JA ? "ヘッダー調整" : "HdrAdj")
+        : (warp_select_mode
         ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
         : (tp_mode
             ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
             : ((view_mode == MODE_FIRSTPERSON)
                 ? (ui_lang == LANG_JA ? "主観" : "1stP")
-                : (ui_lang == LANG_JA ? "俯瞰" : "Over")));
-    snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
-             APP_TITLE, disp_file, mode_tag,
-             ui_lang == LANG_JA ? "JA" : "EN",
-             ui_lang == LANG_JA ? th->name_ja : th->name_en);
-    draw_text(ren, font_xs, line, sx, sy,
-              warp_select_mode ? th->accent_yellow
-                               : (tp_mode ? th->accent_cyan
-                                          : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
-    sy += line_sm;
+                : (ui_lang == LANG_JA ? "俯瞰" : "Over"))));
 
-    if (ui_lang == LANG_JA) {
-        snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
-    } else {
-        snprintf(line, sizeof(line), "Floor: B%dF   Size: %dx%d", f + 1, sz, sz);
-    }
-    draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
-
-    if (warp_select_mode) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
-                     map.cx, map.cy, warp_orig_x, warp_orig_y);
-        } else {
-            snprintf(line, sizeof(line), "WarpTo: (E%02d, N%02d) [From:E%02d,N%02d]",
-                     map.cx, map.cy, warp_orig_x, warp_orig_y);
-        }
+    if (!portrait) {
+        snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
         draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
-    } else if (tp_mode) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "目的: (E%02d, N%02d) [起点:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+        sy += line_md - 2;
+
+        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+                 APP_TITLE, disp_file, mode_tag,
+                 ui_lang == LANG_JA ? "JA" : "EN",
+                 ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        draw_text(ren, font_xs, line, sx, sy,
+                  warp_select_mode ? th->accent_yellow
+                                   : (tp_mode ? th->accent_cyan
+                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+        sy += line_sm;
+    }
+
+    if (portrait) {
+        SDL_Color pos_col = th->accent_green;
+        if (warp_select_mode) {
+            pos_col = th->accent_yellow;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF ワープ先:(E%02d,N%02d) [元:E%02d,N%02d]",
+                         f + 1, map.cx, map.cy, warp_orig_x, warp_orig_y);
+            } else {
+                snprintf(line, sizeof(line), "B%dF WarpTo:(E%02d,N%02d) [From:E%02d,N%02d]",
+                         f + 1, map.cx, map.cy, warp_orig_x, warp_orig_y);
+            }
+        } else if (tp_mode) {
+            pos_col = cur_c->visited ? th->accent_cyan : th->accent_red;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF 目的:(E%02d,N%02d) [起点:B%dF]",
+                         f + 1, map.cx, map.cy, tp_orig_f + 1);
+            } else {
+                snprintf(line, sizeof(line), "B%dF Dest:(E%02d,N%02d) [Orig:B%dF]",
+                         f + 1, map.cx, map.cy, tp_orig_f + 1);
+            }
+        } else if (view_mode == MODE_FIRSTPERSON) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) 向:%s",
+                         f + 1, sz, sz, map.cx, map.cy, DIR_NAMES_JA[map.dir]);
+            } else {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) Dir:%c",
+                         f + 1, sz, sz, map.cx, map.cy, DIR_CHARS[map.dir]);
+            }
         } else {
-            snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) [9:主観]",
+                         f + 1, sz, sz, map.cx, map.cy);
+            } else {
+                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) [9:1stP]",
+                         f + 1, sz, sz, map.cx, map.cy);
+            }
         }
-        draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
-    } else if (view_mode == MODE_FIRSTPERSON) {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
-                     map.cx, map.cy, DIR_NAMES_JA[map.dir]);
-        } else {
-            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) Dir:%c",
-                     map.cx, map.cy, DIR_CHARS[map.dir]);
-        }
-        draw_text(ren, font_md, line, sx, sy, th->accent_green);
+        draw_text(ren, font_md, line, sx, sy, pos_col);
+        sy += line_md;
     } else {
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
+            snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
         } else {
-            snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
+            snprintf(line, sizeof(line), "Floor: B%dF   Size: %dx%d", f + 1, sz, sz);
         }
-        draw_text(ren, font_md, line, sx, sy, th->accent_green);
+        draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
+
+        if (warp_select_mode) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
+                         map.cx, map.cy, warp_orig_x, warp_orig_y);
+            } else {
+                snprintf(line, sizeof(line), "WarpTo: (E%02d, N%02d) [From:E%02d,N%02d]",
+                         map.cx, map.cy, warp_orig_x, warp_orig_y);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
+        } else if (tp_mode) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "目的: (E%02d, N%02d) [起点:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+            } else {
+                snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
+            }
+            draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
+        } else if (view_mode == MODE_FIRSTPERSON) {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
+                         map.cx, map.cy, DIR_NAMES_JA[map.dir]);
+            } else {
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) Dir:%c",
+                         map.cx, map.cy, DIR_CHARS[map.dir]);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_green);
+        } else {
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
+            } else {
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
+            }
+            draw_text(ren, font_md, line, sx, sy, th->accent_green);
+        }
+        sy += line_md;
     }
-    sy += line_md;
 
     if (!warp_select_mode && has_valid_warp_dest(f, map.cx, map.cy)) {
         const WarpDest *wd = &map.warps[f][map.cy][map.cx];
@@ -2203,8 +2509,8 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, ws_hint, sx, sy, th->accent_yellow);
     } else if (tp_mode) {
         const char *tp_hint = (ui_lang == LANG_JA)
-            ? "計測中: 矢印 / < > で移動 (編集ロック中)"
-            : "TP Mode: Arrows / < > to move (Edit locked)";
+            ? "計測中: 矢印 / PgUp,PgDn,< > で移動 (編集ロック中)"
+            : "TP Mode: Arrows / PgUp,PgDn,< > to move (Edit locked)";
         draw_text(ren, font_sm, tp_hint, sx, sy, th->accent_cyan);
     } else if (pending_wall != PENDING_NONE) {
         if (ui_lang == LANG_JA) {
@@ -2215,9 +2521,9 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
     } else {
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "壁/床2タッチ: Shift+矢 / ] [ \\ / : c -> 矢印");
+            snprintf(line, sizeof(line), "壁/床2タッチ: Shift+矢 / d(扉) o(一方) i(格子) c(床) -> 矢印");
         } else {
-            snprintf(line, sizeof(line), "2-Touch: Shift+Arr / ] [ \\ / : c -> Arr");
+            snprintf(line, sizeof(line), "2-Touch: Shift+Arr / d(Door) o(1Way) i(Grate) c(Conv) -> Arr");
         }
         draw_text(ren, font_sm, line, sx, sy, th->accent_yellow);
     }
@@ -2315,7 +2621,13 @@ void render(SDL_Renderer *ren) {
     }
     sy += box_h + line_sm / 2;
 
-    int area_bottom = win_h - line_sm - 12;
+    if (portrait) {
+        draw_text(ren, font_sm, status_msg, sx, sy, th->accent_cyan);
+        sy += line_sm + 4;
+    }
+
+    int bottom_reserved = portrait ? (line_md + line_sm + 10) : (line_sm + 12);
+    int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
     if (input_mode == INPUT_LOAD_AS) {
@@ -2357,6 +2669,37 @@ void render(SDL_Renderer *ren) {
                 sy += line_sm;
             }
         }
+    } else if (header_adjust_mode) {
+        const char *ha_title = (ui_lang == LANG_JA)
+            ? "[ヘッダー高さ・上部余白の調整]"
+            : "[Adjust Header Height / Top Padding]";
+        draw_text(ren, font_sm, ha_title, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "現在のオフセット: %+d px  (範囲: -60 〜 +160 px)", header_top_pad);
+        } else {
+            snprintf(line, sizeof(line), "Current Offset  : %+d px  (Range: -60 to +160 px)", header_top_pad);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
+        sy += line_sm + 6;
+
+        const char *ha_k1 = (ui_lang == LANG_JA)
+            ? "↑ キー       : ヘッダーを狭める / 上へ詰める (-4px)"
+            : "Up Arrow     : Shrink header / move up (-4px)";
+        const char *ha_k2 = (ui_lang == LANG_JA)
+            ? "↓ キー       : 上部余白を広げる / 下へ下げる (+4px)"
+            : "Down Arrow   : Expand top padding / move down (+4px)";
+        const char *ha_k3 = (ui_lang == LANG_JA)
+            ? "0 / r キー   : 初期状態 (0px) にリセット"
+            : "0 / r        : Reset to default (0px)";
+        const char *ha_k4 = (ui_lang == LANG_JA)
+            ? "Enter / Esc / h : 設定を確定して通常操作へ戻る"
+            : "Enter / Esc / h : Confirm & return to normal mode";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k1, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
     } else if (warp_select_mode) {
         const char *ws_title = (ui_lang == LANG_JA)
             ? "[ワープ先座標の選択 (同一階層限定)]"
@@ -2481,8 +2824,8 @@ void render(SDL_Renderer *ren) {
         sy += line_sm + 4;
 
         const char *tp_keys1 = (ui_lang == LANG_JA)
-            ? "矢印 / < > : 目的地移動 (端ループ対応)"
-            : "Arrows / < > : Move target (Edge loop)";
+            ? "矢印 / PgUp,PgDn,< > : 目的地移動 (端ループ対応)"
+            : "Arrows / PgUp,PgDn,< > : Move target (Edge loop)";
         const char *tp_keys2 = (ui_lang == LANG_JA)
             ? "Enter      : 目的地にカーソル確定して終了"
             : "Enter        : Confirm target & exit";
@@ -2493,17 +2836,21 @@ void render(SDL_Renderer *ren) {
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys2, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys3, sx, sy, th->text_sub); }
     } else if (view_mode == MODE_FIRSTPERSON && !fp_show_help && area_h > 60) {
-        render_first_person_view(ren, sx, sy, panel_w, area_h);
+        /* 縦画面で3Dビューが縦長になりすぎないよう Pomera(1280x768) 相当の比率を上限にする */
+        int fp_h = area_h;
+        int max_fp_h = (panel_w * 94) / 100;
+        if (fp_h > max_fp_h) fp_h = max_fp_h;
+        render_first_person_view(ren, sx, sy, panel_w, fp_h);
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         const char *help_fp_en[] = {
             "[1st-Person Keys] (Tab: 3D View)",
             "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
-            "n / t         : Wall NoClip / Teleport calc",
+            "n / v / t     : NoClip / AutoVisit / Teleport",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "] [ \\ / : c+A : Door/Sec/1Way/Grate/Conv",
-            "< / >         : Floor Up / Floor Down",
+            "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
+            "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w d @ a s m   : Warp/Dark/Spin/Anti/Sw/Msg",
+            "w z r @ a s m : Warp/Dark/Rock/Spin/Anti/Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2515,12 +2862,12 @@ void render(SDL_Renderer *ren) {
         const char *help_fp_ja[] = {
             "[主観モード操作] (Tab: 3D画面へ戻る)",
             "上/下 / 左/右 : 前進/後退 / 左旋回/右旋回",
-            "n / t         : 壁すり抜け / 転送座標計測",
+            "n / v / t     : すり抜け / 自動踏破 / 転送計測",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "] [ \\ / : c-> : 扉/隠扉/一方/格子/コンベア",
-            "< / >         : 上の階層 / 下の階層へ移動",
+            "d o i c -> 矢 : 扉(隠)/一方(反転)/格子/コンベア",
+            "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w d @ a s m   : ワープ/暗闇/回転/禁呪/SW/Msg",
+            "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -2540,10 +2887,10 @@ void render(SDL_Renderer *ren) {
             "[Overview Keys] (9: 1st-Person)",
             "Arrows        : Move cursor (Edge loop)",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "] [ \\ / : c+A : Door/Sec/1Way/Grate/Conv",
-            "< / >         : Floor Up / Floor Down",
+            "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
+            "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w d @ a s m   : Warp/Dark/Spin/Anti/Sw/Msg",
+            "w z r @ a s m : Warp/Dark/Rock/Spin/Anti/Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z/y / t  : Undo / Redo / Teleport",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2556,10 +2903,10 @@ void render(SDL_Renderer *ren) {
             "[俯瞰モード操作] (9: 主観モード)",
             "矢印キー      : カーソル移動 (端ループ)",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "] [ \\ / : c-> : 扉/隠扉/一方/格子/コンベア",
-            "< / >         : 上の階層 / 下の階層へ移動",
+            "d o i c -> 矢 : 扉(隠)/一方(反転)/格子/コンベア",
+            "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w d @ a s m   : ワープ/暗闇/回転/禁呪/SW/Msg",
+            "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z/y / t  : 戻す / やり直し / 転送計測",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -2577,7 +2924,23 @@ void render(SDL_Renderer *ren) {
         }
     }
 
-    draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
+    if (portrait) {
+        int foot_y = win_h - (line_md + line_sm + 6);
+        snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
+        draw_text(ren, font_md, line, sx, foot_y, th->accent_yellow);
+        foot_y += line_md - 2;
+
+        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+                 APP_TITLE, disp_file, mode_tag,
+                 ui_lang == LANG_JA ? "JA" : "EN",
+                 ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        draw_text(ren, font_xs, line, sx, foot_y,
+                  warp_select_mode ? th->accent_yellow
+                                   : (tp_mode ? th->accent_cyan
+                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+    } else {
+        draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
+    }
 
     SDL_RenderPresent(ren);
 }
@@ -2601,6 +2964,638 @@ static bool is_modifier_key(SDL_Keycode k) {
             k == SDLK_CAPSLOCK || k == SDLK_NUMLOCKCLEAR);
 }
 
+static SDL_Window *g_win = NULL;
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_canvas_resized(int w, int h) {
+    if (g_win && w > 0 && h > 0) {
+        SDL_SetWindowSize(g_win, w, h);
+    }
+}
+static SDL_Renderer *g_ren = NULL;
+static bool g_running = true;
+
+static void process_event(SDL_Event *ev_ptr) {
+    SDL_Event ev = *ev_ptr;
+    bool running = g_running;
+        if (ev.type == SDL_QUIT) {
+            running = false;
+        } else if (input_mode == INPUT_CONFIRM_WARP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (confirm_warp_x >= 0 && confirm_warp_x < map.size &&
+                        confirm_warp_y >= 0 && confirm_warp_y < map.size) {
+                        map.cx = confirm_warp_x;
+                        map.cy = confirm_warp_y;
+                        if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+                            history_push();
+                            map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ワープしました -> (E%02d, N%02d)"
+                                                    : "Warped -> (E%02d, N%02d)",
+                                 map.cx, map.cy);
+                    }
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープをキャンセルしました" : "Warp canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y) {
+                    int keep_sz = map.size;
+                    history_push();
+                    init_map(keep_sz);
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "マップを初期化しました" : "Map initialized");
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_QUIT) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_y) {
+                    running = false;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "終了をキャンセルしました" : "Quit canceled");
+                }
+            }
+        } else if (input_mode == INPUT_SELECT_SIZE) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (k == SDLK_1 || k == SDLK_KP_1) {
+                    set_map_size(16);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_2 || k == SDLK_KP_2) {
+                    set_map_size(20);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_3 || k == SDLK_KP_3) {
+                    set_map_size(24);
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "サイズ変更をキャンセルしました" : "Size change canceled");
+                }
+            }
+        } else if (input_mode != INPUT_NONE) {
+            if (ev.type == SDL_TEXTINPUT) {
+                composition_buf[0] = '\0';
+                size_t max_len = (input_mode == INPUT_MEMO) ? MEMO_LEN - 1 :
+                                 (input_mode == INPUT_DUNGEON_NAME) ? DUNGEON_NAME_LEN - 1 :
+                                 sizeof(input_buf) - 1;
+                if (strlen(input_buf) + strlen(ev.text.text) < max_len) {
+                    strcat(input_buf, ev.text.text);
+                }
+            } else if (ev.type == SDL_TEXTEDITING) {
+                snprintf(composition_buf, MEMO_LEN, "%.127s", ev.edit.text);
+            } else if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
+                if (composition_buf[0] != '\0') return;
+
+                if (input_mode == INPUT_LOAD_AS && file_list_count > 0 &&
+                    (k == SDLK_UP || k == SDLK_DOWN)) {
+                    if (k == SDLK_UP) {
+                        file_list_sel = (file_list_sel - 1 + file_list_count) % file_list_count;
+                    } else {
+                        file_list_sel = (file_list_sel + 1) % file_list_count;
+                    }
+                    snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+                    return;
+                }
+
+                if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (input_mode == INPUT_MEMO) {
+                        Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+                        if (strcmp(c->memo, input_buf) != 0) {
+                            history_push();
+                            snprintf(c->memo, MEMO_LEN, "%.127s", input_buf);
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "メモを更新しました" : "Memo updated");
+                    } else if (input_mode == INPUT_DUNGEON_NAME) {
+                        if (input_buf[0] != '\0' && strcmp(map.dungeon_name, input_buf) != 0) {
+                            history_push();
+                            snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", input_buf);
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
+                    } else if (input_mode == INPUT_SAVE_AS) {
+                        if (input_buf[0] != '\0') {
+                            normalize_filepath(input_buf, current_file, sizeof(current_file));
+                            save_map(current_file);
+                        }
+                    } else if (input_mode == INPUT_LOAD_AS) {
+                        if (input_buf[0] != '\0') {
+                            normalize_filepath(input_buf, current_file, sizeof(current_file));
+                            load_map(current_file);
+                        }
+                    }
+                    input_mode = INPUT_NONE;
+                    SDL_StopTextInput();
+                } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    SDL_StopTextInput();
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+                } else if (k == SDLK_BACKSPACE) {
+                    utf8_pop_back(input_buf);
+                }
+            }
+        } else if (header_adjust_mode) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (is_modifier_key(k)) return;
+                if (k == SDLK_UP) {
+                    header_top_pad -= 4;
+                    if (header_top_pad < -60) header_top_pad = -60;
+#ifdef __EMSCRIPTEN__
+                    apply_web_header_pad();
+                    save_web_prefs();
+#endif
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
+                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
+                             header_top_pad);
+                } else if (k == SDLK_DOWN) {
+                    header_top_pad += 4;
+                    if (header_top_pad > 160) header_top_pad = 160;
+#ifdef __EMSCRIPTEN__
+                    apply_web_header_pad();
+                    save_web_prefs();
+#endif
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
+                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
+                             header_top_pad);
+                } else if (k == SDLK_0 || k == SDLK_KP_0 || k == SDLK_r) {
+                    header_top_pad = 0;
+#ifdef __EMSCRIPTEN__
+                    apply_web_header_pad();
+                    save_web_prefs();
+#endif
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白をリセットしました (0px)"
+                                                : "Header top pad reset (0px)");
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE || k == SDLK_h) {
+                    header_adjust_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白を確定しました (%dpx)"
+                                                : "Header top pad saved (%dpx)",
+                             header_top_pad);
+                }
+            }
+        } else if (warp_select_mode) {
+            /* ワープ先座標選択モード (同一階層限定・俯瞰操作系・階層移動ロック) */
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                Uint16 mod = ev.key.keysym.mod;
+                bool shift = (mod & KMOD_SHIFT) != 0;
+                int sz = map.size;
+
+                if (is_modifier_key(k)) return;
+
+                if (k == SDLK_UP) {
+                    map.cy = (map.cy + 1) % sz;
+                } else if (k == SDLK_DOWN) {
+                    map.cy = (map.cy - 1 + sz) % sz;
+                } else if (k == SDLK_LEFT) {
+                    map.cx = (map.cx - 1 + sz) % sz;
+                } else if (k == SDLK_RIGHT) {
+                    map.cx = (map.cx + 1) % sz;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    int dest_x = map.cx;
+                    int dest_y = map.cy;
+                    map.cx = warp_orig_x;
+                    map.cy = warp_orig_y;
+                    history_push();
+                    map.grid[map.cur_floor][warp_orig_y][warp_orig_x].tile = TILE_WARP;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].active = 1;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_x = (uint8_t)dest_x;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_y = (uint8_t)dest_y;
+                    warp_select_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープ設定: (E%02d, N%02d) -> (E%02d, N%02d)"
+                                                : "Warp set: (E%02d, N%02d) -> (E%02d, N%02d)",
+                             warp_orig_x, warp_orig_y, dest_x, dest_y);
+                } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_w)) {
+                    map.cx = warp_orig_x;
+                    map.cy = warp_orig_y;
+                    warp_select_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープ設定をキャンセルしました" : "Warp setup canceled");
+                }
+            }
+        } else if (tp_mode) {
+            /* テレポーテーション計測モード (編集系キーはロック) */
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                Uint16 mod = ev.key.keysym.mod;
+                bool shift = (mod & KMOD_SHIFT) != 0;
+                int sz = map.size;
+
+                if (is_modifier_key(k)) return;
+
+                if (k == SDLK_COMMA || k == SDLK_LESS || k == SDLK_PAGEUP) {
+                    if (map.cur_floor > 0) map.cur_floor--;
+                } else if (k == SDLK_PERIOD || k == SDLK_GREATER || k == SDLK_PAGEDOWN) {
+                    if (map.cur_floor + 1 < MAX_FLOORS) map.cur_floor++;
+                } else if (k == SDLK_UP) {
+                    map.cy = (map.cy + 1) % sz;
+                } else if (k == SDLK_DOWN) {
+                    map.cy = (map.cy - 1 + sz) % sz;
+                } else if (k == SDLK_LEFT) {
+                    map.cx = (map.cx - 1 + sz) % sz;
+                } else if (k == SDLK_RIGHT) {
+                    map.cx = (map.cx + 1) % sz;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    tp_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "転送先を確定しました (B%dF E%02d, N%02d)"
+                                                : "Teleport target set (B%dF E%02d, N%02d)",
+                             map.cur_floor + 1, map.cx, map.cy);
+                } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_t)) {
+                    map.cur_floor = tp_orig_f;
+                    map.cx = tp_orig_x;
+                    map.cy = tp_orig_y;
+                    tp_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "テレポート計測をキャンセルしました" : "Teleport canceled");
+                }
+            }
+        } else if (ev.type == SDL_KEYDOWN) {
+            SDL_Keycode k = ev.key.keysym.sym;
+            Uint16 mod = ev.key.keysym.mod;
+            bool shift = (mod & KMOD_SHIFT) != 0;
+            bool ctrl  = (mod & KMOD_CTRL) != 0;
+            int sz = map.size;
+            Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
+
+            if (is_modifier_key(k)) return;
+
+            if (ctrl) {
+                pending_wall = PENDING_NONE;
+                if (k == SDLK_s) {
+                    if (shift) {
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_SAVE_AS;
+#ifdef __EMSCRIPTEN__
+                        web_open_text_input(ui_lang == LANG_JA ? "別名保存:" : "Save As:", input_buf);
+#else
+                        SDL_StartTextInput();
+#endif
+                    } else {
+                        save_map(current_file);
+                    }
+                } else if (k == SDLK_l) {
+                    scan_saved_files();
+                    extract_display_name(current_file, input_buf, sizeof(input_buf));
+                    composition_buf[0] = '\0';
+                    input_mode = INPUT_LOAD_AS;
+                    SDL_StartTextInput();
+                } else if (k == SDLK_z) {
+                    perform_undo();
+                } else if (k == SDLK_y) {
+                    perform_redo();
+                }
+            } else if (!shift && k == SDLK_d) {
+                toggle_pending_wall(PENDING_DOOR);
+            } else if (!shift && k == SDLK_o) {
+                toggle_pending_wall(PENDING_ONEWAY);
+            } else if (!shift && k == SDLK_i) {
+                toggle_pending_wall(PENDING_GRATE);
+            } else if (!shift && k == SDLK_c) {
+                toggle_pending_wall(PENDING_CONVEYOR);
+            } else {
+                bool is_arrow = (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT);
+                if (!is_arrow && k != SDLK_ESCAPE && pending_wall != PENDING_NONE) {
+                    pending_wall = PENDING_NONE;
+                }
+
+                switch (k) {
+                    case SDLK_ESCAPE:
+                        {
+                            if (pending_wall != PENDING_NONE) {
+                                pending_wall = PENDING_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "配置待機を解除しました" : "Placement canceled");
+                            } else {
+                                input_mode = INPUT_CONFIRM_QUIT;
+                            }
+                        }
+                        break;
+                    case SDLK_TAB:
+                        if (view_mode == MODE_FIRSTPERSON) {
+                            fp_show_help = !fp_show_help;
+                        }
+                        break;
+                    case SDLK_RETURN:
+                    case SDLK_KP_ENTER:
+                        snprintf(input_buf, MEMO_LEN, "%.127s", c->memo);
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_MEMO;
+#ifdef __EMSCRIPTEN__
+                        web_open_text_input(ui_lang == LANG_JA ? "メモ入力:" : "Memo:", c->memo);
+#else
+                        SDL_StartTextInput();
+#endif
+                        break;
+                    case SDLK_t:
+                        if (!shift) {
+                            tp_mode = true;
+                            tp_orig_f = map.cur_floor;
+                            tp_orig_x = map.cx;
+                            tp_orig_y = map.cy;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "テレポート計測中 (Enter:確定 / Esc,t:取消)"
+                                                        : "Teleport calc (Enter:OK / Esc,t:Cancel)");
+                        }
+                        break;
+                    case SDLK_n:
+                        if (view_mode == MODE_FIRSTPERSON) {
+                            fp_noclip = !fp_noclip;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     fp_noclip
+                                         ? (ui_lang == LANG_JA ? "壁すり抜け: ON" : "Wall NoClip: ON")
+                                         : (ui_lang == LANG_JA ? "壁すり抜け: OFF (壁判定あり)" : "Wall NoClip: OFF"));
+                        }
+                        break;
+                    case SDLK_v:
+                        if (!shift && view_mode == MODE_FIRSTPERSON) {
+                            fp_autovisit = !fp_autovisit;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     fp_autovisit
+                                         ? (ui_lang == LANG_JA ? "自動踏破塗り: ON" : "Auto-Visited: ON")
+                                         : (ui_lang == LANG_JA ? "自動踏破塗り: OFF" : "Auto-Visited: OFF"));
+                        }
+                        break;
+                    case SDLK_UP: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? map.dir : DIR_N;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            step_forward(1);
+                        } else {
+                            map.cy = (map.cy + 1) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_DOWN: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 2) % 4 : DIR_S;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            step_forward(-1);
+                        } else {
+                            map.cy = (map.cy - 1 + sz) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_LEFT: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 3) % 4 : DIR_W;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 3) % 4;
+                        } else {
+                            map.cx = (map.cx - 1 + sz) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_RIGHT: {
+                        int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 1) % 4 : DIR_E;
+                        if (pending_wall != PENDING_NONE) {
+                            apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
+                            pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 1) % 4;
+                        } else {
+                            map.cx = (map.cx + 1) % sz;
+                        }
+                        break;
+                    }
+                    case SDLK_1:
+                    case SDLK_KP_1:
+                        if (!shift) {
+                            ui_lang = (ui_lang == LANG_JA) ? LANG_EN : LANG_JA;
+#ifdef __EMSCRIPTEN__
+                            save_web_prefs();
+#endif
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "表示言語: 日本語" : "Language: English");
+                        }
+                        break;
+                    case SDLK_2:
+                    case SDLK_KP_2:
+                        if (shift) {
+                            toggle_floor_tile(TILE_SPINNER);
+                        } else {
+                            snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
+                            composition_buf[0] = '\0';
+                            input_mode = INPUT_DUNGEON_NAME;
+#ifdef __EMSCRIPTEN__
+                            web_open_text_input(ui_lang == LANG_JA ? "ダンジョン名:" : "Dungeon Name:", map.dungeon_name);
+#else
+                            SDL_StartTextInput();
+#endif
+                        }
+                        break;
+                    case SDLK_3:
+                    case SDLK_KP_3:
+                        input_mode = INPUT_SELECT_SIZE;
+                        break;
+                    case SDLK_4:
+                    case SDLK_KP_4:
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_SAVE_AS;
+#ifdef __EMSCRIPTEN__
+                        web_open_text_input(ui_lang == LANG_JA ? "別名保存:" : "Save As:", input_buf);
+#else
+                        SDL_StartTextInput();
+#endif
+                        break;
+                    case SDLK_5:
+                    case SDLK_KP_5:
+                        save_map(current_file);
+                        break;
+                    case SDLK_6:
+                    case SDLK_KP_6:
+                        scan_saved_files();
+                        extract_display_name(current_file, input_buf, sizeof(input_buf));
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_LOAD_AS;
+                        SDL_StartTextInput();
+                        break;
+                    case SDLK_7:
+                    case SDLK_KP_7:
+                        ui_theme = (ui_theme + 1) % THEME_MAX;
+#ifdef __EMSCRIPTEN__
+                        save_web_prefs();
+#endif
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "テーマ変更: %s" : "Theme: %s",
+                                 ui_lang == LANG_JA ? THEMES[ui_theme].name_ja : THEMES[ui_theme].name_en);
+                        break;
+                    case SDLK_h:
+                        header_adjust_mode = true;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ヘッダー上余白調整: %dpx (↑↓:増減 / 0:リセット / Enter,Esc,h:完了)"
+                                                    : "Adjust header top pad: %dpx (Up/Dn / 0:Reset / Enter,Esc,h:Done)",
+                                 header_top_pad);
+                        break;
+                    case SDLK_8:
+                    case SDLK_KP_8:
+                        input_mode = INPUT_CONFIRM_RESET;
+                        break;
+                    case SDLK_9:
+                    case SDLK_KP_9:
+                        view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+                        fp_show_help = false;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 view_mode == MODE_FIRSTPERSON
+                                     ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
+                                     : (ui_lang == LANG_JA ? "俯瞰モードへ切替" : "Switched to Overview mode"));
+                        break;
+                    case SDLK_0:
+                    case SDLK_KP_0:
+                        fullscreen_stage = (fullscreen_stage == 0) ? 1 : 0;
+                        SDL_SetWindowFullscreen(g_win, fullscreen_stage ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+                        update_fullscreen_cursor(g_win, fullscreen_stage > 0);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA
+                                     ? (fullscreen_stage == 0 ? "通常表示へ切替" : "全画面表示へ切替")
+                                     : (fullscreen_stage == 0 ? "Normal window mode" : "Fullscreen mode"));
+                        break;
+                    case SDLK_SPACE:
+                        history_push();
+                        c->visited = c->visited ? 0 : 1;
+                        break;
+                    case SDLK_COMMA:
+                    case SDLK_LESS:
+                    case SDLK_PAGEUP:
+                        if (map.cur_floor > 0) {
+                            map.cur_floor--;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "上の階層へ移動 (B%dF)" : "Moved up (B%dF)", map.cur_floor + 1);
+                        }
+                        break;
+                    case SDLK_PERIOD:
+                    case SDLK_GREATER:
+                    case SDLK_PAGEDOWN:
+                        if (map.cur_floor + 1 < MAX_FLOORS) {
+                            map.cur_floor++;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "下の階層へ移動 (B%dF)" : "Moved down (B%dF)", map.cur_floor + 1);
+                        }
+                        break;
+                    case SDLK_f: {
+                        static const uint8_t seq_f[3] = { TILE_STAIR_UP, TILE_STAIR_DN, TILE_ELEVATOR };
+                        cycle_floor_tiles(seq_f, 3);
+                        break;
+                    }
+                    case SDLK_p: {
+                        static const uint8_t seq_p[2] = { TILE_PIT, TILE_CHUTE };
+                        cycle_floor_tiles(seq_p, 2);
+                        break;
+                    }
+                    case SDLK_e: {
+                        static const uint8_t seq_e[2] = { TILE_ENEMY, TILE_EVENT };
+                        cycle_floor_tiles(seq_e, 2);
+                        break;
+                    }
+                    case SDLK_w:
+                        if (!shift) {
+                            if (c->tile == TILE_WARP) {
+                                set_floor_tile_direct(TILE_NONE);
+                            } else {
+                                warp_select_mode = true;
+                                warp_orig_x = map.cx;
+                                warp_orig_y = map.cy;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "ワープ先を選択してください (Enter:確定 / Esc,w:取消)"
+                                                            : "Select warp target (Enter:OK / Esc,w:Cancel)");
+                            }
+                        }
+                        break;
+                    case SDLK_z:
+                        if (!shift) toggle_floor_tile(TILE_DARK);
+                        break;
+                    case SDLK_r:
+                        if (!shift) toggle_floor_tile(TILE_ROCK);
+                        break;
+                    case SDLK_AT:
+                        toggle_floor_tile(TILE_SPINNER);
+                        break;
+                    case SDLK_a:
+                        toggle_floor_tile(TILE_ANTIMAGIC);
+                        break;
+                    case SDLK_s:
+                        toggle_floor_tile(TILE_SWITCH);
+                        break;
+                    case SDLK_m:
+                        toggle_floor_tile(TILE_MSG);
+                        break;
+                    case SDLK_DELETE:
+                        clear_cell_and_walls(map.cur_floor, map.cx, map.cy);
+                        break;
+                }
+            }
+        }
+    g_running = running;
+}
+
+#ifdef __EMSCRIPTEN__
+EMSCRIPTEN_KEEPALIVE
+void on_web_fullscreen_exited(void) {
+    fullscreen_stage = 0;
+    load_web_prefs();
+    if (g_win) update_fullscreen_cursor(g_win, false);
+}
+#endif
+
+static void main_loop_step(void) {
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        process_event(&ev);
+    }
+    if (!g_running) {
+#ifdef __EMSCRIPTEN__
+        emscripten_cancel_main_loop();
+#endif
+        return;
+    }
+    render(g_ren);
+}
+
 int main(int argc, char *argv[]) {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
 
@@ -2610,21 +3605,11 @@ int main(int argc, char *argv[]) {
     undo_stack = (MapData *)calloc(MAX_HISTORY, sizeof(MapData));
 
     Uint32 win_flags = SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE;
-#if defined(__ANDROID__)
-    if (getenv("PREFIX") == NULL) {
-        win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-        is_fullscreen = true;
-    }
-#elif defined(__linux__)
-    win_flags |= SDL_WINDOW_FULLSCREEN_DESKTOP;
-    is_fullscreen = true;
-#endif
-
-    SDL_Window *win = SDL_CreateWindow(APP_TITLE,
+    g_win = SDL_CreateWindow(APP_TITLE,
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, DEFAULT_WIN_W, DEFAULT_WIN_H, win_flags);
-    SDL_Renderer *ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    g_ren = SDL_CreateRenderer(g_win, -1, SDL_RENDERER_SOFTWARE);
 
-    update_fonts(DEFAULT_WIN_H);
+    update_fonts_for_size(DEFAULT_WIN_W, DEFAULT_WIN_H, false);
     if (!font_sm) {
         fprintf(stderr, "Font not found. Place a TTF font as localfont.ttf\n");
         return 1;
@@ -2636,532 +3621,30 @@ int main(int argc, char *argv[]) {
     } else {
         normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
     }
+#ifndef __EMSCRIPTEN__
     load_map(current_file);
+#endif
 
     SDL_StopTextInput();
-    update_fullscreen_cursor(win, is_fullscreen);
 
-    bool running = true;
-    SDL_Event ev;
-
-    while (running) {
-        render(ren);
+#ifdef __EMSCRIPTEN__
+    emscripten_set_main_loop(main_loop_step, 0, 1);
+#else
+    while (g_running) {
+        render(g_ren);
+        SDL_Event ev;
         if (SDL_WaitEvent(&ev)) {
-            if (ev.type == SDL_QUIT) {
-                running = false;
-            } else if (input_mode == INPUT_CONFIRM_WARP) {
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                    if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                        if (confirm_warp_x >= 0 && confirm_warp_x < map.size &&
-                            confirm_warp_y >= 0 && confirm_warp_y < map.size) {
-                            map.cx = confirm_warp_x;
-                            map.cy = confirm_warp_y;
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "ワープしました -> (E%02d, N%02d)"
-                                                        : "Warped -> (E%02d, N%02d)",
-                                     map.cx, map.cy);
-                        }
-                        input_mode = INPUT_NONE;
-                    } else if (k == SDLK_n || (k == SDLK_ESCAPE && !shift)) {
-                        input_mode = INPUT_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "ワープをキャンセルしました" : "Warp canceled");
-                    }
-                }
-            } else if (input_mode == INPUT_CONFIRM_RESET) {
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                    if (k == SDLK_y) {
-                        int keep_sz = map.size;
-                        history_push();
-                        init_map(keep_sz);
-                        input_mode = INPUT_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "マップを初期化しました" : "Map initialized");
-                    } else if (k == SDLK_n || (k == SDLK_ESCAPE && !shift)) {
-                        input_mode = INPUT_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
-                    }
-                }
-            } else if (input_mode == INPUT_CONFIRM_QUIT) {
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                    if (k == SDLK_y) {
-                        running = false;
-                    } else if (k == SDLK_n || (k == SDLK_ESCAPE && !shift)) {
-                        input_mode = INPUT_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "終了をキャンセルしました" : "Quit canceled");
-                    }
-                }
-            } else if (input_mode == INPUT_SELECT_SIZE) {
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                    if (k == SDLK_1 || k == SDLK_KP_1) {
-                        set_map_size(16);
-                        input_mode = INPUT_NONE;
-                    } else if (k == SDLK_2 || k == SDLK_KP_2) {
-                        set_map_size(20);
-                        input_mode = INPUT_NONE;
-                    } else if (k == SDLK_3 || k == SDLK_KP_3) {
-                        set_map_size(24);
-                        input_mode = INPUT_NONE;
-                    } else if (k == SDLK_ESCAPE && !shift) {
-                        input_mode = INPUT_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "サイズ変更をキャンセルしました" : "Size change canceled");
-                    }
-                }
-            } else if (input_mode != INPUT_NONE) {
-                if (ev.type == SDL_TEXTINPUT) {
-                    composition_buf[0] = '\0';
-                    size_t max_len = (input_mode == INPUT_MEMO) ? MEMO_LEN - 1 :
-                                     (input_mode == INPUT_DUNGEON_NAME) ? DUNGEON_NAME_LEN - 1 :
-                                     sizeof(input_buf) - 1;
-                    if (strlen(input_buf) + strlen(ev.text.text) < max_len) {
-                        strcat(input_buf, ev.text.text);
-                    }
-                } else if (ev.type == SDL_TEXTEDITING) {
-                    snprintf(composition_buf, MEMO_LEN, "%.127s", ev.edit.text);
-                } else if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                    if (composition_buf[0] != '\0') continue;
-
-                    if (input_mode == INPUT_LOAD_AS && file_list_count > 0 &&
-                        (k == SDLK_UP || k == SDLK_DOWN)) {
-                        if (k == SDLK_UP) {
-                            file_list_sel = (file_list_sel - 1 + file_list_count) % file_list_count;
-                        } else {
-                            file_list_sel = (file_list_sel + 1) % file_list_count;
-                        }
-                        snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
-                        continue;
-                    }
-
-                    if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                        if (input_mode == INPUT_MEMO) {
-                            Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
-                            if (strcmp(c->memo, input_buf) != 0) {
-                                history_push();
-                                snprintf(c->memo, MEMO_LEN, "%.127s", input_buf);
-                            }
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "メモを更新しました" : "Memo updated");
-                        } else if (input_mode == INPUT_DUNGEON_NAME) {
-                            if (input_buf[0] != '\0' && strcmp(map.dungeon_name, input_buf) != 0) {
-                                history_push();
-                                snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", input_buf);
-                            }
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
-                        } else if (input_mode == INPUT_SAVE_AS) {
-                            if (input_buf[0] != '\0') {
-                                normalize_filepath(input_buf, current_file, sizeof(current_file));
-                                save_map(current_file);
-                            }
-                        } else if (input_mode == INPUT_LOAD_AS) {
-                            if (input_buf[0] != '\0') {
-                                normalize_filepath(input_buf, current_file, sizeof(current_file));
-                                load_map(current_file);
-                            }
-                        }
-                        input_mode = INPUT_NONE;
-                        SDL_StopTextInput();
-                    } else if (k == SDLK_ESCAPE && !shift) {
-                        input_mode = INPUT_NONE;
-                        SDL_StopTextInput();
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
-                    } else if (k == SDLK_BACKSPACE) {
-                        utf8_pop_back(input_buf);
-                    }
-                }
-            } else if (warp_select_mode) {
-                /* ワープ先座標選択モード (同一階層限定・俯瞰操作系・階層移動ロック) */
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    Uint16 mod = ev.key.keysym.mod;
-                    bool shift = (mod & KMOD_SHIFT) != 0;
-                    int sz = map.size;
-
-                    if (is_modifier_key(k)) continue;
-
-                    if (k == SDLK_UP) {
-                        map.cy = (map.cy + 1) % sz;
-                    } else if (k == SDLK_DOWN) {
-                        map.cy = (map.cy - 1 + sz) % sz;
-                    } else if (k == SDLK_LEFT) {
-                        map.cx = (map.cx - 1 + sz) % sz;
-                    } else if (k == SDLK_RIGHT) {
-                        map.cx = (map.cx + 1) % sz;
-                    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                        int dest_x = map.cx;
-                        int dest_y = map.cy;
-                        map.cx = warp_orig_x;
-                        map.cy = warp_orig_y;
-                        history_push();
-                        map.grid[map.cur_floor][warp_orig_y][warp_orig_x].tile = TILE_WARP;
-                        map.warps[map.cur_floor][warp_orig_y][warp_orig_x].active = 1;
-                        map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_x = (uint8_t)dest_x;
-                        map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_y = (uint8_t)dest_y;
-                        warp_select_mode = false;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "ワープ設定: (E%02d, N%02d) -> (E%02d, N%02d)"
-                                                    : "Warp set: (E%02d, N%02d) -> (E%02d, N%02d)",
-                                 warp_orig_x, warp_orig_y, dest_x, dest_y);
-                    } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_w)) {
-                        map.cx = warp_orig_x;
-                        map.cy = warp_orig_y;
-                        warp_select_mode = false;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "ワープ設定をキャンセルしました" : "Warp setup canceled");
-                    }
-                }
-            } else if (tp_mode) {
-                /* テレポーテーション計測モード (編集系キーはロック) */
-                if (ev.type == SDL_KEYDOWN) {
-                    SDL_Keycode k = ev.key.keysym.sym;
-                    Uint16 mod = ev.key.keysym.mod;
-                    bool shift = (mod & KMOD_SHIFT) != 0;
-                    int sz = map.size;
-
-                    if (is_modifier_key(k)) continue;
-
-                    if (k == SDLK_COMMA || k == SDLK_LESS) {
-                        if (map.cur_floor > 0) map.cur_floor--;
-                    } else if (k == SDLK_PERIOD || k == SDLK_GREATER) {
-                        if (map.cur_floor + 1 < MAX_FLOORS) map.cur_floor++;
-                    } else if (k == SDLK_UP) {
-                        map.cy = (map.cy + 1) % sz;
-                    } else if (k == SDLK_DOWN) {
-                        map.cy = (map.cy - 1 + sz) % sz;
-                    } else if (k == SDLK_LEFT) {
-                        map.cx = (map.cx - 1 + sz) % sz;
-                    } else if (k == SDLK_RIGHT) {
-                        map.cx = (map.cx + 1) % sz;
-                    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                        tp_mode = false;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "転送先を確定しました (B%dF E%02d, N%02d)"
-                                                    : "Teleport target set (B%dF E%02d, N%02d)",
-                                 map.cur_floor + 1, map.cx, map.cy);
-                    } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_t)) {
-                        map.cur_floor = tp_orig_f;
-                        map.cx = tp_orig_x;
-                        map.cy = tp_orig_y;
-                        tp_mode = false;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "テレポート計測をキャンセルしました" : "Teleport canceled");
-                    }
-                }
-            } else if (ev.type == SDL_KEYDOWN) {
-                SDL_Keycode k = ev.key.keysym.sym;
-                SDL_Scancode sc = ev.key.keysym.scancode;
-                Uint16 mod = ev.key.keysym.mod;
-                bool shift = (mod & KMOD_SHIFT) != 0;
-                bool ctrl  = (mod & KMOD_CTRL) != 0;
-                int sz = map.size;
-                Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
-
-                if (is_modifier_key(k)) continue;
-
-                if (ctrl) {
-                    pending_wall = PENDING_NONE;
-                    if (k == SDLK_s) {
-                        if (shift) {
-                            extract_display_name(current_file, input_buf, sizeof(input_buf));
-                            composition_buf[0] = '\0';
-                            input_mode = INPUT_SAVE_AS;
-                            SDL_StartTextInput();
-                        } else {
-                            save_map(current_file);
-                        }
-                    } else if (k == SDLK_l) {
-                        scan_saved_files();
-                        extract_display_name(current_file, input_buf, sizeof(input_buf));
-                        composition_buf[0] = '\0';
-                        input_mode = INPUT_LOAD_AS;
-                        SDL_StartTextInput();
-                    } else if (k == SDLK_z) {
-                        perform_undo();
-                    } else if (k == SDLK_y) {
-                        perform_redo();
-                    }
-                } else if (!shift && (k == SDLK_BACKSLASH ||
-                                      sc == SDL_SCANCODE_INTERNATIONAL1 ||
-                                      sc == SDL_SCANCODE_INTERNATIONAL3)) {
-                    toggle_pending_wall(PENDING_ONEWAY_FWD);
-                } else if (!shift && k == SDLK_RIGHTBRACKET) {
-                    toggle_pending_wall(PENDING_DOOR);
-                } else if (!shift && k == SDLK_LEFTBRACKET) {
-                    toggle_pending_wall(PENDING_SECRET);
-                } else if (!shift && k == SDLK_SLASH) {
-                    toggle_pending_wall(PENDING_ONEWAY_REV);
-                } else if (k == SDLK_COLON || (k == SDLK_SEMICOLON && shift)) {
-                    toggle_pending_wall(PENDING_GRATE);
-                } else if (!shift && k == SDLK_c) {
-                    toggle_pending_wall(PENDING_CONVEYOR);
-                } else {
-                    bool is_arrow = (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT);
-                    if (!is_arrow && k != SDLK_ESCAPE && pending_wall != PENDING_NONE) {
-                        pending_wall = PENDING_NONE;
-                    }
-
-                    switch (k) {
-                        case SDLK_ESCAPE:
-                            if (!shift) {
-                                if (pending_wall != PENDING_NONE) {
-                                    pending_wall = PENDING_NONE;
-                                    snprintf(status_msg, sizeof(status_msg),
-                                             ui_lang == LANG_JA ? "配置待機を解除しました" : "Placement canceled");
-                                } else {
-                                    input_mode = INPUT_CONFIRM_QUIT;
-                                }
-                            }
-                            break;
-                        case SDLK_TAB:
-                            if (view_mode == MODE_FIRSTPERSON) {
-                                fp_show_help = !fp_show_help;
-                            }
-                            break;
-                        case SDLK_RETURN:
-                        case SDLK_KP_ENTER:
-                            snprintf(input_buf, MEMO_LEN, "%.127s", c->memo);
-                            composition_buf[0] = '\0';
-                            input_mode = INPUT_MEMO;
-                            SDL_StartTextInput();
-                            break;
-                        case SDLK_t:
-                            if (!shift) {
-                                tp_mode = true;
-                                tp_orig_f = map.cur_floor;
-                                tp_orig_x = map.cx;
-                                tp_orig_y = map.cy;
-                                snprintf(status_msg, sizeof(status_msg),
-                                         ui_lang == LANG_JA ? "テレポート計測中 (Enter:確定 / Esc,t:取消)"
-                                                            : "Teleport calc (Enter:OK / Esc,t:Cancel)");
-                            }
-                            break;
-                        case SDLK_n:
-                            if (view_mode == MODE_FIRSTPERSON) {
-                                fp_noclip = !fp_noclip;
-                                snprintf(status_msg, sizeof(status_msg),
-                                         fp_noclip
-                                             ? (ui_lang == LANG_JA ? "壁すり抜け: ON" : "Wall NoClip: ON")
-                                             : (ui_lang == LANG_JA ? "壁すり抜け: OFF (壁判定あり)" : "Wall NoClip: OFF"));
-                            }
-                            break;
-                        case SDLK_UP: {
-                            int target_dir = (view_mode == MODE_FIRSTPERSON) ? map.dir : DIR_N;
-                            if (pending_wall != PENDING_NONE) {
-                                apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
-                                pending_wall = PENDING_NONE;
-                            } else if (shift) {
-                                toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                            } else if (view_mode == MODE_FIRSTPERSON) {
-                                step_forward(1);
-                            } else {
-                                map.cy = (map.cy + 1) % sz;
-                            }
-                            break;
-                        }
-                        case SDLK_DOWN: {
-                            int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 2) % 4 : DIR_S;
-                            if (pending_wall != PENDING_NONE) {
-                                apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
-                                pending_wall = PENDING_NONE;
-                            } else if (shift) {
-                                toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                            } else if (view_mode == MODE_FIRSTPERSON) {
-                                step_forward(-1);
-                            } else {
-                                map.cy = (map.cy - 1 + sz) % sz;
-                            }
-                            break;
-                        }
-                        case SDLK_LEFT: {
-                            int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 3) % 4 : DIR_W;
-                            if (pending_wall != PENDING_NONE) {
-                                apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
-                                pending_wall = PENDING_NONE;
-                            } else if (shift) {
-                                toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                            } else if (view_mode == MODE_FIRSTPERSON) {
-                                map.dir = (map.dir + 3) % 4;
-                            } else {
-                                map.cx = (map.cx - 1 + sz) % sz;
-                            }
-                            break;
-                        }
-                        case SDLK_RIGHT: {
-                            int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 1) % 4 : DIR_E;
-                            if (pending_wall != PENDING_NONE) {
-                                apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
-                                pending_wall = PENDING_NONE;
-                            } else if (shift) {
-                                toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                            } else if (view_mode == MODE_FIRSTPERSON) {
-                                map.dir = (map.dir + 1) % 4;
-                            } else {
-                                map.cx = (map.cx + 1) % sz;
-                            }
-                            break;
-                        }
-                        case SDLK_1:
-                        case SDLK_KP_1:
-                            if (!shift) {
-                                ui_lang = (ui_lang == LANG_JA) ? LANG_EN : LANG_JA;
-                                snprintf(status_msg, sizeof(status_msg),
-                                         ui_lang == LANG_JA ? "表示言語: 日本語" : "Language: English");
-                            }
-                            break;
-                        case SDLK_2:
-                        case SDLK_KP_2:
-                            if (shift) {
-                                toggle_floor_tile(TILE_SPINNER);
-                            } else {
-                                snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
-                                composition_buf[0] = '\0';
-                                input_mode = INPUT_DUNGEON_NAME;
-                                SDL_StartTextInput();
-                            }
-                            break;
-                        case SDLK_3:
-                        case SDLK_KP_3:
-                            input_mode = INPUT_SELECT_SIZE;
-                            break;
-                        case SDLK_4:
-                        case SDLK_KP_4:
-                            extract_display_name(current_file, input_buf, sizeof(input_buf));
-                            composition_buf[0] = '\0';
-                            input_mode = INPUT_SAVE_AS;
-                            SDL_StartTextInput();
-                            break;
-                        case SDLK_5:
-                        case SDLK_KP_5:
-                            save_map(current_file);
-                            break;
-                        case SDLK_6:
-                        case SDLK_KP_6:
-                            scan_saved_files();
-                            extract_display_name(current_file, input_buf, sizeof(input_buf));
-                            composition_buf[0] = '\0';
-                            input_mode = INPUT_LOAD_AS;
-                            SDL_StartTextInput();
-                            break;
-                        case SDLK_7:
-                        case SDLK_KP_7:
-                            ui_theme = (ui_theme + 1) % THEME_MAX;
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "テーマ変更: %s" : "Theme: %s",
-                                     ui_lang == LANG_JA ? THEMES[ui_theme].name_ja : THEMES[ui_theme].name_en);
-                            break;
-                        case SDLK_8:
-                        case SDLK_KP_8:
-                            input_mode = INPUT_CONFIRM_RESET;
-                            break;
-                        case SDLK_9:
-                        case SDLK_KP_9:
-                            view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
-                            fp_show_help = false;
-                            snprintf(status_msg, sizeof(status_msg),
-                                     view_mode == MODE_FIRSTPERSON
-                                         ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
-                                         : (ui_lang == LANG_JA ? "俯瞰モードへ切替" : "Switched to Overview mode"));
-                            break;
-                        case SDLK_0:
-                        case SDLK_KP_0:
-                            is_fullscreen = !is_fullscreen;
-                            SDL_SetWindowFullscreen(win, is_fullscreen ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-                            update_fullscreen_cursor(win, is_fullscreen);
-                            break;
-                        case SDLK_SPACE:
-                            history_push();
-                            c->visited = c->visited ? 0 : 1;
-                            break;
-                        case SDLK_COMMA:
-                        case SDLK_LESS:
-                            if (map.cur_floor > 0) {
-                                map.cur_floor--;
-                                snprintf(status_msg, sizeof(status_msg),
-                                         ui_lang == LANG_JA ? "上の階層へ移動 (B%dF)" : "Moved up (B%dF)", map.cur_floor + 1);
-                            }
-                            break;
-                        case SDLK_PERIOD:
-                        case SDLK_GREATER:
-                            if (map.cur_floor + 1 < MAX_FLOORS) {
-                                map.cur_floor++;
-                                snprintf(status_msg, sizeof(status_msg),
-                                         ui_lang == LANG_JA ? "下の階層へ移動 (B%dF)" : "Moved down (B%dF)", map.cur_floor + 1);
-                            }
-                            break;
-                        case SDLK_f: {
-                            static const uint8_t seq_f[3] = { TILE_STAIR_UP, TILE_STAIR_DN, TILE_ELEVATOR };
-                            cycle_floor_tiles(seq_f, 3);
-                            break;
-                        }
-                        case SDLK_p: {
-                            static const uint8_t seq_p[2] = { TILE_PIT, TILE_CHUTE };
-                            cycle_floor_tiles(seq_p, 2);
-                            break;
-                        }
-                        case SDLK_e: {
-                            static const uint8_t seq_e[2] = { TILE_ENEMY, TILE_EVENT };
-                            cycle_floor_tiles(seq_e, 2);
-                            break;
-                        }
-                        case SDLK_w:
-                            if (!shift) {
-                                if (c->tile == TILE_WARP) {
-                                    set_floor_tile_direct(TILE_NONE);
-                                } else {
-                                    warp_select_mode = true;
-                                    warp_orig_x = map.cx;
-                                    warp_orig_y = map.cy;
-                                    snprintf(status_msg, sizeof(status_msg),
-                                             ui_lang == LANG_JA ? "ワープ先を選択してください (Enter:確定 / Esc,w:取消)"
-                                                                : "Select warp target (Enter:OK / Esc,w:Cancel)");
-                                }
-                            }
-                            break;
-                        case SDLK_d:
-                            toggle_floor_tile(TILE_DARK);
-                            break;
-                        case SDLK_AT:
-                            toggle_floor_tile(TILE_SPINNER);
-                            break;
-                        case SDLK_a:
-                            toggle_floor_tile(TILE_ANTIMAGIC);
-                            break;
-                        case SDLK_s:
-                            toggle_floor_tile(TILE_SWITCH);
-                            break;
-                        case SDLK_m:
-                            toggle_floor_tile(TILE_MSG);
-                            break;
-                        case SDLK_DELETE:
-                            clear_cell_and_walls(map.cur_floor, map.cx, map.cy);
-                            break;
-                    }
-                }
-            }
+            process_event(&ev);
         }
     }
-
     free(undo_stack);
     if (font_xs) TTF_CloseFont(font_xs);
     if (font_sm) TTF_CloseFont(font_sm);
     if (font_md) TTF_CloseFont(font_md);
-    SDL_DestroyRenderer(ren);
-    SDL_DestroyWindow(win);
+    SDL_DestroyRenderer(g_ren);
+    SDL_DestroyWindow(g_win);
     TTF_Quit();
     SDL_Quit();
+#endif
     return 0;
 }
