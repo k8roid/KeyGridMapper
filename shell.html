@@ -265,23 +265,5 @@
     });
   </script>
   {{{ SCRIPT }}}
-<script>
-(function() {
-  const SYM_KEYS = new Set([']', '[', '\\', '\u00a5', '/', ':', '@']);
-  window.addEventListener('keydown', function(e) {
-    if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey) return;
-    const ae = document.activeElement;
-    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
-    if (!SYM_KEYS.has(e.key)) return;
-    if (typeof Module !== 'undefined' && typeof Module.ccall === 'function') {
-      const handled = Module.ccall('on_web_symbol_key', 'number', ['string'], [e.key]);
-      if (handled) {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-      }
-    }
-  }, true);
-})();
-</script>
 </body>
 </html>
