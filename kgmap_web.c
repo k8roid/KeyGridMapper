@@ -2490,7 +2490,7 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
     } else {
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "壁/2打: Shift+矢 / d扉 o一通 i格子 c流床 -> 矢");
+            snprintf(line, sizeof(line), "壁/2打: ｼﾌﾄ+矢印 / d扉 o一通 i格子 cｺﾝﾍﾞｱ -> 矢印");
         } else {
             snprintf(line, sizeof(line), "Wall/2-Touch: Shift+Arr / d o i c -> Arr");
         }
@@ -2833,7 +2833,7 @@ void render(SDL_Renderer *ren) {
             "上/下 / 左/右 : 前進/後退 / 左旋回/右旋回",
             "n / v / t     : すり抜け / 自動踏破 / 転送計測",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c -> 矢 : 扉(隠)/一方(反転)/格子/コンベア",
+            "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
             "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
@@ -2872,7 +2872,7 @@ void render(SDL_Renderer *ren) {
             "[俯瞰モード操作] (9: 主観モード)",
             "矢印キー      : カーソル移動 (端ループ)",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c -> 矢 : 扉(隠)/一方(反転)/格子/コンベア",
+            "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
             "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
