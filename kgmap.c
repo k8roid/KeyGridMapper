@@ -3208,10 +3208,12 @@ void render(SDL_Renderer *ren) {
         if (fp_h > max_fp_h) fp_h = max_fp_h;
         render_first_person_view(ren, sx, sy, panel_w, fp_h);
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
+        int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
-            "[1st-Person Keys] (Tab: 3D View)",
+            "[1st-Person Keys] (Tab: Back to 3D)",
             "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
-            "n / v / t     : NoClip / AutoVisit / Teleport",
+            "n / v         : NoClip / AutoVisit",
+            "t             : Measure Teleport (Fwd/Side/Flr)",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
@@ -3219,16 +3221,17 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
-            "1 / 2 / 3     : Lang / Name / Map Size",
+            "1 / 2 / 3     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9 / 0 : Theme/Reset/Over/Full",
+            "7 / 8 / 9 / 0 : Theme / Reset / Over / Full",
             "Esc           : Cancel / Quit",
             NULL
         };
         const char *help_fp_ja[] = {
             "[主観モード操作] (Tab: 3D画面へ戻る)",
             "上/下 / 左/右 : 前進/後退 / 左旋回/右旋回",
-            "n / v / t     : すり抜け / 自動踏破 / 転送計測",
+            "n / v         : 壁すり抜け / 移動時に自動踏破",
+            "t             : テレポート先の相対座標・階差を計測",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
@@ -3236,19 +3239,20 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
-            "1 / 2 / 3     : 言語 / 名変更 / サイズ",
-            "4 / 5 / 6     : 別名保存 / 保存 / 読込",
-            "7 / 8 / 9 / 0 : 色切替/初期化/俯瞰/全画面",
+            "1 / 2 / 3     : 言語 / ダンジョン名 / サイズ",
+            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
+            "7 / 8 / 9 / 0 : 色切替 / 初期化 / 俯瞰 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
         for (int i = 0; help[i]; i++) {
-            if (sy + line_sm > win_h - line_sm - 8) break;
-            draw_text(ren, font_sm, help[i], sx, sy, i == 0 ? th->accent_orange : th->text_sub);
+            if (sy + line_sm > help_bottom_limit) break;
+            draw_text(ren, font_xs, help[i], sx, sy, (i == 0) ? th->accent_orange : th->text_sub);
             sy += line_sm;
         }
     } else {
+        int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_en[] = {
             "[Overview Keys] (9: 1st-Person)",
             "Arrows        : Move cursor (Edge loop)",
@@ -3258,10 +3262,12 @@ void render(SDL_Renderer *ren) {
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
-            "Ctrl+z/y/c/x  : Undo/Redo/Copy/Cut (t:TP)",
-            "1 / 2 / 3     : Lang / Name / Map Size",
+            "Ctrl+z / y    : Undo / Redo",
+            "Ctrl+c / x    : Rect Copy / Rect Cut",
+            "t             : Measure Teleport (Fwd/Side/Flr)",
+            "1 / 2 / 3     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9 / 0 : Theme/Reset/1stP/Full",
+            "7 / 8 / 9 / 0 : Theme / Reset / 1stP / Full",
             "Esc           : Cancel / Quit",
             NULL
         };
@@ -3274,18 +3280,20 @@ void render(SDL_Renderer *ren) {
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
             "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
-            "Ctrl+z/y/c/x  : 戻す/やり直/複製/切取(t:転送)",
-            "1 / 2 / 3     : 言語 / 名変更 / サイズ",
-            "4 / 5 / 6     : 別名保存 / 保存 / 読込",
-            "7 / 8 / 9 / 0 : 色切替/初期化/主観/全画面",
+            "Ctrl+z / y    : 元に戻す / やり直し",
+            "Ctrl+c / x    : 矩形コピー / 矩形カット",
+            "t             : テレポート先の相対座標・階差を計測",
+            "1 / 2 / 3     : 言語 / ダンジョン名 / サイズ",
+            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
+            "7 / 8 / 9 / 0 : 色切替 / 初期化 / 主観 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
         };
 
         const char **help = (ui_lang == LANG_JA) ? help_ja : help_en;
         for (int i = 0; help[i]; i++) {
-            if (sy + line_sm > win_h - line_sm - 8) break;
-            draw_text(ren, font_sm, help[i], sx, sy, i == 0 ? th->text_main : th->text_sub);
+            if (sy + line_sm > help_bottom_limit) break;
+            draw_text(ren, font_xs, help[i], sx, sy, (i == 0) ? th->accent_green : th->text_sub);
             sy += line_sm;
         }
     }
