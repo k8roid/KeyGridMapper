@@ -111,7 +111,7 @@ enum {
     TILE_ELEVATOR,   /* f: エレベーター */
     TILE_WARP,       /* w: ワープ */
     TILE_DARK,       /* d: ダークゾーン */
-    TILE_SPINNER,    /* @: 回転床 */
+    TILE_SPINNER,    /* r: 回転床 */
     TILE_PIT,        /* p: ピット */
     TILE_ANTIMAGIC,  /* a: 魔法禁止 */
     TILE_SWITCH,     /* s: スイッチ */
@@ -397,7 +397,7 @@ static const char *TILE_NAMES_EN[] = {
     "Elevator (f)",
     "Warp (w)",
     "Dark Zone (z)",
-    "Spinner (@)",
+    "Spinner (r)",
     "Pit (p)",
     "Anti-Magic (a)",
     "Switch (s)",
@@ -419,7 +419,7 @@ static const char *TILE_NAMES_JA[] = {
     "エレベーター (f)",
     "ワープ (w)",
     "ダークゾーン (z)",
-    "回転床 (@)",
+    "回転床 (r)",
     "ピット (p)",
     "魔法禁止 (a)",
     "スイッチ (s)",
@@ -1311,9 +1311,55 @@ static void step_forward(int delta) {
     }
 }
 
+static TTF_Font *get_shrunk_font_cached(int ptsize) {
+    static int cached_pt[16];
+    static TTF_Font *cached_font[16];
+    static int cache_count = 0;
+    if (ptsize < 8) ptsize = 8;
+    for (int i = 0; i < cache_count; i++) {
+        if (cached_pt[i] == ptsize) return cached_font[i];
+    }
+    TTF_Font *nf = open_best_font(ptsize);
+    if (nf && cache_count < 16) {
+        cached_pt[cache_count] = ptsize;
+        cached_font[cache_count] = nf;
+        cache_count++;
+    }
+    return nf;
+}
+
 void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SDL_Color col) {
     if (!f || !str || !str[0]) return;
-    SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
+    int out_w = 0, out_h = 0;
+    SDL_GetRendererOutputSize(ren, &out_w, &out_h);
+    int max_w = (out_w > x + 12) ? (out_w - x - 6) : 0;
+
+    TTF_Font *use_f = f;
+    int txt_w = 0, txt_h = 0;
+    if (max_w > 0 && TTF_SizeUTF8(f, str, &txt_w, &txt_h) == 0 && txt_w > max_w) {
+        int orig_pt = TTF_FontHeight(f);
+        if (orig_pt > 8) {
+            int target_pt = (orig_pt * max_w) / txt_w;
+            if (target_pt >= orig_pt) target_pt = orig_pt - 1;
+            if (target_pt < 8) target_pt = 8;
+            while (target_pt >= 8) {
+                TTF_Font *cand = get_shrunk_font_cached(target_pt);
+                if (!cand) break;
+                int cw = 0, ch = 0;
+                if (TTF_SizeUTF8(cand, str, &cw, &ch) == 0 && cw <= max_w) {
+                    use_f = cand;
+                    break;
+                }
+                if (target_pt == 8) {
+                    use_f = cand;
+                    break;
+                }
+                target_pt--;
+            }
+        }
+    }
+
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(use_f, str, col);
     if (!surf) return;
     SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
     if (tex) {
@@ -2819,7 +2865,7 @@ void render(SDL_Renderer *ren) {
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r @ a s m : Warp/Dark/Rock/Spin/Anti/Sw/Msg",
+            "w z r a s m   : Warp/Dark/Rock+Spin/Anti/Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2836,7 +2882,7 @@ void render(SDL_Renderer *ren) {
             "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
+            "w z r a s m   : ワープ/暗闇/石+回転/禁呪/SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -2859,7 +2905,7 @@ void render(SDL_Renderer *ren) {
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r @ a s m : Warp/Dark/Rock/Spin/Anti/Sw/Msg",
+            "w z r a s m   : Warp/Dark/Rock+Spin/Anti/Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z/y / t  : Undo / Redo / Teleport",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2875,7 +2921,7 @@ void render(SDL_Renderer *ren) {
             "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r @ a s m : ワープ/暗闇/石/回転/禁呪/SW/Msg",
+            "w z r a s m   : ワープ/暗闇/石+回転/禁呪/SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z/y / t  : 戻す / やり直し / 転送計測",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -3341,9 +3387,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_2:
                     case SDLK_KP_2:
-                        if (shift) {
-                            toggle_floor_tile(TILE_SPINNER);
-                        } else {
+                        {
                             snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
                             composition_buf[0] = '\0';
                             input_mode = INPUT_DUNGEON_NAME;
@@ -3469,10 +3513,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (!shift) toggle_floor_tile(TILE_DARK);
                         break;
                     case SDLK_r:
-                        if (!shift) toggle_floor_tile(TILE_ROCK);
-                        break;
-                    case SDLK_AT:
-                        toggle_floor_tile(TILE_SPINNER);
+                        if (!shift) {
+                            const uint8_t seq[] = { TILE_ROCK, TILE_SPINNER };
+                            cycle_floor_tiles(seq, 2);
+                        }
                         break;
                     case SDLK_a:
                         toggle_floor_tile(TILE_ANTIMAGIC);

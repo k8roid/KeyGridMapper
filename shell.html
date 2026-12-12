@@ -224,12 +224,25 @@
     }, true);
   
     // 画面リサイズ・全画面切替時に #canvas-wrap の実サイズへ SDL2 キャンバスを同期
+    function kgmResetOrientationAndSync() {
+      var c = document.getElementById('canvas');
+      if (c) {
+        c.style.width = '100%';
+        c.style.height = '100%';
+      }
+      requestAnimationFrame(kgmSyncCanvasSize);
+      setTimeout(kgmSyncCanvasSize, 60);
+      setTimeout(kgmSyncCanvasSize, 180);
+    }
+    window.kgmResetOrientationAndSync = kgmResetOrientationAndSync;
+
     function kgmSyncCanvasSize() {
       var wrap = document.getElementById('canvas-wrap');
       if (!wrap) return;
+      var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
       var rect = wrap.getBoundingClientRect();
-      var w = Math.floor(rect.width);
-      var h = Math.floor(rect.height);
+      var w = Math.floor(isFs ? (window.innerWidth || rect.width) : rect.width);
+      var h = Math.floor(isFs ? (window.innerHeight || rect.height) : rect.height);
       var c = document.getElementById('canvas');
       if (w > 0 && h > 0 && typeof Module !== 'undefined') {
         if (Module.setCanvasSize) Module.setCanvasSize(w, h);
