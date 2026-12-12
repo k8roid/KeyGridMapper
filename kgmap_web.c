@@ -2412,9 +2412,13 @@ void render(SDL_Renderer *ren) {
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
     TTF_Font *ax_font = (cell_px >= loaded_font_base + 4 && font_sm) ? font_sm : font_xs;
-    SDL_Color axis_hi = warp_select_mode
-        ? th->accent_yellow
-        : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green);
+    SDL_Color axis_hi = (clip_mode == CLIP_SELECT)
+        ? (clip_is_cut ? th->accent_orange : th->accent_cyan)
+        : ((clip_mode == CLIP_PASTE)
+            ? (clip_is_cut ? th->accent_orange : th->accent_yellow)
+            : (warp_select_mode
+                ? th->accent_yellow
+                : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green)));
     for (int i = 0; i < sz; i++) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
@@ -2623,13 +2627,17 @@ void render(SDL_Renderer *ren) {
 
     const char *mode_tag = header_adjust_mode
         ? (ui_lang == LANG_JA ? "ヘッダー調整" : "HdrAdj")
-        : (warp_select_mode
-        ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
-        : (tp_mode
-            ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
-            : ((view_mode == MODE_FIRSTPERSON)
-                ? (ui_lang == LANG_JA ? "主観" : "1stP")
-                : (ui_lang == LANG_JA ? "俯瞰" : "Over"))));
+        : ((clip_mode == CLIP_SELECT)
+            ? (ui_lang == LANG_JA ? "範囲選択" : "Select")
+            : ((clip_mode == CLIP_PASTE)
+                ? (clip_is_cut ? (ui_lang == LANG_JA ? "移動貼付" : "CutPaste") : (ui_lang == LANG_JA ? "複製貼付" : "CopyPaste"))
+                : (warp_select_mode
+                    ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
+                    : (tp_mode
+                        ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
+                        : ((view_mode == MODE_FIRSTPERSON)
+                            ? (ui_lang == LANG_JA ? "主観" : "1stP")
+                            : (ui_lang == LANG_JA ? "俯瞰" : "Over"))))));
 
     if (!portrait) {
         snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
@@ -2649,7 +2657,29 @@ void render(SDL_Renderer *ren) {
 
     if (portrait) {
         SDL_Color pos_col = th->accent_green;
-        if (warp_select_mode) {
+        if (clip_mode == CLIP_SELECT) {
+            pos_col = clip_is_cut ? th->accent_orange : th->accent_cyan;
+            int sw = ((clip_x1 > map.cx) ? (clip_x1 - map.cx) : (map.cx - clip_x1)) + 1;
+            int sh = ((clip_y1 > map.cy) ? (clip_y1 - map.cy) : (map.cy - clip_y1)) + 1;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF %s選択:(E%02d,N%02d)-(E%02d,N%02d) [%dx%d]",
+                         f + 1, clip_is_cut ? "切取" : "複製", clip_x1, clip_y1, map.cx, map.cy, sw, sh);
+            } else {
+                snprintf(line, sizeof(line), "B%dF %sSel:(E%02d,N%02d)-(E%02d,N%02d) [%dx%d]",
+                         f + 1, clip_is_cut ? "Cut" : "Copy", clip_x1, clip_y1, map.cx, map.cy, sw, sh);
+            }
+        } else if (clip_mode == CLIP_PASTE) {
+            pos_col = clip_is_cut ? th->accent_orange : th->accent_yellow;
+            int rw = 0, rh = 0;
+            get_clip_rotated_dims(&rw, &rh);
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "B%dF 貼付先:(E%02d,N%02d) [%dx%d / %d度]",
+                         f + 1, map.cx, map.cy, rw, rh, clip_rot * 90);
+            } else {
+                snprintf(line, sizeof(line), "B%dF Paste:(E%02d,N%02d) [%dx%d / %ddeg]",
+                         f + 1, map.cx, map.cy, rw, rh, clip_rot * 90);
+            }
+        } else if (warp_select_mode) {
             pos_col = th->accent_yellow;
             if (ui_lang == LANG_JA) {
                 snprintf(line, sizeof(line), "B%dF ワープ先:(E%02d,N%02d) [元:E%02d,N%02d]",
@@ -2694,7 +2724,29 @@ void render(SDL_Renderer *ren) {
         }
         draw_text(ren, font_md, line, sx, sy, th->text_main); sy += line_md;
 
-        if (warp_select_mode) {
+        if (clip_mode == CLIP_SELECT) {
+            int sw = ((clip_x1 > map.cx) ? (clip_x1 - map.cx) : (map.cx - clip_x1)) + 1;
+            int sh = ((clip_y1 > map.cy) ? (clip_y1 - map.cy) : (map.cy - clip_y1)) + 1;
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "%s選択: (E%02d,N%02d)-(E%02d,N%02d) [%dx%d]",
+                         clip_is_cut ? "切取" : "複製", clip_x1, clip_y1, map.cx, map.cy, sw, sh);
+            } else {
+                snprintf(line, sizeof(line), "%sSel: (E%02d,N%02d)-(E%02d,N%02d) [%dx%d]",
+                         clip_is_cut ? "Cut" : "Copy", clip_x1, clip_y1, map.cx, map.cy, sw, sh);
+            }
+            draw_text(ren, font_md, line, sx, sy, clip_is_cut ? th->accent_orange : th->accent_cyan);
+        } else if (clip_mode == CLIP_PASTE) {
+            int rw = 0, rh = 0;
+            get_clip_rotated_dims(&rw, &rh);
+            if (ui_lang == LANG_JA) {
+                snprintf(line, sizeof(line), "貼付先: (E%02d, N%02d) [%dx%d / 回転:%d度]",
+                         map.cx, map.cy, rw, rh, clip_rot * 90);
+            } else {
+                snprintf(line, sizeof(line), "Paste : (E%02d, N%02d) [%dx%d / Rot:%ddeg]",
+                         map.cx, map.cy, rw, rh, clip_rot * 90);
+            }
+            draw_text(ren, font_md, line, sx, sy, clip_is_cut ? th->accent_orange : th->accent_yellow);
+        } else if (warp_select_mode) {
             if (ui_lang == LANG_JA) {
                 snprintf(line, sizeof(line), "ワープ先: (E%02d, N%02d) [元:E%02d,N%02d]",
                          map.cx, map.cy, warp_orig_x, warp_orig_y);
@@ -2752,7 +2804,17 @@ void render(SDL_Renderer *ren) {
     }
     draw_text(ren, font_sm, line, sx, sy, th->text_main); sy += line_sm;
 
-    if (warp_select_mode) {
+    if (clip_mode == CLIP_SELECT) {
+        const char *cs_hint = (ui_lang == LANG_JA)
+            ? "★ 矢印キー: 選択範囲変更 / Enter: 決定 / Esc: 取消"
+            : "* Arrows: Resize selection / Enter: Confirm / Esc: Cancel";
+        draw_text(ren, font_sm, cs_hint, sx, sy, clip_is_cut ? th->accent_orange : th->accent_cyan);
+    } else if (clip_mode == CLIP_PASTE) {
+        const char *cp_hint = (ui_lang == LANG_JA)
+            ? "★ 矢印: 位置 / l,r: 90度回転 / Enter: 貼付 / Esc: 取消"
+            : "* Arrows: Move / l,r: Rotate 90 / Enter: Paste / Esc: Cancel";
+        draw_text(ren, font_sm, cp_hint, sx, sy, clip_is_cut ? th->accent_orange : th->accent_yellow);
+    } else if (warp_select_mode) {
         const char *ws_hint = (ui_lang == LANG_JA)
             ? "ワープ先選択: 矢印で移動 / Enter:確定 / Esc,w:取消 (階層ロック)"
             : "Warp Select: Arrows / Enter:OK / Esc,w:Cancel (Floor locked)";
@@ -2792,6 +2854,10 @@ void render(SDL_Renderer *ren) {
         border_col = th->accent_cyan;
     } else if (input_mode != INPUT_NONE) {
         border_col = th->accent_green;
+    } else if (clip_mode == CLIP_SELECT) {
+        border_col = clip_is_cut ? th->accent_orange : th->accent_cyan;
+    } else if (clip_mode == CLIP_PASTE) {
+        border_col = clip_is_cut ? th->accent_orange : th->accent_yellow;
     } else if (warp_select_mode) {
         border_col = th->accent_yellow;
     } else if (tp_mode) {
@@ -2950,6 +3016,56 @@ void render(SDL_Renderer *ren) {
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
+    } else if (clip_mode == CLIP_SELECT) {
+        const char *cs_title = (ui_lang == LANG_JA)
+            ? (clip_is_cut ? "[矩形カット範囲の選択中]" : "[矩形コピー範囲の選択中]")
+            : (clip_is_cut ? "[Select Cut Rectangle]" : "[Select Copy Rectangle]");
+        draw_text(ren, font_sm, cs_title, sx, sy, clip_is_cut ? th->accent_orange : th->accent_cyan);
+        sy += line_sm + 4;
+
+        const char *cs_lines_ja[] = {
+            "・矢印キー : 選択範囲の大きさを変更",
+            "・Enter    : 範囲を決定して貼り付け先選択へ",
+            "・Esc      : 範囲選択をキャンセル",
+            NULL
+        };
+        const char *cs_lines_en[] = {
+            "- Arrows   : Change selection range",
+            "- Enter    : Confirm range & choose paste pos",
+            "- Esc      : Cancel selection",
+            NULL
+        };
+        const char **cs_lines = (ui_lang == LANG_JA) ? cs_lines_ja : cs_lines_en;
+        for (int i = 0; cs_lines[i]; i++) {
+            draw_text(ren, font_xs, cs_lines[i], sx, sy, th->text_main);
+            sy += line_sm;
+        }
+    } else if (clip_mode == CLIP_PASTE) {
+        const char *cp_title = (ui_lang == LANG_JA)
+            ? "[貼り付け先の選択中 (l / r で回転)]"
+            : "[Select Paste Position (l / r to Rotate)]";
+        draw_text(ren, font_sm, cp_title, sx, sy, clip_is_cut ? th->accent_orange : th->accent_yellow);
+        sy += line_sm + 4;
+
+        const char *cp_lines_ja[] = {
+            "・矢印キー : 貼り付け位置を移動 (端ループ対応)",
+            "・l / r    : 反時計回り / 時計回りに90度回転",
+            "・Enter    : この位置に貼り付けを実行",
+            "・Esc      : 貼り付けをキャンセル",
+            NULL
+        };
+        const char *cp_lines_en[] = {
+            "- Arrows   : Move paste target (Edge loop)",
+            "- l / r    : Rotate 90 deg CCW / CW",
+            "- Enter    : Execute paste here",
+            "- Esc      : Cancel paste",
+            NULL
+        };
+        const char **cp_lines = (ui_lang == LANG_JA) ? cp_lines_ja : cp_lines_en;
+        for (int i = 0; cp_lines[i]; i++) {
+            draw_text(ren, font_xs, cp_lines[i], sx, sy, th->text_main);
+            sy += line_sm;
+        }
     } else if (warp_select_mode) {
         const char *ws_title = (ui_lang == LANG_JA)
             ? "[ワープ先座標の選択 (同一階層限定)]"
