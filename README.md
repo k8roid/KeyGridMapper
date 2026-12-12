@@ -2,7 +2,7 @@
 
 キーボード操作のみで高速にマッピングできる、3DダンジョンRPG向けの2D/3Dグリッドマッパーです。
 
-俯瞰（2D）と主観（3Dワイヤーフレーム／ポリゴン）の即時切り替え、2タッチでの特殊壁配置、テレポーテーション相対座標計算、日本語メモ入力に対応しています。
+俯瞰（2D）と主観（3Dワイヤーフレーム／ポリゴン）の即時切り替え、2タッチでの特殊壁配置、テレポーテーション相対座標・階差計測、矩形コピー／カット＆90度回転貼り付け、日本語メモ入力に対応しています。
 
 ## 🎯 開発目的
 
@@ -14,7 +14,7 @@ Linux化したポメラ（Pomera DM250）やスマートフォンなど、画面
 
 インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、画面上部のボタンから `.kgm` ファイルのインポート／エクスポートにも対応しています。また、`0` キーで **通常表示 ↔ 全画面表示** を切り替えでき、`h` キーから上部ヘッダーの高さ・上部余白（`-60px`〜`+160px`）を端末のカメラホールやノッチに合わせて微調整できます（調整したヘッダー余白・カラーテーマ・表示言語はブラウザの `localStorage` に自動保存されます）。スマートフォンの縦画面では上下分割レイアウトへ自動で切り替わります。
 
-* **公開URL:** https://k8roid.github.io/KeyGridMapper/
+- **公開URL:** [https://k8roid.github.io/KeyGridMapper/](https://k8roid.github.io/KeyGridMapper/)
 
 ## 📦 ファイル構成
 
@@ -45,7 +45,7 @@ KeyGridMapper/
 ```bash
 git clone --depth 1 -c http.version=HTTP/1.1 https://github.com/k8roid/KeyGridMapper.git
 cd KeyGridMapper
-gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
+gcc -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
 ```
 
 **起動方法（X11 環境上から実行）:**
@@ -60,7 +60,7 @@ gcc -O2 kgmap.c -o kgmap $(sdl2-config --cflags --libs) -lSDL2_ttf
 
 ```bash
 mkdir -p ~/.local/share/applications
-cat << EOF > ~/.local/share/applications/keygridmapper.desktop
+cat << 'DESKTOP' > ~/.local/share/applications/keygridmapper.desktop
 [Desktop Entry]
 Type=Application
 Name=KeyGridMapper
@@ -70,7 +70,7 @@ Path=$HOME/src/KeyGridMapper
 Icon=applications-games
 Terminal=false
 Categories=Game;Utility;
-EOF
+DESKTOP
 chmod +x ~/.local/share/applications/keygridmapper.desktop
 update-desktop-database ~/.local/share/applications 2>/dev/null || true
 ```
@@ -79,7 +79,7 @@ update-desktop-database ~/.local/share/applications 2>/dev/null || true
 
 ```bash
 pacman -S --noconfirm mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-SDL2 mingw-w64-ucrt-x86_64-SDL2_ttf
-gcc -O2 kgmap.c -o kgmap.exe $(sdl2-config --cflags --libs) -lSDL2_ttf -mwindows
+gcc -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 kgmap.c -o kgmap.exe $(sdl2-config --cflags --libs) -lSDL2_ttf -mwindows
 ```
 
 ## 🚀 Web版のビルドとデプロイ (Emscripten)
@@ -152,9 +152,9 @@ emcc -O1 kgmap_web.c -o index.html \
 | キー | 機能 |
 | :--- | :--- |
 | `Enter` | 現在セルのメモを編集（日本語入力対応） |
-| `t` | **テレポーテーション計測モード**（起点からの相対座標・未踏破警告を表示） |
+| `t` | **テレポーテーション計測モード**（起点からテレポート先の座標・階差を計測し、未踏破セルへの着地警告を表示） |
 | `Ctrl` + `z` / `Ctrl` + `y` | 元に戻す (Undo) / やり直す (Redo) |
-| `Ctrl` + `c` / `Ctrl` + `x` | 矩形範囲選択（コピー / カット）→ `矢印` で範囲選択、`Enter` で確定後に貼り付け位置選択へ自動遷移（貼付中は `l`/`r` で90度回転・マップ端ループ対応、`Enter` で貼付実行） |
+| `Ctrl` + `c` / `Ctrl` + `x` | 矩形範囲選択（コピー / カット）→ `矢印` で範囲選択（マップ端ループ対応）、`Enter` で確定後に貼り付け位置選択へ自動遷移（貼付中は `l`/`r` で90度回転・壁方位および範囲内ワープ先の相対再計算対応、`Enter` で貼付実行） |
 | `1` | 表示言語の切替（日本語 / English） |
 | `2` | ダンジョン名の編集 |
 | `3` | マップサイズの変更 (`16x16` / `20x20` / `24x24`) |
@@ -169,4 +169,4 @@ emcc -O1 kgmap_web.c -o index.html \
 ## License
 
 - **Source Code (`kgmap.c`, `kgmap_web.c`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
-- **Bundled Fonts (`localfont.ttf`, `webfont.ttf`)**: Modified versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic), licensed under the [SIL Open Font License 1.1](OFL.txt).
+- **Bundled Fonts (`localfont.ttf`, `webfont.ttf`)**: Custom versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with small-size hinting adjustments applied to `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt).
