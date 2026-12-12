@@ -2831,15 +2831,7 @@ void render(SDL_Renderer *ren) {
             snprintf(line, sizeof(line), "Pending: %s -> Arrow", PENDING_NAMES_EN[pending_wall]);
         }
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
-    } else {
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "壁/2打: ｼﾌﾄ+矢印 / d扉 o一通 i格子 cｺﾝﾍﾞｱ -> 矢印");
-        } else {
-            snprintf(line, sizeof(line), "Wall/2-Touch: Shift+Arr / d o i c -> Arr");
-        }
-        draw_text(ren, font_sm, line, sx, sy, th->accent_yellow);
     }
-    sy += line_sm + 2;
 
     /* 入力・確認・メモ表示ボックス */
     int box_h = line_sm * 2 + 8;
