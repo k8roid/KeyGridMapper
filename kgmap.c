@@ -301,6 +301,181 @@ static int warp_orig_x = 0;
 static int warp_orig_y = 0;
 static int confirm_warp_x = 0;
 static int confirm_warp_y = 0;
+
+/* 矩形コピー・カット・ペースト用ステート */
+enum { CLIP_NONE = 0, CLIP_SELECT = 1, CLIP_PASTE = 2 };
+static int clip_mode = CLIP_NONE;
+static bool clip_is_cut = false;
+static int clip_orig_f = 0;
+static int clip_x1 = 0, clip_y1 = 0;
+static int clip_w = 0, clip_h = 0;
+static int clip_rot = 0; /* 0:0度, 1:時計回り90度, 2:180度, 3:反時計回り90度 */
+static Cell clip_cells[24][24];
+static WarpDest clip_warps[24][24];
+
+static int wrap_coord(int v, int sz) {
+    int r = v % sz;
+    return (r < 0) ? (r + sz) : r;
+}
+
+static uint8_t rotate_wall_dir_cw(uint8_t w, int dir_from, int dir_to) {
+    if (w != WALL_ONEWAY_POS && w != WALL_ONEWAY_NEG) return w;
+    /* POS: N(0)またはE(1)向き通過可, NEG: S(2)またはW(3)向き通過可 */
+    bool pos_from = (dir_from == 0 || dir_from == 1);
+    bool pos_to   = (dir_to == 0 || dir_to == 1);
+    if (pos_from == pos_to) return w;
+    return (w == WALL_ONEWAY_POS) ? WALL_ONEWAY_NEG : WALL_ONEWAY_POS;
+}
+
+static uint8_t rotate_tile_cw(uint8_t t) {
+    switch (t) {
+        case TILE_CONV_N: return TILE_CONV_E;
+        case TILE_CONV_E: return TILE_CONV_S;
+        case TILE_CONV_S: return TILE_CONV_W;
+        case TILE_CONV_W: return TILE_CONV_N;
+        default: return t;
+    }
+}
+
+static void get_clip_rotated_dims(int *rw, int *rh) {
+    if (clip_rot % 2 == 0) {
+        *rw = clip_w;
+        *rh = clip_h;
+    } else {
+        *rw = clip_h;
+        *rh = clip_w;
+    }
+}
+
+static void get_clip_rotated_cell(int rdx, int rdy, Cell *out_c, WarpDest *out_w) {
+    int sx = 0, sy = 0;
+    if (clip_rot == 0) {
+        sx = rdx;
+        sy = rdy;
+    } else if (clip_rot == 1) {
+        /* 時計回り90度: (sx, sy) -> (sy, clip_w - 1 - sx) */
+        sx = clip_w - 1 - rdy;
+        sy = rdx;
+    } else if (clip_rot == 2) {
+        sx = clip_w - 1 - rdx;
+        sy = clip_h - 1 - rdy;
+    } else {
+        /* 反時計回り90度: (sx, sy) -> (clip_h - 1 - sy, sx) */
+        sx = rdy;
+        sy = clip_h - 1 - rdx;
+    }
+    Cell c = clip_cells[sy][sx];
+    WarpDest w = clip_warps[sy][sx];
+    for (int step = 0; step < clip_rot; step++) {
+        uint8_t old_n = c.n, old_e = c.e, old_s = c.s, old_w = c.w;
+        c.n = rotate_wall_dir_cw(old_w, 3, 0);
+        c.e = rotate_wall_dir_cw(old_n, 0, 1);
+        c.s = rotate_wall_dir_cw(old_e, 1, 2);
+        c.w = rotate_wall_dir_cw(old_s, 2, 3);
+        c.tile = rotate_tile_cw(c.tile);
+    }
+    *out_c = c;
+    *out_w = w;
+}
+
+static void capture_clip_rect(int f, int ax, int ay, int bx, int by) {
+    int x0 = (ax < bx) ? ax : bx;
+    int x1 = (ax > bx) ? ax : bx;
+    int y0 = (ay < by) ? ay : by;
+    int y1 = (ay > by) ? ay : by;
+    clip_orig_f = f;
+    clip_x1 = x0;
+    clip_y1 = y0;
+    clip_w = x1 - x0 + 1;
+    clip_h = y1 - y0 + 1;
+    clip_rot = 0;
+    for (int dy = 0; dy < clip_h; dy++) {
+        for (int dx = 0; dx < clip_w; dx++) {
+            clip_cells[dy][dx] = map.grid[f][y0 + dy][x0 + dx];
+            clip_warps[dy][dx] = map.warps[f][y0 + dy][x0 + dx];
+        }
+    }
+}
+
+static void history_push(void);
+
+static void apply_clip_paste(int f, int base_x, int base_y) {
+    int sz = map.size;
+    int rw = 0, rh = 0;
+    get_clip_rotated_dims(&rw, &rh);
+
+    history_push();
+
+    /* カット時は元範囲を完全消去（同一階層に限り消去） */
+    if (clip_is_cut) {
+        for (int dy = 0; dy < clip_h; dy++) {
+            for (int dx = 0; dx < clip_w; dx++) {
+                int ox_c = clip_x1 + dx;
+                int oy_c = clip_y1 + dy;
+                memset(&map.grid[clip_orig_f][oy_c][ox_c], 0, sizeof(Cell));
+                memset(&map.warps[clip_orig_f][oy_c][ox_c], 0, sizeof(WarpDest));
+                int ny_n = wrap_coord(oy_c + 1, sz);
+                int ny_s = wrap_coord(oy_c - 1, sz);
+                int nx_w = wrap_coord(ox_c - 1, sz);
+                int nx_e = wrap_coord(ox_c + 1, sz);
+                map.grid[clip_orig_f][ny_n][ox_c].s = WALL_NONE;
+                map.grid[clip_orig_f][ny_s][ox_c].n = WALL_NONE;
+                map.grid[clip_orig_f][oy_c][nx_w].e = WALL_NONE;
+                map.grid[clip_orig_f][oy_c][nx_e].w = WALL_NONE;
+            }
+        }
+    }
+
+    /* マップ端ループ対応で貼り付け＋外周壁の両面同期 */
+    for (int rdy = 0; rdy < rh; rdy++) {
+        for (int rdx = 0; rdx < rw; rdx++) {
+            int tx = wrap_coord(base_x + rdx, sz);
+            int ty = wrap_coord(base_y + rdy, sz);
+            Cell rc;
+            WarpDest rwd;
+            get_clip_rotated_cell(rdx, rdy, &rc, &rwd);
+            map.grid[f][ty][tx] = rc;
+            if (rc.tile == TILE_WARP && rwd.active) {
+                /* ワープ先座標も移動・回転差分に合わせてループ補正 */
+                int odx = (int)rwd.dest_x - clip_x1;
+                int ody = (int)rwd.dest_y - clip_y1;
+                int nrdx = odx, nrdy = ody;
+                if (clip_rot == 1) {
+                    nrdx = ody;
+                    nrdy = clip_w - 1 - odx;
+                } else if (clip_rot == 2) {
+                    nrdx = clip_w - 1 - odx;
+                    nrdy = clip_h - 1 - ody;
+                } else if (clip_rot == 3) {
+                    nrdx = clip_h - 1 - ody;
+                    nrdy = odx;
+                }
+                rwd.dest_x = (uint8_t)wrap_coord(base_x + nrdx, sz);
+                rwd.dest_y = (uint8_t)wrap_coord(base_y + nrdy, sz);
+                map.warps[f][ty][tx] = rwd;
+            } else {
+                memset(&map.warps[f][ty][tx], 0, sizeof(WarpDest));
+            }
+        }
+    }
+
+    /* 貼り付け領域の外周壁を隣接セル側と両面同期 */
+    for (int rdy = 0; rdy < rh; rdy++) {
+        for (int rdx = 0; rdx < rw; rdx++) {
+            int tx = wrap_coord(base_x + rdx, sz);
+            int ty = wrap_coord(base_y + rdy, sz);
+            Cell *tc = &map.grid[f][ty][tx];
+            int ny_n = wrap_coord(ty + 1, sz);
+            int ny_s = wrap_coord(ty - 1, sz);
+            int nx_w = wrap_coord(tx - 1, sz);
+            int nx_e = wrap_coord(tx + 1, sz);
+            map.grid[f][ny_n][tx].s = rotate_wall_dir_cw(tc->n, 0, 2);
+            map.grid[f][ny_s][tx].n = rotate_wall_dir_cw(tc->s, 2, 0);
+            map.grid[f][ty][nx_w].e = rotate_wall_dir_cw(tc->w, 3, 1);
+            map.grid[f][ty][nx_e].w = rotate_wall_dir_cw(tc->e, 1, 3);
+        }
+    }
+}
 static char current_file[512] = DEFAULT_FILENAME;
 static char status_msg[256] = "Ready";
 static int input_mode = INPUT_NONE;
@@ -2354,6 +2529,70 @@ void render(SDL_Renderer *ren) {
         SDL_RenderDrawRect(ren, &orig_r);
     }
 
+    /* 矩形選択・貼り付けプレビュー描画 */
+    if (clip_mode == CLIP_SELECT) {
+        int x0 = (clip_x1 < map.cx) ? clip_x1 : map.cx;
+        int x1 = (clip_x1 > map.cx) ? clip_x1 : map.cx;
+        int y0 = (clip_y1 < map.cy) ? clip_y1 : map.cy;
+        int y1 = (clip_y1 > map.cy) ? clip_y1 : map.cy;
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_Color sc = clip_is_cut ? th->accent_orange : th->accent_cyan;
+        SDL_SetRenderDrawColor(ren, sc.r, sc.g, sc.b, 55);
+        for (int yy = y0; yy <= y1; yy++) {
+            for (int xx = x0; xx <= x1; xx++) {
+                SDL_Rect sr = {ox + xx * cell_px + 1, oy + (sz - 1 - yy) * cell_px + 1, cell_px - 2, cell_px - 2};
+                SDL_RenderFillRect(ren, &sr);
+            }
+        }
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        int rx = ox + x0 * cell_px;
+        int ry = oy + (sz - 1 - y1) * cell_px;
+        int rw_px = (x1 - x0 + 1) * cell_px;
+        int rh_px = (y1 - y0 + 1) * cell_px;
+        SDL_SetRenderDrawColor(ren, sc.r, sc.g, sc.b, 255);
+        SDL_Rect br1 = {rx + 1, ry + 1, rw_px - 2, rh_px - 2};
+        SDL_Rect br2 = {rx + 2, ry + 2, rw_px - 4, rh_px - 4};
+        SDL_RenderDrawRect(ren, &br1);
+        SDL_RenderDrawRect(ren, &br2);
+    } else if (clip_mode == CLIP_PASTE) {
+        int rw = 0, rh = 0;
+        get_clip_rotated_dims(&rw, &rh);
+        SDL_Color pc = clip_is_cut ? th->accent_orange : th->accent_yellow;
+        for (int rdy = 0; rdy < rh; rdy++) {
+            for (int rdx = 0; rdx < rw; rdx++) {
+                int tx = wrap_coord(map.cx + rdx, sz);
+                int ty = wrap_coord(map.cy + rdy, sz);
+                int tpx = ox + tx * cell_px;
+                int tpy = oy + (sz - 1 - ty) * cell_px;
+                Cell rc;
+                WarpDest rwd;
+                get_clip_rotated_cell(rdx, rdy, &rc, &rwd);
+
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                if (rc.visited) {
+                    SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 140);
+                } else {
+                    SDL_SetRenderDrawColor(ren, pc.r, pc.g, pc.b, 48);
+                }
+                SDL_Rect fill_r = {tpx + 1, tpy + 1, cell_px - 2, cell_px - 2};
+                SDL_RenderFillRect(ren, &fill_r);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+                if (rc.tile != TILE_NONE && rc.tile < TILE_MAX) {
+                    draw_tile_sprite(ren, tpx, tpy, cell_px, rc.tile);
+                }
+                draw_wall_segment(ren, tpx, tpy, tpx + cell_px, tpy, rc.n, true, cell_px);
+                draw_wall_segment(ren, tpx, tpy + cell_px, tpx + cell_px, tpy + cell_px, rc.s, true, cell_px);
+                draw_wall_segment(ren, tpx, tpy, tpx, tpy + cell_px, rc.w, false, cell_px);
+                draw_wall_segment(ren, tpx + cell_px, tpy, tpx + cell_px, tpy + cell_px, rc.e, false, cell_px);
+
+                SDL_SetRenderDrawColor(ren, pc.r, pc.g, pc.b, 220);
+                SDL_Rect outline_r = {tpx + 1, tpy + 1, cell_px - 2, cell_px - 2};
+                SDL_RenderDrawRect(ren, &outline_r);
+            }
+        }
+    }
+
     /* カーソル描画 */
     int cur_px = ox + map.cx * cell_px;
     int cur_py = oy + (sz - 1 - map.cy) * cell_px;
@@ -2903,7 +3142,7 @@ void render(SDL_Renderer *ren) {
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
-            "Ctrl+z/y / t  : Undo / Redo / Teleport",
+            "Ctrl+z/y/c/x  : Undo/Redo/Copy/Cut (t:TP)",
             "1 / 2 / 3     : Lang / Name / Map Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9 / 0 : Theme/Reset/1stP/Full",
@@ -2919,7 +3158,7 @@ void render(SDL_Renderer *ren) {
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
             "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
-            "Ctrl+z/y / t  : 戻す / やり直し / 転送計測",
+            "Ctrl+z/y/c/x  : 戻す/やり直/複製/切取(t:転送)",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
             "4 / 5 / 6     : 別名保存 / 保存 / 読込",
             "7 / 8 / 9 / 0 : 色切替/初期化/主観/全画面",
@@ -3129,6 +3368,84 @@ static void process_event(SDL_Event *ev_ptr) {
                     utf8_pop_back(input_buf);
                 }
             }
+        } else if (clip_mode != CLIP_NONE) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                Uint16 mod = ev.key.keysym.mod;
+                bool shift = (mod & KMOD_SHIFT) != 0;
+                bool ctrl = (mod & KMOD_CTRL) != 0;
+                int sz = map.size;
+
+                if (is_modifier_key(k)) return;
+
+                if (k == SDLK_UP) {
+                    map.cy = (map.cy + 1) % sz;
+                } else if (k == SDLK_DOWN) {
+                    map.cy = (map.cy - 1 + sz) % sz;
+                } else if (k == SDLK_LEFT) {
+                    map.cx = (map.cx - 1 + sz) % sz;
+                } else if (k == SDLK_RIGHT) {
+                    map.cx = (map.cx + 1) % sz;
+                } else if (clip_mode == CLIP_SELECT) {
+                    if (ctrl && (k == SDLK_c || k == SDLK_x)) {
+                        clip_is_cut = (k == SDLK_x);
+                        capture_clip_rect(map.cur_floor, clip_x1, clip_y1, map.cx, map.cy);
+                        map.cx = clip_x1;
+                        map.cy = clip_y1;
+                        clip_mode = CLIP_PASTE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "%s (%dx%d): 矢印で位置 / l,r:90度回転 / Enter:貼付 / Esc:取消"
+                                                    : "%s (%dx%d): Arrows:Move / l,r:Rotate / Enter:Paste / Esc:Cancel",
+                                 clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"),
+                                 clip_w, clip_h);
+                    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                        capture_clip_rect(map.cur_floor, clip_x1, clip_y1, map.cx, map.cy);
+                        map.cx = clip_x1;
+                        map.cy = clip_y1;
+                        clip_mode = CLIP_PASTE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "%s (%dx%d): 矢印で位置 / l,r:90度回転 / Enter:貼付 / Esc:取消"
+                                                    : "%s (%dx%d): Arrows:Move / l,r:Rotate / Enter:Paste / Esc:Cancel",
+                                 clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"),
+                                 clip_w, clip_h);
+                    } else if (k == SDLK_ESCAPE) {
+                        clip_mode = CLIP_NONE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "範囲選択をキャンセルしました" : "Selection canceled");
+                    }
+                } else if (clip_mode == CLIP_PASTE) {
+                    if (!shift && !ctrl && k == SDLK_r) {
+                        clip_rot = (clip_rot + 1) % 4;
+                        int rw = 0, rh = 0;
+                        get_clip_rotated_dims(&rw, &rh);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "時計回り90度回転 (%dx%d) / Enter:貼付 / Esc:取消"
+                                                    : "Rotated CW 90 deg (%dx%d) / Enter:Paste / Esc:Cancel",
+                                 rw, rh);
+                    } else if (!shift && !ctrl && k == SDLK_l) {
+                        clip_rot = (clip_rot + 3) % 4;
+                        int rw = 0, rh = 0;
+                        get_clip_rotated_dims(&rw, &rh);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "反時計回り90度回転 (%dx%d) / Enter:貼付 / Esc:取消"
+                                                    : "Rotated CCW 90 deg (%dx%d) / Enter:Paste / Esc:Cancel",
+                                 rw, rh);
+                    } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                        int rw = 0, rh = 0;
+                        get_clip_rotated_dims(&rw, &rh);
+                        apply_clip_paste(map.cur_floor, map.cx, map.cy);
+                        clip_mode = CLIP_NONE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "%s貼り付け完了 (%dx%d)" : "%s pasted (%dx%d)",
+                                 clip_is_cut ? (ui_lang == LANG_JA ? "移動" : "Move") : (ui_lang == LANG_JA ? "複製" : "Copy"),
+                                 rw, rh);
+                    } else if (k == SDLK_ESCAPE) {
+                        clip_mode = CLIP_NONE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "貼り付けをキャンセルしました" : "Paste canceled");
+                    }
+                }
+            }
         } else if (warp_select_mode) {
             /* ワープ先座標選択モード (同一階層限定・俯瞰操作系・階層移動ロック) */
             if (ev.type == SDL_KEYDOWN) {
@@ -3242,6 +3559,18 @@ static void process_event(SDL_Event *ev_ptr) {
                     perform_undo();
                 } else if (k == SDLK_y) {
                     perform_redo();
+                } else if (k == SDLK_c || k == SDLK_x) {
+                    if (view_mode == MODE_OVERVIEW && !tp_mode && !warp_select_mode) {
+                        clip_mode = CLIP_SELECT;
+                        clip_is_cut = (k == SDLK_x);
+                        clip_orig_f = map.cur_floor;
+                        clip_x1 = map.cx;
+                        clip_y1 = map.cy;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "%s範囲選択: 矢印で終点移動 / Enter:確定 / Esc:取消"
+                                                    : "%s select: Arrows to resize / Enter:OK / Esc:Cancel",
+                                 clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"));
+                    }
                 }
             } else if (!shift && k == SDLK_d) {
                 toggle_pending_wall(PENDING_DOOR);

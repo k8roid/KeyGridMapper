@@ -224,6 +224,18 @@
     }, true);
   
     // 画面リサイズ・全画面切替時に #canvas-wrap の実サイズへ SDL2 キャンバスを同期
+    // kgmClipKeyGuard: Web版で Ctrl+c / Ctrl+x をブラウザに横取りさせず SDL2 へ渡す
+    window.addEventListener('keydown', function(e) {
+      var ae = document.activeElement;
+      if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+      if (e.ctrlKey && !e.altKey && !e.metaKey) {
+        var lk = (e.key || '').toLowerCase();
+        if (lk === 'c' || lk === 'x') {
+          e.preventDefault();
+        }
+      }
+    }, true);
+
     function kgmResetOrientationAndSync() {
       var c = document.getElementById('canvas');
       if (c) {
