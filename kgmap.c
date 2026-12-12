@@ -111,7 +111,7 @@ enum {
     TILE_ELEVATOR,   /* f: エレベーター */
     TILE_WARP,       /* w: ワープ */
     TILE_DARK,       /* d: ダークゾーン */
-    TILE_SPINNER,    /* r: 回転床 */
+    TILE_SPINNER,    /* s: 回転床 */
     TILE_PIT,        /* p: ピット */
     TILE_ANTIMAGIC,  /* a: 魔法禁止 */
     TILE_SWITCH,     /* s: スイッチ */
@@ -397,7 +397,7 @@ static const char *TILE_NAMES_EN[] = {
     "Elevator (f)",
     "Warp (w)",
     "Dark Zone (z)",
-    "Spinner (r)",
+    "Spinner (s)",
     "Pit (p)",
     "Anti-Magic (a)",
     "Switch (s)",
@@ -419,7 +419,7 @@ static const char *TILE_NAMES_JA[] = {
     "エレベーター (f)",
     "ワープ (w)",
     "ダークゾーン (z)",
-    "回転床 (r)",
+    "回転床 (s)",
     "ピット (p)",
     "魔法禁止 (a)",
     "スイッチ (s)",
@@ -2865,7 +2865,7 @@ void render(SDL_Renderer *ren) {
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r a s m   : Warp/Dark/Rock+Spin/Anti/Sw/Msg",
+            "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2882,7 +2882,7 @@ void render(SDL_Renderer *ren) {
             "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r a s m   : ワープ/暗闇/石+回転/禁呪/SW/Msg",
+            "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -2905,7 +2905,7 @@ void render(SDL_Renderer *ren) {
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r a s m   : Warp/Dark/Rock+Spin/Anti/Sw/Msg",
+            "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z/y / t  : Undo / Redo / Teleport",
             "1 / 2 / 3     : Lang / Name / Map Size",
@@ -2921,7 +2921,7 @@ void render(SDL_Renderer *ren) {
             "d o i c -> 矢 : 扉(隠)/一通(反転)/格子/コンベア",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r a s m   : ワープ/暗闇/石+回転/禁呪/SW/Msg",
+            "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / メモ / 消去",
             "Ctrl+z/y / t  : 戻す / やり直し / 転送計測",
             "1 / 2 / 3     : 言語 / 名変更 / サイズ",
@@ -3513,16 +3513,16 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (!shift) toggle_floor_tile(TILE_DARK);
                         break;
                     case SDLK_r:
-                        if (!shift) {
-                            const uint8_t seq[] = { TILE_ROCK, TILE_SPINNER };
-                            cycle_floor_tiles(seq, 2);
-                        }
+                        if (!shift) toggle_floor_tile(TILE_ROCK);
                         break;
                     case SDLK_a:
                         toggle_floor_tile(TILE_ANTIMAGIC);
                         break;
                     case SDLK_s:
-                        toggle_floor_tile(TILE_SWITCH);
+                        if (!shift) {
+                            const uint8_t seq[] = { TILE_SPINNER, TILE_SWITCH };
+                            cycle_floor_tiles(seq, 2);
+                        }
                         break;
                     case SDLK_m:
                         toggle_floor_tile(TILE_MSG);
