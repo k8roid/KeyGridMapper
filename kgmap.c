@@ -2668,7 +2668,7 @@ void render(SDL_Renderer *ren) {
             ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
             : ((view_mode == MODE_FIRSTPERSON)
                 ? (ui_lang == LANG_JA ? "主観" : "1stP")
-                : (ui_lang == LANG_JA ? "俯瞰" : "Over"))))));
+                : (ui_lang == LANG_JA ? "俯瞰" : "Over")))));
 
     if (!portrait) {
         snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
