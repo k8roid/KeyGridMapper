@@ -2258,11 +2258,7 @@ void render(SDL_Renderer *ren) {
             int px = ox + x * cell_px;
             Cell *c = &map.grid[f][y][x];
 
-            if (c->tile == TILE_DARK) {
-                SDL_SetRenderDrawColor(ren, th->cell_dark.r, th->cell_dark.g, th->cell_dark.b, 255);
-                SDL_Rect r = {px + 1, py + 1, cell_px - 2, cell_px - 2};
-                SDL_RenderFillRect(ren, &r);
-            } else if (c->visited) {
+            if (c->visited) {
                 SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
                 SDL_Rect r = {px + 1, py + 1, cell_px - 2, cell_px - 2};
                 SDL_RenderFillRect(ren, &r);
