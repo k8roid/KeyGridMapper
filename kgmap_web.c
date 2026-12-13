@@ -2200,7 +2200,7 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             if (kr > 6.5f) kr = 6.5f;
             int ikr = (int)(kr + 0.5f);
 
-            int kx = dx + dw - (dw * 23) / 100;
+            int kx = dx + dw - (dw * 13) / 100;
             int ky = dy + (dh * 52) / 100;
 
             /* 縦長の金属台座プレート */
@@ -2420,7 +2420,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
                 float skr = (float)door_w_abs / 11.0f;
                 if (skr < 1.5f) skr = 1.5f;
                 if (skr > 4.5f) skr = 4.5f;
-                float skx = (float)x_a + (float)(x_b - x_a) * 0.74f;
+                float skx = (float)x_a + (float)(x_b - x_a) * 0.85f;
                 float sky = (float)tm + (float)(bm - tm) * 0.52f;
                 SDL_Color sk_rim = shade_color(110, 80, 24, depth, -8);
                 SDL_Color sk_mid = shade_color(224, 182, 68, depth, 10);
