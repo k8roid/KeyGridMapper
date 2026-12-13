@@ -76,7 +76,8 @@ enum {
     INPUT_CONFIRM_QUIT,
     INPUT_SELECT_SIZE,
     INPUT_CONFIRM_WARP,
-    INPUT_CONFIRM_TP
+    INPUT_CONFIRM_TP,
+    INPUT_CHANGE_DIR
 };
 
 /* 壁種別:
@@ -893,11 +894,105 @@ static void extract_display_name(const char *filepath, char *out, size_t out_sz)
     }
 }
 
+static char custom_save_dir[512] = "";
+
+static void get_dir_config_path(char *out, size_t out_sz) {
+    char *base_path = SDL_GetBasePath();
+    if (base_path) {
+        snprintf(out, out_sz, "%skgmap_dir.cfg", base_path);
+        SDL_free(base_path);
+    } else {
+        snprintf(out, out_sz, "kgmap_dir.cfg");
+    }
+}
+
+static bool is_valid_directory(const char *path) {
+    if (!path || !path[0]) return false;
+    if (strcmp(path, ".") == 0) return true;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    return (attr != INVALID_FILE_ATTRIBUTES) && ((attr & FILE_ATTRIBUTE_DIRECTORY) != 0);
+#else
+    DIR *dp = opendir(path);
+    if (dp) {
+        closedir(dp);
+        return true;
+    }
+    return false;
+#endif
+}
+
+static void expand_dir_path(const char *raw, char *out, size_t out_sz) {
+    if (!raw || !raw[0]) {
+        snprintf(out, out_sz, ".");
+        return;
+    }
+    if (raw[0] == '~' && (raw[1] == '/' || raw[1] == '\\' || raw[1] == '\0')) {
+        const char *home = getenv("HOME");
+#ifdef _WIN32
+        if (!home || !home[0]) home = getenv("USERPROFILE");
+#endif
+        if (home && home[0]) {
+            snprintf(out, out_sz, "%s%s", home, raw + 1);
+        } else {
+            snprintf(out, out_sz, "%s", raw);
+        }
+    } else {
+        snprintf(out, out_sz, "%s", raw);
+    }
+    size_t len = strlen(out);
+    while (len > 1 && (out[len - 1] == '/' || out[len - 1] == '\\')) {
+#ifdef _WIN32
+        if (len == 3 && out[1] == ':') break;
+#endif
+        out[--len] = '\0';
+    }
+}
+
+static void save_dir_config(void) {
+    char cfg_path[1024];
+    get_dir_config_path(cfg_path, sizeof(cfg_path));
+    FILE *fp = fopen(cfg_path, "w");
+    if (!fp) return;
+    if (custom_save_dir[0] != '\0' && strcmp(custom_save_dir, ".") != 0) {
+        fprintf(fp, "%s\n", custom_save_dir);
+    }
+    fclose(fp);
+}
+
+static void load_dir_config(void) {
+    custom_save_dir[0] = '\0';
+    char cfg_path[1024];
+    get_dir_config_path(cfg_path, sizeof(cfg_path));
+    FILE *fp = fopen(cfg_path, "r");
+    if (!fp) return;
+    char line[512];
+    if (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        char expanded[512];
+        expand_dir_path(line, expanded, sizeof(expanded));
+        if (expanded[0] != '\0' && strcmp(expanded, ".") != 0) {
+            if (is_valid_directory(expanded)) {
+                snprintf(custom_save_dir, sizeof(custom_save_dir), "%s", expanded);
+            } else {
+                fclose(fp);
+                save_dir_config();
+                return;
+            }
+        }
+    }
+    fclose(fp);
+}
+
 static void get_save_dir(char *out_dir, size_t out_sz) {
 #ifdef __EMSCRIPTEN__
     snprintf(out_dir, out_sz, "/save");
 #else
-    snprintf(out_dir, out_sz, ".");
+    if (custom_save_dir[0] != '\0' && is_valid_directory(custom_save_dir)) {
+        snprintf(out_dir, out_sz, "%s", custom_save_dir);
+    } else {
+        snprintf(out_dir, out_sz, ".");
+    }
 #endif
 }
 
@@ -917,6 +1012,21 @@ static void normalize_filepath(const char *raw_name, char *out, size_t out_sz) {
     if (name[0] != '/') {
         snprintf(out, out_sz, "/save/%s", name);
         return;
+    }
+#else
+    bool has_path = (strchr(name, '/') != NULL || strchr(name, '\\') != NULL ||
+                     (isalpha((unsigned char)name[0]) && name[1] == ':'));
+    if (!has_path) {
+        char sdir[512];
+        get_save_dir(sdir, sizeof(sdir));
+        if (strcmp(sdir, ".") != 0) {
+#ifdef _WIN32
+            snprintf(out, out_sz, "%s\\%s", sdir, name);
+#else
+            snprintf(out, out_sz, "%s/%s", sdir, name);
+#endif
+            return;
+        }
     }
 #endif
     snprintf(out, out_sz, "%s", name);
@@ -3327,6 +3437,10 @@ void render(SDL_Renderer *ren) {
             prompt = (ui_lang == LANG_JA)
                 ? "読込ファイル名 (↑↓:選択 / Enter:読込 / Esc:取消):"
                 : "Load file (Up/Down:Select / Enter:OK / Esc:Cancel):";
+        } else if (input_mode == INPUT_CHANGE_DIR) {
+            prompt = (ui_lang == LANG_JA)
+                ? "保存/読込フォルダ指定 (.で初期 / Enter:確定 / Esc:取消):"
+                : "Data Folder (. for default / Enter:OK / Esc:Cancel):";
         }
         draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_green);
 
@@ -3357,10 +3471,14 @@ void render(SDL_Renderer *ren) {
     int area_h = area_bottom - sy;
 
     if (input_mode == INPUT_LOAD_AS) {
-        const char *list_hdr = (ui_lang == LANG_JA)
-            ? "[保存済みファイル一覧] (↑/↓で選択)"
-            : "[Saved Files] (Up/Down to select)";
-        draw_text(ren, font_sm, list_hdr, sx, sy, th->accent_cyan);
+        char cur_sdir[512];
+        get_save_dir(cur_sdir, sizeof(cur_sdir));
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "[保存済み一覧] フォルダ: %s", cur_sdir);
+        } else {
+            snprintf(line, sizeof(line), "[Saved Files] Dir: %s", cur_sdir);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
         sy += line_sm + 2;
 
         if (file_list_count == 0) {
@@ -3601,7 +3719,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
             "1 / 2 / 9     : Lang / Dungeon Name / Size",
-            "4 / 5 / 6     : SaveAs / Save / Load",
+            "4 / 5 / 6 / b : SaveAs / Save / Load / Dir",
             "7 / 8 / Tab / 0: Theme / Reset / Over / Full",
             "Esc           : Cancel / Quit",
             NULL
@@ -3619,7 +3737,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
-            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
+            "4 / 5 / 6 / b : 別名保存 / 上書き保存 / 読込 / フォルダ",
             "7 / 8 / Tab / 0: 色切替 / 初期化 / 俯瞰 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
@@ -3644,7 +3762,7 @@ void render(SDL_Renderer *ren) {
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
             "t             : Measure Teleport (Fwd/Side/Flr)",
             "1 / 2 / 9     : Lang / Dungeon Name / Size",
-            "4 / 5 / 6     : SaveAs / Save / Load",
+            "4 / 5 / 6 / b : SaveAs / Save / Load / Dir",
             "7 / 8 / Tab / 0: Theme / Reset / 1stP / Full",
             "Esc           : Cancel / Quit",
             NULL
@@ -3661,7 +3779,7 @@ void render(SDL_Renderer *ren) {
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
             "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
             "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
-            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
+            "4 / 5 / 6 / b : 別名保存 / 上書き保存 / 読込 / フォルダ",
             "7 / 8 / Tab / 0: 色切替 / 初期化 / 主観 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
@@ -3872,6 +3990,29 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (input_buf[0] != '\0') {
                             normalize_filepath(input_buf, current_file, sizeof(current_file));
                             load_map(current_file);
+                        }
+                    } else if (input_mode == INPUT_CHANGE_DIR) {
+                        char expanded[512];
+                        expand_dir_path(input_buf, expanded, sizeof(expanded));
+                        if (strcmp(expanded, ".") == 0) {
+                            custom_save_dir[0] = '\0';
+                            save_dir_config();
+                            normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "フォルダをデフォルト (.) に戻しました"
+                                                        : "Folder reset to default (.)");
+                        } else if (is_valid_directory(expanded)) {
+                            snprintf(custom_save_dir, sizeof(custom_save_dir), "%s", expanded);
+                            save_dir_config();
+                            normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "フォルダ変更: %s" : "Folder set: %s",
+                                     custom_save_dir);
+                        } else {
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "エラー: フォルダが存在しません (%s)"
+                                                        : "Error: Directory not found (%s)",
+                                     expanded);
                         }
                     }
                     input_mode = INPUT_NONE;
@@ -4284,6 +4425,14 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_LOAD_AS;
                         SDL_StartTextInput();
                         break;
+                    case SDLK_b:
+                        if (!shift) {
+                            get_save_dir(input_buf, sizeof(input_buf));
+                            composition_buf[0] = '\0';
+                            input_mode = INPUT_CHANGE_DIR;
+                            SDL_StartTextInput();
+                        }
+                        break;
                     case SDLK_7:
                     case SDLK_KP_7:
                         ui_theme = (ui_theme + 1) % THEME_MAX;
@@ -4438,6 +4587,9 @@ int main(int argc, char *argv[]) {
     }
 
     init_map(20);
+#ifndef __EMSCRIPTEN__
+    load_dir_config();
+#endif
     if (argc > 1) {
         normalize_filepath(argv[1], current_file, sizeof(current_file));
     } else {
