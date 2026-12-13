@@ -406,7 +406,7 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
 
     history_push();
 
-    /* カット時は元範囲を完全消去（同一階層に限り消去） */
+    /* カット時は元範囲のセルと範囲内共有壁のみ消去（範囲外の外壁は保持） */
     if (clip_is_cut) {
         for (int dy = 0; dy < clip_h; dy++) {
             for (int dx = 0; dx < clip_w; dx++) {
@@ -414,14 +414,18 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
                 int oy_c = clip_y1 + dy;
                 memset(&map.grid[clip_orig_f][oy_c][ox_c], 0, sizeof(Cell));
                 memset(&map.warps[clip_orig_f][oy_c][ox_c], 0, sizeof(WarpDest));
-                int ny_n = wrap_coord(oy_c + 1, sz);
-                int ny_s = wrap_coord(oy_c - 1, sz);
-                int nx_w = wrap_coord(ox_c - 1, sz);
-                int nx_e = wrap_coord(ox_c + 1, sz);
-                map.grid[clip_orig_f][ny_n][ox_c].s = WALL_NONE;
-                map.grid[clip_orig_f][ny_s][ox_c].n = WALL_NONE;
-                map.grid[clip_orig_f][oy_c][nx_w].e = WALL_NONE;
-                map.grid[clip_orig_f][oy_c][nx_e].w = WALL_NONE;
+                if (dy + 1 < clip_h) {
+                    map.grid[clip_orig_f][wrap_coord(oy_c + 1, sz)][ox_c].s = WALL_NONE;
+                }
+                if (dy - 1 >= 0) {
+                    map.grid[clip_orig_f][wrap_coord(oy_c - 1, sz)][ox_c].n = WALL_NONE;
+                }
+                if (dx - 1 >= 0) {
+                    map.grid[clip_orig_f][oy_c][wrap_coord(ox_c - 1, sz)].e = WALL_NONE;
+                }
+                if (dx + 1 < clip_w) {
+                    map.grid[clip_orig_f][oy_c][wrap_coord(ox_c + 1, sz)].w = WALL_NONE;
+                }
             }
         }
     }
@@ -459,7 +463,7 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
         }
     }
 
-    /* 貼り付け領域の外周壁を隣接セル側と両面同期 */
+    /* 貼り付け領域の壁を隣接セルおよびマップ端ループ反対側と同期 */
     for (int rdy = 0; rdy < rh; rdy++) {
         for (int rdx = 0; rdx < rw; rdx++) {
             int tx = wrap_coord(base_x + rdx, sz);
@@ -469,10 +473,15 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
             int ny_s = wrap_coord(ty - 1, sz);
             int nx_w = wrap_coord(tx - 1, sz);
             int nx_e = wrap_coord(tx + 1, sz);
-            map.grid[f][ny_n][tx].s = rotate_wall_dir_cw(tc->n, 0, 2);
-            map.grid[f][ny_s][tx].n = rotate_wall_dir_cw(tc->s, 2, 0);
-            map.grid[f][ty][nx_w].e = rotate_wall_dir_cw(tc->w, 3, 1);
-            map.grid[f][ty][nx_e].w = rotate_wall_dir_cw(tc->e, 1, 3);
+            map.grid[f][ny_n][tx].s = tc->n;
+            map.grid[f][ny_s][tx].n = tc->s;
+            map.grid[f][ty][nx_w].e = tc->w;
+            map.grid[f][ty][nx_e].w = tc->e;
+
+            if (ty == sz - 1) map.grid[f][0][tx].s = tc->n;
+            if (ty == 0)      map.grid[f][sz - 1][tx].n = tc->s;
+            if (tx == 0)      map.grid[f][ty][sz - 1].e = tc->w;
+            if (tx == sz - 1) map.grid[f][ty][0].w = tc->e;
         }
     }
 }
@@ -1324,16 +1333,24 @@ static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val) {
     Cell *c = &map.grid[f][y][x];
     if (abs_dir == DIR_N) {
         c->n = new_val;
-        if (y + 1 < sz) map.grid[f][y + 1][x].s = new_val;
+        map.grid[f][wrap_coord(y + 1, sz)][x].s = rotate_wall_dir_cw(new_val, 0, 2);
+        if (y == sz - 1) map.grid[f][0][x].s = new_val;
+        if (y == 0) map.grid[f][sz - 1][x].n = new_val;
     } else if (abs_dir == DIR_S) {
         c->s = new_val;
-        if (y - 1 >= 0) map.grid[f][y - 1][x].n = new_val;
+        map.grid[f][wrap_coord(y - 1, sz)][x].n = rotate_wall_dir_cw(new_val, 2, 0);
+        if (y == 0) map.grid[f][sz - 1][x].n = new_val;
+        if (y == sz - 1) map.grid[f][0][x].s = new_val;
     } else if (abs_dir == DIR_W) {
         c->w = new_val;
-        if (x - 1 >= 0) map.grid[f][y][x - 1].e = new_val;
+        map.grid[f][y][wrap_coord(x - 1, sz)].e = rotate_wall_dir_cw(new_val, 3, 1);
+        if (x == 0) map.grid[f][y][sz - 1].e = new_val;
+        if (x == sz - 1) map.grid[f][y][0].w = new_val;
     } else if (abs_dir == DIR_E) {
         c->e = new_val;
-        if (x + 1 < sz) map.grid[f][y][x + 1].w = new_val;
+        map.grid[f][y][wrap_coord(x + 1, sz)].w = rotate_wall_dir_cw(new_val, 1, 3);
+        if (x == sz - 1) map.grid[f][y][0].w = new_val;
+        if (x == 0) map.grid[f][y][sz - 1].e = new_val;
     }
 }
 
@@ -1431,10 +1448,14 @@ void clear_cell_and_walls(int f, int x, int y) {
     memset(c, 0, sizeof(Cell));
     clear_warp_dest(f, x, y);
 
-    if (y + 1 < sz) map.grid[f][y + 1][x].s = WALL_NONE;
-    if (y - 1 >= 0) map.grid[f][y - 1][x].n = WALL_NONE;
-    if (x - 1 >= 0) map.grid[f][y][x - 1].e = WALL_NONE;
-    if (x + 1 < sz) map.grid[f][y][x + 1].w = WALL_NONE;
+    map.grid[f][wrap_coord(y + 1, sz)][x].s = WALL_NONE;
+    map.grid[f][wrap_coord(y - 1, sz)][x].n = WALL_NONE;
+    map.grid[f][y][wrap_coord(x - 1, sz)].e = WALL_NONE;
+    map.grid[f][y][wrap_coord(x + 1, sz)].w = WALL_NONE;
+    if (y == sz - 1) map.grid[f][0][x].n = WALL_NONE;
+    if (y == 0) map.grid[f][sz - 1][x].s = WALL_NONE;
+    if (x == 0) map.grid[f][y][sz - 1].w = WALL_NONE;
+    if (x == sz - 1) map.grid[f][y][0].e = WALL_NONE;
 
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "セルと四方の壁を消去しました" : "Cleared cell & walls");
@@ -2572,11 +2593,16 @@ void render(SDL_Renderer *ren) {
                 WarpDest rwd;
                 get_clip_rotated_cell(rdx, rdy, &rc, &rwd);
 
+                /* 貼り付け予定部分と重なる既存マップ側を暗転 */
                 SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, 0, 0, 0, 150);
+                SDL_Rect dim_r = {tpx, tpy, cell_px, cell_px};
+                SDL_RenderFillRect(ren, &dim_r);
+
                 if (rc.visited) {
-                    SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 140);
+                    SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 165);
                 } else {
-                    SDL_SetRenderDrawColor(ren, pc.r, pc.g, pc.b, 48);
+                    SDL_SetRenderDrawColor(ren, pc.r, pc.g, pc.b, 92);
                 }
                 SDL_Rect fill_r = {tpx + 1, tpy + 1, cell_px - 2, cell_px - 2};
                 SDL_RenderFillRect(ren, &fill_r);
@@ -3223,15 +3249,15 @@ void render(SDL_Renderer *ren) {
             "[主観モード操作] (Tab: 3D画面へ戻る)",
             "上/下 / 左/右 : 前進/後退 / 左・右旋回",
             "n / v         : 壁すり抜け / 移動時に自動踏破",
-            "t             : テレポート先の座標・階差を計測",
+            "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c -> 矢 : 扉(隠)/一通/格子/コンベア",
+            "d o i c -> 矢 : 扉(隠扉)/一通/鉄格子/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
-            "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/Del   : 踏破色 / メモ / 消去",
+            "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
+            "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
+            "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
-            "1 / 2 / 3     : 言語 / ダンジョン名 / サイズ",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
             "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
             "7 / 8 / 9 / 0 : 色切替 / 初期化 / 俯瞰 / 全画面",
             "Esc           : 待機解除 / 終了",
@@ -3254,8 +3280,7 @@ void render(SDL_Renderer *ren) {
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
-            "Ctrl+z / y    : Undo / Redo",
-            "Ctrl+c / x    : Rect Copy / Rect Cut",
+            "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
             "t             : Measure Teleport (Fwd/Side/Flr)",
             "1 / 2 / 3     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
@@ -3265,17 +3290,16 @@ void render(SDL_Renderer *ren) {
         };
         const char *help_ja[] = {
             "[俯瞰モード操作] (9: 主観モード)",
-            "矢印キー      : カーソル移動 (端ループ)",
+            "矢印キー      : ｶｰｿﾙ移動",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c -> 矢 : 扉(隠)/一通/格子/コンベア",
+            "d o i c ->矢印: 扉(隠扉)/一通/鉄格子/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
-            "f / p / e     : 階段EV / 穴シュート / 玄室イベ",
-            "w z r a s m   : ワープ/暗闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/Del   : 踏破色 / メモ / 消去",
-            "Ctrl+z / y    : 元に戻す / やり直し",
-            "Ctrl+c / x    : 矩形コピー / 矩形カット",
-            "t             : テレポート先の座標・階差を計測",
-            "1 / 2 / 3     : 言語 / ダンジョン名 / サイズ",
+            "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
+            "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
+            "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
+            "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
+            "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
             "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
             "7 / 8 / 9 / 0 : 色切替 / 初期化 / 主観 / 全画面",
             "Esc           : 待機解除 / 終了",
@@ -3686,6 +3710,23 @@ static void process_event(SDL_Event *ev_ptr) {
                                  ui_lang == LANG_JA ? "%s範囲選択: 矢印で終点移動 / Enter:確定 / Esc:取消"
                                                     : "%s select: Arrows to resize / Enter:OK / Esc:Cancel",
                                  clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"));
+                    }
+                } else if (k == SDLK_v) {
+                    if (!shift && view_mode == MODE_OVERVIEW && !tp_mode && !warp_select_mode) {
+                        if (clip_w > 0 && clip_h > 0) {
+                            clip_rot = 0;
+                            clip_mode = CLIP_PASTE;
+                            int rw = 0, rh = 0;
+                            get_clip_rotated_dims(&rw, &rh);
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "%s (%dx%d): 矢印で位置 / l,r:90度回転 / Enter:貼付 / Esc:取消"
+                                                        : "%s (%dx%d): Arrows:Move / l,r:Rotate / Enter:Paste / Esc:Cancel",
+                                     clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"),
+                                     rw, rh);
+                        } else {
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "貼り付けデータがありません" : "Clipboard is empty");
+                        }
                     }
                 }
             } else if (!shift && k == SDLK_d) {
