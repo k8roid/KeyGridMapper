@@ -3248,7 +3248,7 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
-            "1 / 2 / 3     : Lang / Dungeon Name / Size",
+            "1 / 2 / 9     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9 / 0 : Theme / Reset / Over / Full",
             "Esc           : Cancel / Quit",
@@ -3266,9 +3266,9 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
+            "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
             "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
-            "7 / 8 / 9 / 0 : 色切替 / 初期化 / 俯瞰 / 全画面",
+            "7 / 8 / Tab / 0: 色切替 / 初期化 / 俯瞰 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
         };
@@ -3281,7 +3281,7 @@ void render(SDL_Renderer *ren) {
     } else {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_en[] = {
-            "[Overview Keys] (9: 1st-Person)",
+            "[Overview Keys] (Tab: 1st-Person)",
             "Arrows        : Move cursor (Edge loop)",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
@@ -3291,14 +3291,14 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
             "t             : Measure Teleport (Fwd/Side/Flr)",
-            "1 / 2 / 3     : Lang / Dungeon Name / Size",
+            "1 / 2 / 9     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9 / 0 : Theme / Reset / 1stP / Full",
+            "7 / 8 / Tab / 0: Theme / Reset / 1stP / Full",
             "Esc           : Cancel / Quit",
             NULL
         };
         const char *help_ja[] = {
-            "[俯瞰モード操作] (9: 主観モード)",
+            "[俯瞰モード操作] (Tab: 主観モード)",
             "矢印キー      : ｶｰｿﾙ移動",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d o i c ->矢印: 扉(隠扉)/一通/鉄格子/ｺﾝﾍﾞｱ",
@@ -3308,9 +3308,9 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
             "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
+            "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
             "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
-            "7 / 8 / 9 / 0 : 色切替 / 初期化 / 主観 / 全画面",
+            "7 / 8 / Tab / 0: 色切替 / 初期化 / 主観 / 全画面",
             "Esc           : 待機解除 / 終了",
             NULL
         };
@@ -3459,7 +3459,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 } else if (k == SDLK_2 || k == SDLK_KP_2) {
                     set_map_size(20);
                     input_mode = INPUT_NONE;
-                } else if (k == SDLK_3 || k == SDLK_KP_3) {
+                } else if (k == SDLK_9 || k == SDLK_KP_3) {
                     set_map_size(24);
                     input_mode = INPUT_NONE;
                 } else if (k == SDLK_ESCAPE) {
@@ -3823,7 +3823,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             }
                         }
                         break;
-                    case SDLK_TAB:
+                    case SDLK_3:
                         if (view_mode == MODE_FIRSTPERSON) {
                             fp_show_help = !fp_show_help;
                         }
@@ -3948,7 +3948,7 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
                         }
                         break;
-                    case SDLK_3:
+                    case SDLK_9:
                     case SDLK_KP_3:
                         input_mode = INPUT_SELECT_SIZE;
                         break;
@@ -3996,7 +3996,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     case SDLK_KP_8:
                         input_mode = INPUT_CONFIRM_RESET;
                         break;
-                    case SDLK_9:
+                    case SDLK_TAB:
                     case SDLK_KP_9:
                         view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
                         fp_show_help = false;
