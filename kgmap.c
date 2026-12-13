@@ -2461,15 +2461,47 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             SDL_RenderDrawLine(ren, xm, tm, xm, bm);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
 
-            /* 側面ドア用の円形金属ノブ */
+            /* 側面ドア用の円形金属ノブ＆台座（常にドアに向かって右側に配置） */
             int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
             int door_h_abs = bm - tm;
             if (door_w_abs >= 8 && door_h_abs >= 14) {
-                float skr = (float)door_w_abs / 11.0f;
+                float skr = (float)door_w_abs / 12.0f;
                 if (skr < 1.5f) skr = 1.5f;
                 if (skr > 4.5f) skr = 4.5f;
-                float skx = (float)x_a + (float)(x_b - x_a) * 0.85f;
-                float sky = (float)tm + (float)(bm - tm) * 0.50f;
+
+                /* fx < bx（左壁）なら奥側(0.87)、fx > bx（右壁）なら手前側(0.13)が常に画面右側になる */
+                float u_knob = (fx < bx) ? 0.87f : 0.13f;
+                float skx = (float)x_a + (float)(x_b - x_a) * u_knob;
+                float d_top_k = (float)d_top_a + (float)(d_top_b - d_top_a) * u_knob;
+                float d_bot_k = (float)b_a + (float)(b_b - b_a) * u_knob;
+                float sky = (d_top_k + d_bot_k) * 0.50f;
+
+                /* 斜め面に沿った台座プレート */
+                float du = (skr + 1.5f) / (float)door_w_abs;
+                if (du > 0.08f) du = 0.08f;
+                float u0 = u_knob - du;
+                float u1 = u_knob + du;
+                float px0 = (float)x_a + (float)(x_b - x_a) * u0;
+                float px1 = (float)x_a + (float)(x_b - x_a) * u1;
+                float py0_c = ((float)d_top_a + (float)(d_top_b - d_top_a) * u0 + (float)b_a + (float)(b_b - b_a) * u0) * 0.5f;
+                float py1_c = ((float)d_top_a + (float)(d_top_b - d_top_a) * u1 + (float)b_a + (float)(b_b - b_a) * u1) * 0.5f;
+                float ph_half = skr + 2.5f;
+
+                SDL_Color s_plate_shd = shade_color(68, 48, 20, depth, -12);
+                SDL_Color s_plate_mid = shade_color(170, 134, 58, depth, 4);
+                fill_quad(ren,
+                    px0, py0_c - ph_half - 1.0f,
+                    px1, py1_c - ph_half - 1.0f,
+                    px1, py1_c + ph_half + 1.0f,
+                    px0, py0_c + ph_half + 1.0f,
+                    s_plate_shd);
+                fill_quad(ren,
+                    px0, py0_c - ph_half,
+                    px1, py1_c - ph_half,
+                    px1, py1_c + ph_half,
+                    px0, py0_c + ph_half,
+                    s_plate_mid);
+
                 SDL_Color sk_rim = shade_color(110, 80, 24, depth, -8);
                 SDL_Color sk_mid = shade_color(224, 182, 68, depth, 10);
                 SDL_Color sk_hi  = shade_color(255, 244, 200, depth, 18);
