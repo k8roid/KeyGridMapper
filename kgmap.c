@@ -2380,6 +2380,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
         }
     } else if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        int mid_x = (fx + bx) / 2;
         int tri = ((fy2 + by2) / 2 - (fy1 + by1) / 2) / 6;
         if (tri < 3) tri = 3;
         int cy_mid = ((fy1 + by1) / 2 + (fy2 + by2) / 2) / 2;
