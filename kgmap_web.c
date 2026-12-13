@@ -3133,7 +3133,7 @@ void render(SDL_Renderer *ren) {
                 snprintf(line, sizeof(line), "Dest: (E%02d, N%02d) [Orig:B%dF]", map.cx, map.cy, tp_orig_f + 1);
             }
             draw_text(ren, font_md, line, sx, sy, cur_c->visited ? th->accent_cyan : th->accent_red);
-        } else if (view_mode == MODE_FIRSTPERSON) {
+        } else if (view_mode == MODE_FIRSTPERSON || !fp_show_help) {
             if (ui_lang == LANG_JA) {
                 snprintf(line, sizeof(line), "座標: (E%02d, N%02d) 向:%s",
                          map.cx, map.cy, DIR_NAMES_JA[map.dir]);
