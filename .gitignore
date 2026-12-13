@@ -24,3 +24,6 @@ kgmap_dir.cfg
 /tile_icon_studio.html
 /keygridmapper.html
 *.dll
+
+# Windows ランタイム DLL
+*.dll
