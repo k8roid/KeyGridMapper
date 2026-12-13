@@ -2195,17 +2195,25 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
 
         /* 金属グラデーション付き円形ドアノブ＆台座 */
         if (dw > 8 && dh > 10) {
-            float kr = (float)dw / 13.5f;
+            int pad_x = dw / 6;
+            if (pad_x < 3) pad_x = 3;
+            int stile_w = pad_x;
+
+            float kr = (float)dw / 14.0f;
             if (kr < 1.8f) kr = 1.8f;
-            if (kr > 6.5f) kr = 6.5f;
+            if (kr > 6.0f) kr = 6.0f;
             int ikr = (int)(kr + 0.5f);
 
-            int kx = dx + dw - (dw * 13) / 100;
-            int ky = dy + (dh * 52) / 100;
+            /* X軸: ドア右框（羽目板右辺〜ドア右端）の正確な中心 / Y軸: ドアの上下中心 */
+            int kx = dx + dw - stile_w / 2;
+            int ky = dy + dh / 2;
 
-            /* 縦長の金属台座プレート */
-            int pw = ikr + 2;
-            int ph = ikr * 2 + 4;
+            /* 縦長の金属台座プレート（偶数幅・偶数高さにして幾何学的中心を整数座標に一致） */
+            int pw = ((ikr + 2) & ~1) + 2;
+            if (pw > stile_w - 2 && stile_w >= 6) pw = (stile_w - 2) & ~1;
+            if (pw < 4) pw = 4;
+            int ph = ((ikr * 2 + 4) & ~1) + 2;
+
             SDL_Color plate_shd = shade_color(72, 52, 22, depth, -10);
             SDL_Color plate_mid = shade_color(178, 142, 62, depth, 6);
             SDL_Rect plate_outer = { kx - pw / 2 - 1, ky - ph / 2 - 1, pw + 2, ph + 2 };
@@ -2215,11 +2223,14 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             SDL_SetRenderDrawColor(ren, plate_mid.r, plate_mid.g, plate_mid.b, 255);
             SDL_RenderFillRect(ren, &plate_inner);
 
-            /* 円形ノブ本体（外周暗色リム -> 真鍮中間色 -> 高輝度ハイライト） */
+            /* 台座長方形の正確なXY中心に円形ノブをセンタリング */
+            float plate_cx = (float)plate_inner.x + (float)plate_inner.w * 0.5f;
+            float plate_cy = (float)plate_inner.y + (float)plate_inner.h * 0.5f;
+
             SDL_Color knob_rim = shade_color(118, 86, 26, depth, -6);
             SDL_Color knob_mid = shade_color(235, 194, 74, depth, 14);
             SDL_Color knob_hi  = shade_color(255, 248, 210, depth, 24);
-            fill_circle_grad(ren, (float)kx, (float)ky, kr, knob_rim, knob_mid, knob_hi);
+            fill_circle_grad(ren, plate_cx, plate_cy, kr, knob_rim, knob_mid, knob_hi);
         }
     } else if (wtype == WALL_SECRET) {
         int dw = (r.w * 44) / 100;
@@ -2421,7 +2432,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
                 if (skr < 1.5f) skr = 1.5f;
                 if (skr > 4.5f) skr = 4.5f;
                 float skx = (float)x_a + (float)(x_b - x_a) * 0.85f;
-                float sky = (float)tm + (float)(bm - tm) * 0.52f;
+                float sky = (float)tm + (float)(bm - tm) * 0.50f;
                 SDL_Color sk_rim = shade_color(110, 80, 24, depth, -8);
                 SDL_Color sk_mid = shade_color(224, 182, 68, depth, 10);
                 SDL_Color sk_hi  = shade_color(255, 244, 200, depth, 18);
