@@ -40,7 +40,7 @@ KeyGridMapper/
 
 ### 1. Pomera DM250 / Debian・Ubuntu 系 Linux
 
-`libsdl2-dev`、`libsdl2-ttf-dev` および日本語フォント（`fonts-noto-cjk` 等）が導入された環境でコンパイルします。
+`libsdl2-dev` および `libsdl2-ttf-dev` が導入された環境でコンパイルします（日本語フォント `localfont.ttf` はリポジトリに同梱されています）。
 
 ```bash
 git clone --depth 1 -c http.version=HTTP/1.1 https://github.com/k8roid/KeyGridMapper.git
