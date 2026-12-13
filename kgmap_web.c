@@ -1947,43 +1947,95 @@ static void draw_3d_warp_overlay_step(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
 static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int depth, int front_dir) {
     if (r.w <= 0 || r.h <= 0) return;
     const ThemePalette *th = cur_theme();
-    if (wtype == WALL_GRATE) {
-        SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 0);
-        SDL_Color hi_col  = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 15);
-        SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
-        SDL_RenderDrawRect(ren, &r);
 
+    if (wtype == WALL_GRATE) {
+        SDL_Color frame_col = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 4);
+        SDL_Color bar_shd   = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -18);
+        SDL_Color bar_col   = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 2);
+        SDL_Color hi_col    = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 24);
+
+        /* 上下の石造り鴨居・敷居 */
+        int lintel_h = r.h / 11;
+        if (lintel_h < 2) lintel_h = 2;
+        SDL_Rect top_lintel = { r.x, r.y, r.w, lintel_h };
+        SDL_Rect bot_sill   = { r.x, r.y + r.h - lintel_h, r.w, lintel_h };
+        SDL_SetRenderDrawColor(ren, frame_col.r, frame_col.g, frame_col.b, 255);
+        SDL_RenderFillRect(ren, &top_lintel);
+        SDL_RenderFillRect(ren, &bot_sill);
+
+        int inner_y = r.y + lintel_h;
+        int inner_h = r.h - lintel_h * 2;
+        if (inner_h < 2) { inner_y = r.y; inner_h = r.h; }
+
+        /* 縦の鉄格子（シャドウ・本体・ハイライトの3層） */
         int bars = 7;
         for (int i = 1; i < bars; i++) {
             int bx = r.x + (r.w * i) / bars;
+            if (r.w >= 28) {
+                SDL_SetRenderDrawColor(ren, bar_shd.r, bar_shd.g, bar_shd.b, 255);
+                SDL_RenderDrawLine(ren, bx + 1, inner_y, bx + 1, inner_y + inner_h);
+            }
             SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
-            SDL_RenderDrawLine(ren, bx, r.y, bx, r.y + r.h);
-            SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
-            SDL_RenderDrawLine(ren, bx - 1, r.y, bx - 1, r.y + r.h);
+            SDL_RenderDrawLine(ren, bx, inner_y, bx, inner_y + inner_h);
+            if (r.w >= 20) {
+                SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
+                SDL_RenderDrawLine(ren, bx - 1, inner_y, bx - 1, inner_y + inner_h);
+            }
         }
+
+        /* 横貫バー（2段＋ハイライト） */
+        int cross1 = inner_y + inner_h / 3;
+        int cross2 = inner_y + (inner_h * 2) / 3;
+        SDL_SetRenderDrawColor(ren, bar_shd.r, bar_shd.g, bar_shd.b, 255);
+        SDL_RenderDrawLine(ren, r.x + 1, cross1 + 1, r.x + r.w - 1, cross1 + 1);
+        SDL_RenderDrawLine(ren, r.x + 1, cross2 + 1, r.x + r.w - 1, cross2 + 1);
+        SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
+        SDL_RenderDrawLine(ren, r.x + 1, cross1, r.x + r.w - 1, cross1);
+        SDL_RenderDrawLine(ren, r.x + 1, cross2, r.x + r.w - 1, cross2);
+
         SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
-        SDL_RenderDrawLine(ren, r.x, r.y + r.h / 3, r.x + r.w, r.y + r.h / 3);
-        SDL_RenderDrawLine(ren, r.x, r.y + (r.h * 2) / 3, r.x + r.w, r.y + (r.h * 2) / 3);
+        SDL_RenderDrawRect(ren, &r);
         return;
     }
 
     SDL_Color base = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 8);
-    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 10);
-    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, 0);
+    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 12);
+    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, -4);
+    SDL_Color hi   = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 20);
+    SDL_Color shd  = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, -12);
 
     if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
-        base = shade_color(96, 56, 62, depth, 8);
-        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 10);
+        base = shade_color(94, 52, 60, depth, 8);
+        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 14);
+        seam = shade_color(64, 34, 40, depth, -4);
+        hi   = shade_color(126, 72, 82, depth, 16);
+        shd  = shade_color(54, 28, 34, depth, -10);
     }
 
     SDL_SetRenderDrawColor(ren, base.r, base.g, base.b, 255);
     SDL_RenderFillRect(ren, &r);
 
+    /* 上端の笠木ハイライト・下端の巾木シャドウ */
+    int trim_h = r.h / 14;
+    if (trim_h >= 2 && r.w > 6) {
+        SDL_Rect top_trim = { r.x + 1, r.y + 1, r.w - 2, trim_h };
+        SDL_Rect bot_trim = { r.x + 1, r.y + r.h - trim_h - 1, r.w - 2, trim_h };
+        SDL_SetRenderDrawColor(ren, hi.r, hi.g, hi.b, 255);
+        SDL_RenderFillRect(ren, &top_trim);
+        SDL_SetRenderDrawColor(ren, shd.r, shd.g, shd.b, 255);
+        SDL_RenderFillRect(ren, &bot_trim);
+    }
+
+    /* 石積み目地（シャドウ線＋直下の微細ハイライトで凹凸表現） */
     int rows = 4;
-    SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
     for (int row = 1; row < rows; row++) {
         int ry = r.y + (r.h * row) / rows;
+        SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
         SDL_RenderDrawLine(ren, r.x + 1, ry, r.x + r.w - 1, ry);
+        if (r.h >= 28 && ry + 1 < r.y + r.h - 1) {
+            SDL_SetRenderDrawColor(ren, hi.r, hi.g, hi.b, 255);
+            SDL_RenderDrawLine(ren, r.x + 1, ry + 1, r.x + r.w - 1, ry + 1);
+        }
     }
     for (int row = 0; row < rows; row++) {
         int y_top = r.y + (r.h * row) / rows;
@@ -1993,38 +2045,102 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         for (int col = 0; col < cols; col++) {
             int vx = r.x + offset + (r.w * col) / cols;
             if (vx > r.x + 2 && vx < r.x + r.w - 2) {
+                SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
                 SDL_RenderDrawLine(ren, vx, y_top + 1, vx, y_bot - 1);
+                if (r.w >= 32 && vx + 1 < r.x + r.w - 2) {
+                    SDL_SetRenderDrawColor(ren, hi.r, hi.g, hi.b, 255);
+                    SDL_RenderDrawLine(ren, vx + 1, y_top + 2, vx + 1, y_bot - 1);
+                }
             }
         }
     }
 
+    /* 外枠エッジと内側ベベル */
     SDL_SetRenderDrawColor(ren, edge.r, edge.g, edge.b, 255);
     SDL_RenderDrawRect(ren, &r);
+    if (r.w > 12 && r.h > 12) {
+        SDL_SetRenderDrawColor(ren, hi.r, hi.g, hi.b, 255);
+        SDL_RenderDrawLine(ren, r.x + 1, r.y + 1, r.x + r.w - 2, r.y + 1);
+        SDL_RenderDrawLine(ren, r.x + 1, r.y + 1, r.x + 1, r.y + r.h - 2);
+    }
 
     if (wtype == WALL_DOOR) {
         int dw = (r.w * 46) / 100;
         int dh = (r.h * 76) / 100;
+        if (dw < 4) dw = 4;
+        if (dh < 6) dh = 6;
         int dx = r.x + (r.w - dw) / 2;
         int dy = r.y + r.h - dh;
 
-        SDL_Color frame_c = shade_color(145, 150, 162, depth, 10);
-        SDL_Rect frect = {dx - 3, dy - 3, dw + 6, dh + 3};
+        /* 石造りドア枠（外枠シャドウ＋額縁ハイライト） */
+        int fw = (dw >= 20) ? 4 : 2;
+        SDL_Color frame_hi  = shade_color(172, 178, 192, depth, 14);
+        SDL_Color frame_c   = shade_color(134, 140, 154, depth, 6);
+        SDL_Color frame_shd = shade_color(72, 76, 86, depth, -8);
+
+        SDL_Rect fouter = { dx - fw - 1, dy - fw - 1, dw + (fw + 1) * 2, dh + fw + 1 };
+        SDL_SetRenderDrawColor(ren, frame_shd.r, frame_shd.g, frame_shd.b, 255);
+        SDL_RenderFillRect(ren, &fouter);
+
+        SDL_Rect frect = { dx - fw, dy - fw, dw + fw * 2, dh + fw };
         SDL_SetRenderDrawColor(ren, frame_c.r, frame_c.g, frame_c.b, 255);
         SDL_RenderFillRect(ren, &frect);
+        SDL_SetRenderDrawColor(ren, frame_hi.r, frame_hi.g, frame_hi.b, 255);
+        SDL_RenderDrawLine(ren, frect.x, frect.y, frect.x + frect.w - 1, frect.y);
+        SDL_RenderDrawLine(ren, frect.x, frect.y, frect.x, frect.y + frect.h - 1);
 
-        SDL_Color wood = shade_color(168, 112, 48, depth, 10);
-        SDL_Color wood_dark = shade_color(105, 68, 26, depth, 0);
-        SDL_Color knob = shade_color(250, 215, 90, depth, 15);
-        SDL_Rect drect = {dx, dy, dw, dh};
+        /* 木製ドア本体 */
+        SDL_Color wood      = shade_color(168, 110, 46, depth, 10);
+        SDL_Color wood_hi   = shade_color(196, 136, 66, depth, 16);
+        SDL_Color wood_dark = shade_color(96, 60, 22, depth, -4);
+        SDL_Color knob      = shade_color(252, 218, 92, depth, 18);
+
+        SDL_Rect drect = { dx, dy, dw, dh };
         SDL_SetRenderDrawColor(ren, wood.r, wood.g, wood.b, 255);
         SDL_RenderFillRect(ren, &drect);
 
+        /* 縦板の木目ライン */
+        if (dw >= 16) {
+            SDL_SetRenderDrawColor(ren, wood_hi.r, wood_hi.g, wood_hi.b, 255);
+            SDL_RenderDrawLine(ren, dx + dw / 4, dy + 2, dx + dw / 4, dy + dh - 2);
+            SDL_RenderDrawLine(ren, dx + (dw * 3) / 4, dy + 2, dx + (dw * 3) / 4, dy + dh - 2);
+        }
+
+        /* 上下の羽目板（レリーフ装飾枠） */
+        if (dw >= 18 && dh >= 28) {
+            int pad_x = dw / 6;
+            if (pad_x < 3) pad_x = 3;
+            int top_py = dy + dh / 10;
+            int top_ph = (dh * 32) / 100;
+            int bot_py = dy + (dh * 54) / 100;
+            int bot_ph = (dh * 34) / 100;
+            SDL_Rect p_top = { dx + pad_x, top_py, dw - pad_x * 2, top_ph };
+            SDL_Rect p_bot = { dx + pad_x, bot_py, dw - pad_x * 2, bot_ph };
+
+            SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
+            SDL_RenderDrawRect(ren, &p_top);
+            SDL_RenderDrawRect(ren, &p_bot);
+
+            SDL_SetRenderDrawColor(ren, wood_hi.r, wood_hi.g, wood_hi.b, 255);
+            SDL_RenderDrawLine(ren, p_top.x + 1, p_top.y + p_top.h - 1, p_top.x + p_top.w - 1, p_top.y + p_top.h - 1);
+            SDL_RenderDrawLine(ren, p_top.x + p_top.w - 1, p_top.y + 1, p_top.x + p_top.w - 1, p_top.y + p_top.h - 1);
+            SDL_RenderDrawLine(ren, p_bot.x + 1, p_bot.y + p_bot.h - 1, p_bot.x + p_bot.w - 1, p_bot.y + p_bot.h - 1);
+            SDL_RenderDrawLine(ren, p_bot.x + p_bot.w - 1, p_bot.y + 1, p_bot.x + p_bot.w - 1, p_bot.y + p_bot.h - 1);
+        }
+
+        /* 扉外枠・中央合わせ目 */
         SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
         SDL_RenderDrawRect(ren, &drect);
         SDL_RenderDrawLine(ren, dx + dw / 2, dy, dx + dw / 2, dy + dh);
 
+        /* 真鍮ドアノブ＆台座 */
         if (dw > 8 && dh > 8) {
-            SDL_Rect krect = {dx + dw - dw / 4, dy + dh / 2, 3, 3};
+            int kx = dx + dw - dw / 4;
+            int ky = dy + dh / 2;
+            SDL_Rect plate = { kx - 1, ky - 2, 5, 7 };
+            SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
+            SDL_RenderFillRect(ren, &plate);
+            SDL_Rect krect = { kx, ky, 3, 3 };
             SDL_SetRenderDrawColor(ren, knob.r, knob.g, knob.b, 255);
             SDL_RenderFillRect(ren, &krect);
         }
@@ -2033,10 +2149,29 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         int dh = (r.h * 74) / 100;
         int dx = r.x + (r.w - dw) / 2;
         int dy = r.y + r.h - dh;
-        SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 5);
+        SDL_Color sec_c  = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 10);
+        SDL_Color sec_hi = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 24);
+        SDL_Rect srect = { dx, dy, dw, dh };
+
+        /* 破線輪郭と四隅のコーナーブラケット */
         SDL_SetRenderDrawColor(ren, sec_c.r, sec_c.g, sec_c.b, 255);
-        SDL_Rect srect = {dx, dy, dw, dh};
-        SDL_RenderDrawRect(ren, &srect);
+        for (int yy = dy; yy < dy + dh; yy += 6) {
+            int seg = (yy + 3 <= dy + dh) ? 3 : (dy + dh - yy);
+            SDL_RenderDrawLine(ren, dx, yy, dx, yy + seg);
+            SDL_RenderDrawLine(ren, dx + dw, yy, dx + dw, yy + seg);
+        }
+        for (int xx = dx; xx < dx + dw; xx += 6) {
+            int seg = (xx + 3 <= dx + dw) ? 3 : (dx + dw - xx);
+            SDL_RenderDrawLine(ren, xx, dy, xx + seg, dy);
+        }
+        int brk = dw / 5;
+        if (brk < 3) brk = 3;
+        if (brk > 10) brk = 10;
+        SDL_SetRenderDrawColor(ren, sec_hi.r, sec_hi.g, sec_hi.b, 255);
+        SDL_RenderDrawLine(ren, srect.x, srect.y, srect.x + brk, srect.y);
+        SDL_RenderDrawLine(ren, srect.x, srect.y, srect.x, srect.y + brk);
+        SDL_RenderDrawLine(ren, srect.x + srect.w, srect.y, srect.x + srect.w - brk, srect.y);
+        SDL_RenderDrawLine(ren, srect.x + srect.w, srect.y, srect.x + srect.w, srect.y + brk);
     } else if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
         bool pass_away = false;
         if ((front_dir == DIR_N || front_dir == DIR_E) && wtype == WALL_ONEWAY_POS) pass_away = true;
@@ -2046,9 +2181,26 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         int my = r.y + r.h / 2;
         int tri = r.h / 5;
         if (tri < 5) tri = 5;
-        SDL_Color acol = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 15);
+        char dir_ch = pass_away ? 'U' : 'D';
+
+        SDL_Color acol_shd = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, -14);
+        SDL_Color acol     = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 18);
+        SDL_Color acol_hi  = shade_color(255, 225, 210, depth, 20);
+
+        /* 二重シェブロン矢印（奥行き方向インジケータ） */
+        int off = tri / 2 + 2;
+        SDL_SetRenderDrawColor(ren, acol_shd.r, acol_shd.g, acol_shd.b, 255);
+        draw_arrow_triangle(ren, mx + 1, my - off + 1, dir_ch, (tri * 75) / 100);
+        draw_arrow_triangle(ren, mx + 1, my + off + 1, dir_ch, tri);
+
         SDL_SetRenderDrawColor(ren, acol.r, acol.g, acol.b, 255);
-        draw_arrow_triangle(ren, mx, my, pass_away ? 'U' : 'D', tri);
+        draw_arrow_triangle(ren, mx, my - off, dir_ch, (tri * 75) / 100);
+        draw_arrow_triangle(ren, mx, my + off, dir_ch, tri);
+
+        if (tri >= 8) {
+            SDL_SetRenderDrawColor(ren, acol_hi.r, acol_hi.g, acol_hi.b, 255);
+            draw_arrow_triangle(ren, mx, my - off, dir_ch, (tri * 45) / 100);
+        }
     }
 }
 
@@ -2056,28 +2208,45 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
                               int bx, int by1, int by2, uint8_t wtype, int depth) {
     const ThemePalette *th = cur_theme();
     if (wtype == WALL_GRATE) {
-        SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -4);
+        SDL_Color bar_shd = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -18);
+        SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -2);
+        SDL_Color hi_col  = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, 18);
+
         SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
         SDL_RenderDrawLine(ren, fx, fy1, bx, by1);
         SDL_RenderDrawLine(ren, fx, fy2, bx, by2);
         SDL_RenderDrawLine(ren, bx, by1, bx, by2);
-        for (int i = 1; i <= 3; i++) {
-            int mx = fx + ((bx - fx) * i) / 4;
-            int mt = fy1 + ((by1 - fy1) * i) / 4;
-            int mb = fy2 + ((by2 - fy2) * i) / 4;
+        SDL_RenderDrawLine(ren, fx, fy1, fx, fy2);
+
+        for (int i = 1; i <= 4; i++) {
+            int mx = fx + ((bx - fx) * i) / 5;
+            int mt = fy1 + ((by1 - fy1) * i) / 5;
+            int mb = fy2 + ((by2 - fy2) * i) / 5;
+            SDL_SetRenderDrawColor(ren, bar_shd.r, bar_shd.g, bar_shd.b, 255);
+            SDL_RenderDrawLine(ren, mx + 1, mt, mx + 1, mb);
+            SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
             SDL_RenderDrawLine(ren, mx, mt, mx, mb);
         }
-        SDL_RenderDrawLine(ren, fx, (fy1 + fy2) / 2, bx, (by1 + by2) / 2);
+        int f_mid1 = fy1 + (fy2 - fy1) / 3;
+        int b_mid1 = by1 + (by2 - by1) / 3;
+        int f_mid2 = fy1 + ((fy2 - fy1) * 2) / 3;
+        int b_mid2 = by1 + ((by2 - by1) * 2) / 3;
+        SDL_SetRenderDrawColor(ren, bar_col.r, bar_col.g, bar_col.b, 255);
+        SDL_RenderDrawLine(ren, fx, f_mid1, bx, b_mid1);
+        SDL_RenderDrawLine(ren, fx, f_mid2, bx, b_mid2);
         return;
     }
 
     SDL_Color base = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, -8);
-    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 0);
-    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, -4);
+    SDL_Color edge = shade_color(th->fp_wall_edge.r, th->fp_wall_edge.g, th->fp_wall_edge.b, depth, 2);
+    SDL_Color seam = shade_color(th->fp_wall_seam.r, th->fp_wall_seam.g, th->fp_wall_seam.b, depth, -6);
+    SDL_Color hi   = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 6);
 
     if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
-        base = shade_color(84, 48, 54, depth, -4);
-        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 0);
+        base = shade_color(82, 46, 52, depth, -4);
+        edge = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 2);
+        seam = shade_color(56, 30, 36, depth, -6);
+        hi   = shade_color(110, 62, 70, depth, 6);
     }
 
     fill_quad(ren,
@@ -2087,14 +2256,26 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
         (float)fx, (float)fy2,
         base);
 
-    SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
-    for (int row = 1; row < 4; row++) {
-        int ly1 = fy1 + ((fy2 - fy1) * row) / 4;
-        int ly2 = by1 + ((by2 - by1) * row) / 4;
+    /* 側面石積みの横目地＋互い違い縦目地 */
+    int rows = 4;
+    for (int row = 1; row < rows; row++) {
+        int ly1 = fy1 + ((fy2 - fy1) * row) / rows;
+        int ly2 = by1 + ((by2 - by1) * row) / rows;
+        SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
         SDL_RenderDrawLine(ren, fx, ly1, bx, ly2);
+        SDL_SetRenderDrawColor(ren, hi.r, hi.g, hi.b, 255);
+        SDL_RenderDrawLine(ren, fx, ly1 + 1, bx, ly2 + 1);
     }
-    int mid_x = (fx + bx) / 2;
-    SDL_RenderDrawLine(ren, mid_x, (fy1 + by1) / 2, mid_x, (fy2 + by2) / 2);
+    for (int row = 0; row < rows; row++) {
+        int pct = (row % 2 == 0) ? 35 : 70;
+        int vx  = fx + ((bx - fx) * pct) / 100;
+        int vt_full = fy1 + ((by1 - fy1) * pct) / 100;
+        int vb_full = fy2 + ((by2 - fy2) * pct) / 100;
+        int vy1 = vt_full + ((vb_full - vt_full) * row) / rows;
+        int vy2 = vt_full + ((vb_full - vt_full) * (row + 1)) / rows;
+        SDL_SetRenderDrawColor(ren, seam.r, seam.g, seam.b, 255);
+        SDL_RenderDrawLine(ren, vx, vy1, vx, vy2);
+    }
 
     SDL_SetRenderDrawColor(ren, edge.r, edge.g, edge.b, 255);
     SDL_RenderDrawLine(ren, fx, fy1, bx, by1);
@@ -2114,31 +2295,62 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
         int d_top_b = b_b - ((b_b - t_b) * 76) / 100;
 
         if (wtype == WALL_DOOR) {
-            SDL_Color wood = shade_color(150, 98, 40, depth, 0);
-            SDL_Color wood_d = shade_color(95, 60, 22, depth, -4);
+            SDL_Color frame_c = shade_color(126, 132, 146, depth, 2);
+            SDL_Color wood    = shade_color(150, 98, 40, depth, 2);
+            SDL_Color wood_hi = shade_color(178, 120, 56, depth, 8);
+            SDL_Color wood_d  = shade_color(92, 58, 20, depth, -6);
+
+            /* 石造り額縁 */
+            int fx_a = fx + ((bx - fx) * 22) / 100;
+            int fx_b = fx + ((bx - fx) * 78) / 100;
+            int ft_a = fy1 + ((by1 - fy1) * 22) / 100;
+            int ft_b = fy1 + ((by1 - fy1) * 78) / 100;
+            int fb_a = fy2 + ((by2 - fy2) * 22) / 100;
+            int fb_b = fy2 + ((by2 - fy2) * 78) / 100;
+            int fd_top_a = fb_a - ((fb_a - ft_a) * 80) / 100;
+            int fd_top_b = fb_b - ((fb_b - ft_b) * 80) / 100;
+
+            fill_quad(ren,
+                (float)fx_a, (float)fd_top_a,
+                (float)fx_b, (float)fd_top_b,
+                (float)fx_b, (float)fb_b,
+                (float)fx_a, (float)fb_a,
+                frame_c);
+
             fill_quad(ren,
                 (float)x_a, (float)d_top_a,
                 (float)x_b, (float)d_top_b,
                 (float)x_b, (float)b_b,
                 (float)x_a, (float)b_a,
                 wood);
-            SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
+
+            /* 中央縦桟とハイライト */
+            int xm = (x_a + x_b) / 2;
+            int tm = (d_top_a + d_top_b) / 2;
+            int bm = (b_a + b_b) / 2;
+            SDL_SetRenderDrawColor(ren, wood_hi.r, wood_hi.g, wood_hi.b, 255);
             SDL_RenderDrawLine(ren, x_a, b_a, x_a, d_top_a);
             SDL_RenderDrawLine(ren, x_a, d_top_a, x_b, d_top_b);
+
+            SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
+            SDL_RenderDrawLine(ren, xm, tm, xm, bm);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
         } else {
-            SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 0);
+            SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 6);
             SDL_SetRenderDrawColor(ren, sec_c.r, sec_c.g, sec_c.b, 255);
             SDL_RenderDrawLine(ren, x_a, b_a, x_a, d_top_a);
             SDL_RenderDrawLine(ren, x_a, d_top_a, x_b, d_top_b);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
         }
     } else if (wtype == WALL_ONEWAY_POS || wtype == WALL_ONEWAY_NEG) {
+        int mid_x = (fx + bx) / 2;
         int tri = ((fy2 + by2) / 2 - (fy1 + by1) / 2) / 6;
         if (tri < 3) tri = 3;
-        SDL_Color acol = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 8);
+        int cy_mid = ((fy1 + by1) / 2 + (fy2 + by2) / 2) / 2;
+        SDL_Color acol = shade_color(th->wall_oneway.r, th->wall_oneway.g, th->wall_oneway.b, depth, 10);
         SDL_SetRenderDrawColor(ren, acol.r, acol.g, acol.b, 255);
-        draw_arrow_triangle(ren, mid_x, ((fy1 + by1) / 2 + (fy2 + by2) / 2) / 2, 'U', tri);
+        draw_arrow_triangle(ren, mid_x, cy_mid - tri / 2, 'U', (tri * 80) / 100);
+        draw_arrow_triangle(ren, mid_x, cy_mid + tri / 2, 'U', tri);
     }
 }
 
@@ -2375,7 +2587,7 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
 
     const char *hint = (ui_lang == LANG_JA)
         ? "[n:すり抜け / v:自動踏破 / t:転送 / 3:キー / Tab:俯瞰]"
-        : "[n:NoClip / v:AutoVisit / t:Teleport / Tab:Keys / 9:Over]";
+        : "[n:NoClip / v:AutoVisit / t:Teleport / 3:Keys / Tab:Over]";
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
     SDL_RenderSetClipRect(ren, NULL);
