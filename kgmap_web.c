@@ -107,7 +107,7 @@ enum {
     TILE_STAIR_DN,   /* f: 下り階段 */
     TILE_ELEVATOR,   /* f: エレベーター */
     TILE_WARP,       /* w: ワープ */
-    TILE_DARK,       /* d: ダークゾーン */
+    TILE_DARK,       /* z: ダークゾーン */
     TILE_SPINNER,    /* s: 回転床 */
     TILE_PIT,        /* p: ピット */
     TILE_ANTIMAGIC,  /* a: 魔法禁止 */
@@ -284,8 +284,8 @@ static int loaded_font_base = 0;
 
 static int ui_lang = LANG_JA;
 static int ui_theme = THEME_DARK;
-static int view_mode = MODE_OVERVIEW;       /* 9で俯瞰/主観切替 */
-static bool fp_show_help = false;           /* 主観モード中にTabで操作キー表示トグル */
+static int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
+static bool fp_show_help = false;           /* 主観モード中に3で操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
@@ -3432,8 +3432,8 @@ void render(SDL_Renderer *ren) {
             ? "矢印 / PgUp,PgDn,< > : 目的地移動 (端ループ対応)"
             : "Arrows / PgUp,PgDn,< > : Move target (Edge loop)";
         const char *tp_keys2 = (ui_lang == LANG_JA)
-            ? "Enter      : 目的地にカーソル確定して終了"
-            : "Enter        : Confirm target & exit";
+            ? "Enter      : 転送先へ移動 (y/n確認)"
+            : "Enter        : Move to target (y/n)";
         const char *tp_keys3 = (ui_lang == LANG_JA)
             ? "Esc / t    : キャンセルして起点へ戻る"
             : "Esc / t      : Cancel & return to origin";
@@ -3462,7 +3462,7 @@ void render(SDL_Renderer *ren) {
             "Ctrl+z / y    : Undo / Redo",
             "1 / 2 / 9     : Lang / Dungeon Name / Size",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9 / 0 : Theme / Reset / Over / Full",
+            "7 / 8 / Tab / 0: Theme / Reset / Over / Full",
             "Esc           : Cancel / Quit",
             NULL
         };
@@ -3671,7 +3671,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 } else if (k == SDLK_2 || k == SDLK_KP_2) {
                     set_map_size(20);
                     input_mode = INPUT_NONE;
-                } else if (k == SDLK_9 || k == SDLK_KP_3) {
+                } else if (k == SDLK_3 || k == SDLK_KP_3) {
                     set_map_size(24);
                     input_mode = INPUT_NONE;
                 } else if (k == SDLK_ESCAPE) {
@@ -4058,8 +4058,8 @@ static void process_event(SDL_Event *ev_ptr) {
                             tp_orig_x = map.cx;
                             tp_orig_y = map.cy;
                             snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "テレポート計測中 (Enter:確定 / Esc,t:取消)"
-                                                        : "Teleport calc (Enter:OK / Esc,t:Cancel)");
+                                     ui_lang == LANG_JA ? "テレポート計測中 (Enter:移動確認 / Esc,t:取消)"
+                                                        : "Teleport calc (Enter:Move / Esc,t:Cancel)");
                         }
                         break;
                     case SDLK_n:
