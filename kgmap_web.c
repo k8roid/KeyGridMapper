@@ -285,7 +285,7 @@ static int loaded_font_base = 0;
 static int ui_lang = LANG_JA;
 static int ui_theme = THEME_DARK;
 static int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
-static bool fp_show_help = false;           /* 主観モード中に3で操作キー表示トグル */
+static bool fp_show_help = true;           /* 主観モード中に3で操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
@@ -980,6 +980,8 @@ static void scan_saved_files(void) {
 }
 
 void init_map(int size) {
+    map.dir = DIR_N;
+    fp_show_help = true;
     memset(&map, 0, sizeof(MapData));
     snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
     map.size = size;
@@ -3575,7 +3577,7 @@ void render(SDL_Renderer *ren) {
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys1, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys2, sx, sy, th->text_sub); sy += line_sm; }
         if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys3, sx, sy, th->text_sub); }
-    } else if (view_mode == MODE_FIRSTPERSON && !fp_show_help && area_h > 60) {
+    } else if (!fp_show_help && area_h > 60) {
         /* 縦画面で3Dビューが縦長になりすぎないよう Pomera(1280x768) 相当の比率を上限にする */
         int fp_h = area_h;
         int max_fp_h = (panel_w * 94) / 100;
@@ -4171,9 +4173,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         }
                         break;
                     case SDLK_3:
-                        if (view_mode == MODE_FIRSTPERSON) {
-                            fp_show_help = !fp_show_help;
-                        }
+                        fp_show_help = !fp_show_help;
                         break;
                     case SDLK_RETURN:
                     case SDLK_KP_ENTER:
@@ -4226,6 +4226,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             step_forward(1);
                         } else {
                             map.cy = (map.cy + 1) % sz;
+                            map.dir = DIR_N;
                         }
                         break;
                     }
@@ -4240,6 +4241,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             step_forward(-1);
                         } else {
                             map.cy = (map.cy - 1 + sz) % sz;
+                            map.dir = DIR_S;
                         }
                         break;
                     }
@@ -4254,6 +4256,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             map.dir = (map.dir + 3) % 4;
                         } else {
                             map.cx = (map.cx - 1 + sz) % sz;
+                            map.dir = DIR_W;
                         }
                         break;
                     }
@@ -4268,6 +4271,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             map.dir = (map.dir + 1) % 4;
                         } else {
                             map.cx = (map.cx + 1) % sz;
+                            map.dir = DIR_E;
                         }
                         break;
                     }
@@ -4346,7 +4350,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     case SDLK_TAB:
                     case SDLK_KP_9:
                         view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
-                        fp_show_help = false;
+                        fp_show_help = (view_mode == MODE_OVERVIEW);
                         snprintf(status_msg, sizeof(status_msg),
                                  view_mode == MODE_FIRSTPERSON
                                      ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
