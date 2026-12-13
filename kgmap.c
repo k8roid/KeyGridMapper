@@ -3290,9 +3290,9 @@ void render(SDL_Renderer *ren) {
             draw_text(ren, font_md, line, sx, sy, th->accent_green);
         } else {
             if (ui_lang == LANG_JA) {
-                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [Tab:主観ﾓｰﾄﾞ切替]", map.cx, map.cy);
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d)", map.cx, map.cy);
             } else {
-                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [Tab:1stP Mode]", map.cx, map.cy);
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d)", map.cx, map.cy);
             }
             draw_text(ren, font_md, line, sx, sy, th->accent_green);
         }
