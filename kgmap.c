@@ -75,7 +75,8 @@ enum {
     INPUT_CONFIRM_RESET,
     INPUT_CONFIRM_QUIT,
     INPUT_SELECT_SIZE,
-    INPUT_CONFIRM_WARP
+    INPUT_CONFIRM_WARP,
+    INPUT_CONFIRM_TP
 };
 
 /* 壁種別:
@@ -2899,7 +2900,7 @@ void render(SDL_Renderer *ren) {
     SDL_Color border_col = th->box_border;
     if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
-    } else if (input_mode == INPUT_CONFIRM_WARP) {
+    } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP) {
         border_col = th->accent_cyan;
     } else if (input_mode != INPUT_NONE) {
         border_col = th->accent_green;
@@ -2926,6 +2927,19 @@ void render(SDL_Renderer *ren) {
         const char *yn_hint = (ui_lang == LANG_JA)
             ? "[y / Enter] 移動する   [n / Esc] キャンセル"
             : "[y / Enter] Warp       [n / Esc] Cancel";
+        draw_text(ren, font_xs, line, sx + 6, sy + 4, th->accent_cyan);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_TP) {
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "転送先 (B%dF E%02d, N%02d) に移動しますか？",
+                     map.cur_floor + 1, map.cx, map.cy);
+        } else {
+            snprintf(line, sizeof(line), "Move to target (B%dF E%02d, N%02d)?",
+                     map.cur_floor + 1, map.cx, map.cy);
+        }
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+            : "[y / Enter] Move       [n / Esc] Cancel";
         draw_text(ren, font_xs, line, sx + 6, sy + 4, th->accent_cyan);
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_CONFIRM_RESET) {
@@ -3395,6 +3409,22 @@ static void process_event(SDL_Event *ev_ptr) {
                              ui_lang == LANG_JA ? "ワープをキャンセルしました" : "Warp canceled");
                 }
             }
+        } else if (input_mode == INPUT_CONFIRM_TP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    input_mode = INPUT_NONE;
+                    tp_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "転送先へ移動しました (B%dF E%02d, N%02d)"
+                                                : "Moved to target (B%dF E%02d, N%02d)",
+                             map.cur_floor + 1, map.cx, map.cy);
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "移動確認をキャンセルしました" : "Move confirmation canceled");
+                }
+            }
         } else if (input_mode == INPUT_CONFIRM_RESET) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
@@ -3650,10 +3680,10 @@ static void process_event(SDL_Event *ev_ptr) {
                 } else if (k == SDLK_RIGHT) {
                     map.cx = (map.cx + 1) % sz;
                 } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                    tp_mode = false;
+                    input_mode = INPUT_CONFIRM_TP;
                     snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "転送先を確定しました (B%dF E%02d, N%02d)"
-                                                : "Teleport target set (B%dF E%02d, N%02d)",
+                             ui_lang == LANG_JA ? "転送先 (B%dF E%02d, N%02d) へ移動しますか？ (y/n)"
+                                                : "Move to (B%dF E%02d, N%02d)? (y/n)",
                              map.cur_floor + 1, map.cx, map.cy);
                 } else if (!shift && (k == SDLK_ESCAPE || k == SDLK_t)) {
                     map.cur_floor = tp_orig_f;
