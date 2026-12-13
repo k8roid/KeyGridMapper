@@ -102,7 +102,7 @@ emcc -O1 kgmap_web.c -o index.html \
   -sALLOW_MEMORY_GROWTH=1 \
   -sFORCE_FILESYSTEM=1 \
   -lidbfs.js \
-  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel"]' \
+  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel","_on_web_fullscreen_exited"]' \
   -sEXPORTED_RUNTIME_METHODS='["ccall","UTF8ToString","FS","IDBFS"]'
 ```
 
@@ -155,6 +155,7 @@ emcc -O1 kgmap_web.c -o index.html \
 | `t` | **テレポーテーション計測モード**（起点からテレポート先の座標・階差を計測し、未踏破セルへの着地警告を表示） |
 | `Ctrl` + `z` / `Ctrl` + `y` | 元に戻す (Undo) / やり直す (Redo) |
 | `Ctrl` + `c` / `Ctrl` + `x` | *(俯瞰モードのみ)* 矩形範囲選択（コピー / カット）→ `矢印` で範囲選択（マップ端ループ対応）、`Enter` で確定後に貼り付け位置選択へ自動遷移（貼付中は `l`/`r` で90度回転・壁方位および範囲内ワープ先の相対再計算対応、`Enter` で貼付実行） |
+| `Ctrl` + `v` | *(俯瞰モードのみ)* 保持中のコピー／カットデータを再度貼り付け（貼付位置移動・`l`/`r` で90度回転・`Enter` で確定） |
 | `1` | 表示言語の切替（日本語 / English） |
 | `2` | ダンジョン名の編集 |
 | `3` | マップサイズの変更 (`16x16` / `20x20` / `24x24`) |
