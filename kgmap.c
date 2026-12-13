@@ -1983,55 +1983,62 @@ static void draw_3d_warp_overlay_step(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
 
 static void fill_circle_grad(SDL_Renderer *ren, float cx, float cy, float r,
                              SDL_Color rim_col, SDL_Color mid_col, SDL_Color hi_col) {
-    if (r < 1.5f) {
-        SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
+    if (r < 1.0f) {
+        SDL_SetRenderDrawColor(ren, mid_col.r, mid_col.g, mid_col.b, 255);
         SDL_RenderDrawPoint(ren, (int)cx, (int)cy);
         return;
     }
-    const int segs = 16;
-    const float two_pi = 6.2831853f;
-    float cos_t[17], sin_t[17];
-    for (int i = 0; i <= segs; i++) {
-        float a = (two_pi * (float)i) / (float)segs;
-        /* sin/cos をテイラー近似不要で標準的な対称座標から生成 */
-        cos_t[i] = SDL_cosf(a);
-        sin_t[i] = SDL_sinf(a);
-    }
 
-    /* 1) 外周リム〜本体グラデーション（中心をわずかに左上へオフセット） */
-    float hx = cx - r * 0.28f;
-    float hy = cy - r * 0.28f;
-    for (int i = 0; i < segs; i++) {
-        fill_tri(ren,
-            hx, hy,
-            cx + cos_t[i] * r, cy + sin_t[i] * r,
-            cx + cos_t[i + 1] * r, cy + sin_t[i + 1] * r,
-            rim_col);
-    }
+    int x0 = (int)SDL_floorf(cx - r - 1.5f);
+    int y0 = (int)SDL_floorf(cy - r - 1.5f);
+    int x1 = (int)SDL_ceilf(cx + r + 1.5f);
+    int y1 = (int)SDL_ceilf(cy + r + 1.5f);
 
-    /* 2) 中間層（真鍮ボディ） */
-    float r2 = r * 0.78f;
-    for (int i = 0; i < segs; i++) {
-        fill_tri(ren,
-            hx, hy,
-            hx + cos_t[i] * r2, hy + sin_t[i] * r2,
-            hx + cos_t[i + 1] * r2, hy + sin_t[i + 1] * r2,
-            mid_col);
-    }
+    float hx = cx - r * 0.32f;
+    float hy = cy - r * 0.32f;
+    float max_hdist = r * 1.35f;
+    if (max_hdist < 1.0f) max_hdist = 1.0f;
 
-    /* 3) 光沢ハイライト層 */
-    float r3 = r * 0.42f;
-    if (r3 >= 1.0f) {
-        float hx2 = cx - r * 0.34f;
-        float hy2 = cy - r * 0.34f;
-        for (int i = 0; i < segs; i++) {
-            fill_tri(ren,
-                hx2, hy2,
-                hx2 + cos_t[i] * r3, hy2 + sin_t[i] * r3,
-                hx2 + cos_t[i + 1] * r3, hy2 + sin_t[i + 1] * r3,
-                hi_col);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    for (int py = y0; py <= y1; py++) {
+        float fy = (float)py + 0.5f;
+        float dy = fy - cy;
+        for (int px = x0; px <= x1; px++) {
+            float fx = (float)px + 0.5f;
+            float dx = fx - cx;
+            float dist = SDL_sqrtf(dx * dx + dy * dy);
+
+            /* 外周 1.3px 幅のサブピクセル・アンチエイリアス */
+            float edge = (r + 0.55f) - dist;
+            if (edge <= 0.0f) continue;
+            float alpha_f = (edge >= 1.30f) ? 1.0f : (edge / 1.30f);
+
+            /* 光源位置(左上)からの距離に応じた連続放射グラデーション */
+            float hdx = fx - hx;
+            float hdy = fy - hy;
+            float hdist = SDL_sqrtf(hdx * hdx + hdy * hdy);
+            float t = hdist / max_hdist;
+            if (t < 0.0f) t = 0.0f;
+            if (t > 1.0f) t = 1.0f;
+
+            Uint8 cr, cg, cb;
+            if (t < 0.48f) {
+                float u = t / 0.48f;
+                cr = (Uint8)(hi_col.r + (mid_col.r - hi_col.r) * u);
+                cg = (Uint8)(hi_col.g + (mid_col.g - hi_col.g) * u);
+                cb = (Uint8)(hi_col.b + (mid_col.b - hi_col.b) * u);
+            } else {
+                float u = (t - 0.48f) / 0.52f;
+                cr = (Uint8)(mid_col.r + (rim_col.r - mid_col.r) * u);
+                cg = (Uint8)(mid_col.g + (rim_col.g - mid_col.g) * u);
+                cb = (Uint8)(mid_col.b + (rim_col.b - mid_col.b) * u);
+            }
+
+            SDL_SetRenderDrawColor(ren, cr, cg, cb, (Uint8)(alpha_f * 255.0f));
+            SDL_RenderDrawPoint(ren, px, py);
         }
     }
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
 static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int depth, int front_dir) {
@@ -2225,17 +2232,17 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
 
         /* 金属グラデーション付き円形ドアノブ＆台座 */
         if (dw > 8 && dh > 10) {
-            float kr = (float)dw / 11.0f;
-            if (kr < 2.2f) kr = 2.2f;
-            if (kr > 9.0f) kr = 9.0f;
+            float kr = (float)dw / 13.5f;
+            if (kr < 1.8f) kr = 1.8f;
+            if (kr > 6.5f) kr = 6.5f;
             int ikr = (int)(kr + 0.5f);
 
             int kx = dx + dw - (dw * 23) / 100;
             int ky = dy + (dh * 52) / 100;
 
             /* 縦長の金属台座プレート */
-            int pw = ikr + 3;
-            int ph = ikr * 2 + 6;
+            int pw = ikr + 2;
+            int ph = ikr * 2 + 4;
             SDL_Color plate_shd = shade_color(72, 52, 22, depth, -10);
             SDL_Color plate_mid = shade_color(178, 142, 62, depth, 6);
             SDL_Rect plate_outer = { kx - pw / 2 - 1, ky - ph / 2 - 1, pw + 2, ph + 2 };
@@ -2447,9 +2454,9 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
             int door_h_abs = bm - tm;
             if (door_w_abs >= 8 && door_h_abs >= 14) {
-                float skr = (float)door_w_abs / 9.0f;
-                if (skr < 1.8f) skr = 1.8f;
-                if (skr > 6.0f) skr = 6.0f;
+                float skr = (float)door_w_abs / 11.0f;
+                if (skr < 1.5f) skr = 1.5f;
+                if (skr > 4.5f) skr = 4.5f;
                 float skx = (float)x_a + (float)(x_b - x_a) * 0.74f;
                 float sky = (float)tm + (float)(bm - tm) * 0.52f;
                 SDL_Color sk_rim = shade_color(110, 80, 24, depth, -8);
