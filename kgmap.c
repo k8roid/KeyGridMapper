@@ -3168,7 +3168,7 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_xs, line, sx, sy,
                   warp_select_mode ? th->accent_yellow
                                    : (tp_mode ? th->accent_cyan
-                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+                                              : th->accent_orange));
         sy += line_sm;
     }
 
@@ -3745,10 +3745,22 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
+        int n_lines = 0;
+        while (help[n_lines]) n_lines++;
+        int sm_step = TTF_FontLineSkip(font_sm) + 2;
+        int max_w = 0;
         for (int i = 0; help[i]; i++) {
-            if (sy + line_sm > help_bottom_limit) break;
-            draw_text(ren, font_xs, help[i], sx, sy, (i == 0) ? th->accent_orange : th->text_sub);
-            sy += line_sm;
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, help[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+        bool use_sm = (sy + n_lines * sm_step <= help_bottom_limit) && (max_w <= panel_w - 4);
+        TTF_Font *h_font = use_sm ? font_sm : font_xs;
+        int h_step = use_sm ? sm_step : line_sm;
+        for (int i = 0; help[i]; i++) {
+            if (sy + h_step > help_bottom_limit) break;
+            draw_text(ren, h_font, help[i], sx, sy, (i == 0) ? th->accent_orange : th->text_sub);
+            sy += h_step;
         }
     } else {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
@@ -3788,10 +3800,22 @@ void render(SDL_Renderer *ren) {
         };
 
         const char **help = (ui_lang == LANG_JA) ? help_ja : help_en;
+        int n_lines = 0;
+        while (help[n_lines]) n_lines++;
+        int sm_step = TTF_FontLineSkip(font_sm) + 2;
+        int max_w = 0;
         for (int i = 0; help[i]; i++) {
-            if (sy + line_sm > help_bottom_limit) break;
-            draw_text(ren, font_xs, help[i], sx, sy, (i == 0) ? th->accent_green : th->text_sub);
-            sy += line_sm;
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, help[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+        bool use_sm = (sy + n_lines * sm_step <= help_bottom_limit) && (max_w <= panel_w - 4);
+        TTF_Font *h_font = use_sm ? font_sm : font_xs;
+        int h_step = use_sm ? sm_step : line_sm;
+        for (int i = 0; help[i]; i++) {
+            if (sy + h_step > help_bottom_limit) break;
+            draw_text(ren, h_font, help[i], sx, sy, (i == 0) ? th->accent_green : th->text_sub);
+            sy += h_step;
         }
     }
 
@@ -3808,7 +3832,7 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_xs, line, sx, foot_y,
                   warp_select_mode ? th->accent_yellow
                                    : (tp_mode ? th->accent_cyan
-                                              : (view_mode == MODE_FIRSTPERSON ? th->accent_orange : th->text_sub)));
+                                              : th->accent_orange));
     } else {
         draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
     }
