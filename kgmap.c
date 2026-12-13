@@ -1981,6 +1981,59 @@ static void draw_3d_warp_overlay_step(SDL_Renderer *ren, SDL_Rect f_near, SDL_Re
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 }
 
+static void fill_circle_grad(SDL_Renderer *ren, float cx, float cy, float r,
+                             SDL_Color rim_col, SDL_Color mid_col, SDL_Color hi_col) {
+    if (r < 1.5f) {
+        SDL_SetRenderDrawColor(ren, hi_col.r, hi_col.g, hi_col.b, 255);
+        SDL_RenderDrawPoint(ren, (int)cx, (int)cy);
+        return;
+    }
+    const int segs = 16;
+    const float two_pi = 6.2831853f;
+    float cos_t[17], sin_t[17];
+    for (int i = 0; i <= segs; i++) {
+        float a = (two_pi * (float)i) / (float)segs;
+        /* sin/cos をテイラー近似不要で標準的な対称座標から生成 */
+        cos_t[i] = SDL_cosf(a);
+        sin_t[i] = SDL_sinf(a);
+    }
+
+    /* 1) 外周リム〜本体グラデーション（中心をわずかに左上へオフセット） */
+    float hx = cx - r * 0.28f;
+    float hy = cy - r * 0.28f;
+    for (int i = 0; i < segs; i++) {
+        fill_tri(ren,
+            hx, hy,
+            cx + cos_t[i] * r, cy + sin_t[i] * r,
+            cx + cos_t[i + 1] * r, cy + sin_t[i + 1] * r,
+            rim_col);
+    }
+
+    /* 2) 中間層（真鍮ボディ） */
+    float r2 = r * 0.78f;
+    for (int i = 0; i < segs; i++) {
+        fill_tri(ren,
+            hx, hy,
+            hx + cos_t[i] * r2, hy + sin_t[i] * r2,
+            hx + cos_t[i + 1] * r2, hy + sin_t[i + 1] * r2,
+            mid_col);
+    }
+
+    /* 3) 光沢ハイライト層 */
+    float r3 = r * 0.42f;
+    if (r3 >= 1.0f) {
+        float hx2 = cx - r * 0.34f;
+        float hy2 = cy - r * 0.34f;
+        for (int i = 0; i < segs; i++) {
+            fill_tri(ren,
+                hx2, hy2,
+                hx2 + cos_t[i] * r3, hy2 + sin_t[i] * r3,
+                hx2 + cos_t[i + 1] * r3, hy2 + sin_t[i + 1] * r3,
+                hi_col);
+        }
+    }
+}
+
 static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int depth, int front_dir) {
     if (r.w <= 0 || r.h <= 0) return;
     const ThemePalette *th = cur_theme();
@@ -2170,16 +2223,33 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         SDL_RenderDrawRect(ren, &drect);
         SDL_RenderDrawLine(ren, dx + dw / 2, dy, dx + dw / 2, dy + dh);
 
-        /* 真鍮ドアノブ＆台座 */
-        if (dw > 8 && dh > 8) {
-            int kx = dx + dw - dw / 4;
-            int ky = dy + dh / 2;
-            SDL_Rect plate = { kx - 1, ky - 2, 5, 7 };
-            SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
-            SDL_RenderFillRect(ren, &plate);
-            SDL_Rect krect = { kx, ky, 3, 3 };
-            SDL_SetRenderDrawColor(ren, knob.r, knob.g, knob.b, 255);
-            SDL_RenderFillRect(ren, &krect);
+        /* 金属グラデーション付き円形ドアノブ＆台座 */
+        if (dw > 8 && dh > 10) {
+            float kr = (float)dw / 11.0f;
+            if (kr < 2.2f) kr = 2.2f;
+            if (kr > 9.0f) kr = 9.0f;
+            int ikr = (int)(kr + 0.5f);
+
+            int kx = dx + dw - (dw * 23) / 100;
+            int ky = dy + (dh * 52) / 100;
+
+            /* 縦長の金属台座プレート */
+            int pw = ikr + 3;
+            int ph = ikr * 2 + 6;
+            SDL_Color plate_shd = shade_color(72, 52, 22, depth, -10);
+            SDL_Color plate_mid = shade_color(178, 142, 62, depth, 6);
+            SDL_Rect plate_outer = { kx - pw / 2 - 1, ky - ph / 2 - 1, pw + 2, ph + 2 };
+            SDL_Rect plate_inner = { kx - pw / 2, ky - ph / 2, pw, ph };
+            SDL_SetRenderDrawColor(ren, plate_shd.r, plate_shd.g, plate_shd.b, 255);
+            SDL_RenderFillRect(ren, &plate_outer);
+            SDL_SetRenderDrawColor(ren, plate_mid.r, plate_mid.g, plate_mid.b, 255);
+            SDL_RenderFillRect(ren, &plate_inner);
+
+            /* 円形ノブ本体（外周暗色リム -> 真鍮中間色 -> 高輝度ハイライト） */
+            SDL_Color knob_rim = shade_color(118, 86, 26, depth, -6);
+            SDL_Color knob_mid = shade_color(235, 194, 74, depth, 14);
+            SDL_Color knob_hi  = shade_color(255, 248, 210, depth, 24);
+            fill_circle_grad(ren, (float)kx, (float)ky, kr, knob_rim, knob_mid, knob_hi);
         }
     } else if (wtype == WALL_SECRET) {
         int dw = (r.w * 44) / 100;
@@ -2372,6 +2442,21 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
             SDL_RenderDrawLine(ren, xm, tm, xm, bm);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
+
+            /* 側面ドア用の円形金属ノブ */
+            int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
+            int door_h_abs = bm - tm;
+            if (door_w_abs >= 8 && door_h_abs >= 14) {
+                float skr = (float)door_w_abs / 9.0f;
+                if (skr < 1.8f) skr = 1.8f;
+                if (skr > 6.0f) skr = 6.0f;
+                float skx = (float)x_a + (float)(x_b - x_a) * 0.74f;
+                float sky = (float)tm + (float)(bm - tm) * 0.52f;
+                SDL_Color sk_rim = shade_color(110, 80, 24, depth, -8);
+                SDL_Color sk_mid = shade_color(224, 182, 68, depth, 10);
+                SDL_Color sk_hi  = shade_color(255, 244, 200, depth, 18);
+                fill_circle_grad(ren, skx, sky, skr, sk_rim, sk_mid, sk_hi);
+            }
         } else {
             SDL_Color sec_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 6);
             SDL_SetRenderDrawColor(ren, sec_c.r, sec_c.g, sec_c.b, 255);
