@@ -3011,7 +3011,7 @@ void render(SDL_Renderer *ren) {
                             : (ui_lang == LANG_JA ? "俯瞰" : "Over"))))));
 
     if (!portrait) {
-        snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
+        snprintf(line, sizeof(line), "%s", map.dungeon_name);
         draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
         sy += line_md - 2;
 
@@ -3144,9 +3144,9 @@ void render(SDL_Renderer *ren) {
             draw_text(ren, font_md, line, sx, sy, th->accent_green);
         } else {
             if (ui_lang == LANG_JA) {
-                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [9:主観]", map.cx, map.cy);
+                snprintf(line, sizeof(line), "座標: (E%02d, N%02d) [Tab:主観ﾓｰﾄﾞ切替]", map.cx, map.cy);
             } else {
-                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [9:1stP]", map.cx, map.cy);
+                snprintf(line, sizeof(line), "Pos : (E%02d, N%02d) [Tab:1stP Mode]", map.cx, map.cy);
             }
             draw_text(ren, font_md, line, sx, sy, th->accent_green);
         }
@@ -3597,10 +3597,10 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z / y    : Undo / Redo",
-            "1 / 2 / 9     : Lang / Dungeon Name / Size",
+            "1 / 2 / 3     : Lang / Dungeon Name / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / Tab / 0: Theme / Reset / Over / Full",
-            "Esc           : Cancel / Quit",
+            "7 / 8 / 9     : Theme / Reset / Map Size",
+            "0 / Tab /Esc  : Full / Mode / Cancel",
             NULL
         };
         const char *help_fp_ja[] = {
@@ -3615,10 +3615,10 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
-            "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
-            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
-            "7 / 8 / Tab / 0: 色切替 / 初期化 / 俯瞰 / 全画面",
-            "Esc           : 待機解除 / 終了",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
+            "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
+            "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
+            "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
@@ -3639,11 +3639,11 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/Del   : Visited / Memo / Clear",
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
-            "t             : Measure Teleport (Fwd/Side/Flr)",
-            "1 / 2 / 9     : Lang / Dungeon Name / Size",
+            "t             : Teleport Calc",
+            "1 / 2 / 3     : Lang / Dungeon Name / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / Tab / 0: Theme / Reset / 1stP / Full",
-            "Esc           : Cancel / Quit",
+            "7 / 8 / 9     : Theme / Reset / Map Size",
+            "0 / Tab /Esc  : Full / Mode / Cancel",
             NULL
         };
         const char *help_ja[] = {
@@ -3656,11 +3656,11 @@ void render(SDL_Renderer *ren) {
             "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
-            "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
-            "1 / 2 / 9     : 言語 / ﾀﾞﾝｼﾞｮﾝ名 / ﾏｯﾌﾟｻｲｽﾞ",
-            "4 / 5 / 6     : 別名保存 / 上書き保存 / 読込",
-            "7 / 8 / Tab / 0: 色切替 / 初期化 / 主観 / 全画面",
-            "Esc           : 待機解除 / 終了",
+            "t             : ﾃﾚﾎﾟｰﾄ座標計算",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
+            "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
+            "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
+            "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
             NULL
         };
 
