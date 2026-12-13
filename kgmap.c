@@ -2411,7 +2411,7 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
               fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
 
     const char *hint = (ui_lang == LANG_JA)
-        ? "[n:すり抜け / v:自動踏破 / t:転送 / Tab:キー / 9:俯瞰]"
+        ? "[n:すり抜け / v:自動踏破 / t:転送 / 3:キー / Tab:俯瞰]"
         : "[n:NoClip / v:AutoVisit / t:Teleport / Tab:Keys / 9:Over]";
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
