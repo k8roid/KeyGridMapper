@@ -3237,7 +3237,7 @@ void render(SDL_Renderer *ren) {
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
-            "[1st-Person Keys] (Tab: Back to 3D)",
+            "[1st-Person Keys] (3: Back to 3D)",
             "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
             "n / v         : NoClip / AutoVisit",
             "t             : Measure Teleport (Fwd/Side/Flr)",
@@ -3255,7 +3255,7 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         const char *help_fp_ja[] = {
-            "[主観モード操作] (Tab: 3D画面へ戻る)",
+            "[主観モード操作] (3: 3D画面へ戻る)",
             "上/下 / 左/右 : 前進/後退 / 左・右旋回",
             "n / v         : 壁すり抜け / 移動時に自動踏破",
             "t             : ﾃﾚﾎﾟｰﾄ先の座標・階差を計測",
