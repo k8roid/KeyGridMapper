@@ -1,1 +1,25 @@
-*.dll
+# バックアップファイル
+*.bak
+*.bak_*
+
+# ローカル実行バイナリ・アーカイブ
+/kgmap
+/kgmap.exe
+*.exe
+*.zip
+
+# ルート直下の WebAssembly 中間生成物および旧出力ディレクトリ（docs/ 配下のみ管理する）
+/dist/
+/index.html
+/index.js
+/index.wasm
+/index.data
+
+# ローカル設定・マップ保存データ・作業ディレクトリ
+kgmap_dir.cfg
+*.kgm
+/font/
+
+# 個人用ツール・単体HTMLファイル
+/tile_icon_studio.html
+/keygridmapper.html
