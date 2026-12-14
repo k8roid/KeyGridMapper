@@ -552,6 +552,8 @@ static void load_web_prefs(void) {
 static FileListItem file_list[MAX_FILE_LIST];
 static int file_list_count = 0;
 static int file_list_sel = 0;
+static int reset_menu_sel = 0;
+static int size_menu_sel = 0;
 
 static const char *DIR_CHARS = "NESW";
 static const char *DIR_NAMES_JA[] = { "北 (N)", "東 (E)", "南 (S)", "西 (W)" };
@@ -1409,6 +1411,17 @@ static void toggle_pending_wall(int pend_type) {
                                     : "[%s] Press Arrow key to place (Esc:Cancel)",
                  ui_lang == LANG_JA ? PENDING_NAMES_JA[pend_type] : PENDING_NAMES_EN[pend_type]);
     }
+}
+
+void clear_floor_only(int f, int x, int y) {
+    history_push();
+    Cell *c = &map.grid[f][y][x];
+    c->tile = TILE_NONE;
+    c->visited = 0;
+    c->memo[0] = '\0';
+    clear_warp_dest(f, x, y);
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "床情報を消去しました（壁は保持）" : "Cleared floor (walls kept)");
 }
 
 void clear_cell_and_walls(int f, int x, int y) {
@@ -3257,11 +3270,11 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_CONFIRM_RESET) {
         const char *prompt = (ui_lang == LANG_JA)
-            ? "確認: マップ全体を初期化しますか？"
-            : "Confirm: Initialize/Reset entire map?";
+            ? "初期化メニュー選択中:"
+            : "Reset Menu:";
         const char *yn_hint = (ui_lang == LANG_JA)
-            ? "[y] 初期化を実行   [n / Esc] キャンセル"
-            : "[y] Confirm Reset   [n / Esc] Cancel";
+            ? "[↑/↓] 選択   [Enter] 決定   [Esc] 取消"
+            : "[Up/Dn] Select   [Enter] OK   [Esc] Cancel";
         draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_CONFIRM_QUIT) {
@@ -3275,9 +3288,11 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_SELECT_SIZE) {
         const char *prompt = (ui_lang == LANG_JA)
-            ? "マップサイズ選択 (Esc:取消):"
-            : "Select Map Size (Esc:Cancel):";
-        const char *sz_hint = "[1] 16x16   [2] 20x20   [3] 24x24";
+            ? "マップサイズ選択中:"
+            : "Map Size Menu:";
+        const char *sz_hint = (ui_lang == LANG_JA)
+            ? "[↑/↓] 選択   [Enter] 決定   [Esc] 取消"
+            : "[Up/Dn] Select   [Enter] OK   [Esc] Cancel";
         draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_cyan);
         draw_text(ren, font_sm, sz_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode != INPUT_NONE) {
@@ -3322,7 +3337,57 @@ void render(SDL_Renderer *ren) {
     int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
-    if (input_mode == INPUT_LOAD_AS) {
+    if (input_mode == INPUT_CONFIRM_RESET) {
+        const char *hdr = (ui_lang == LANG_JA)
+            ? "[初期化メニュー] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+            : "[Reset Options] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_red);
+        sy += line_sm + 4;
+
+        const char *opts_ja[3] = { "マップ全消去", "踏破色全消去", "キャンセル" };
+        const char *opts_en[3] = { "Clear Entire Map", "Clear All Visited Colors", "Cancel" };
+        const char **opts = (ui_lang == LANG_JA) ? opts_ja : opts_en;
+
+        for (int i = 0; i < 3; i++) {
+            bool is_sel = (i == reset_menu_sel);
+            if (is_sel) {
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &sel_r);
+            }
+            snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
+            SDL_Color col = is_sel ? ((i == 0) ? th->accent_red : th->accent_yellow) : th->text_main;
+            draw_text(ren, font_sm, line, sx + 4, sy, col);
+            sy += line_sm + 4;
+        }
+    } else if (input_mode == INPUT_SELECT_SIZE) {
+        const char *hdr = (ui_lang == LANG_JA)
+            ? "[マップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+            : "[Select Map Size] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_cyan);
+        sy += line_sm + 4;
+
+        const int sizes[3] = { 16, 20, 24 };
+        for (int i = 0; i < 3; i++) {
+            bool is_sel = (i == size_menu_sel);
+            bool is_cur = (sizes[i] == map.size);
+            if (is_sel) {
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &sel_r);
+            }
+            if (is_cur) {
+                snprintf(line, sizeof(line), "%s %dx%d  %s",
+                         is_sel ? ">" : " ", sizes[i], sizes[i],
+                         ui_lang == LANG_JA ? "(現在)" : "(Current)");
+            } else {
+                snprintf(line, sizeof(line), "%s %dx%d",
+                         is_sel ? ">" : " ", sizes[i], sizes[i]);
+            }
+            draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
+            sy += line_sm + 4;
+        }
+    } else if (input_mode == INPUT_LOAD_AS) {
         const char *list_hdr = (ui_lang == LANG_JA)
             ? "[保存済みファイル一覧] (↑/↓で選択)"
             : "[Saved Files] (Up/Down to select)";
@@ -3594,7 +3659,7 @@ void render(SDL_Renderer *ren) {
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
-            "Spc/Ent/Del   : Visited / Memo / Clear",
+            "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z / y    : Undo / Redo",
             "t             : Teleport Calc",
             "1 / 2 / 3     : Lang / Dungeon Name / 3D",
@@ -3612,7 +3677,7 @@ void render(SDL_Renderer *ren) {
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
+            "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "t             : ﾃﾚﾎﾟｰﾄ座標計算",
             "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
@@ -3649,7 +3714,7 @@ void render(SDL_Renderer *ren) {
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
-            "Spc/Ent/Del   : Visited / Memo / Clear",
+            "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
             "t             : Teleport Calc",
             "1 / 2 / 3     : Lang / Dungeon Name / 3D",
@@ -3666,7 +3731,7 @@ void render(SDL_Renderer *ren) {
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m   : ﾜｰﾌﾟ/暗闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/Del   : 踏破色 / ﾒﾓ / 消去",
+            "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
             "t             : ﾃﾚﾎﾟｰﾄ座標計算",
             "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
@@ -3796,15 +3861,34 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (input_mode == INPUT_CONFIRM_RESET) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                if (k == SDLK_y) {
-                    int keep_sz = map.size;
-                    history_push();
-                    init_map(keep_sz);
+                if (k == SDLK_UP) {
+                    reset_menu_sel = (reset_menu_sel + 2) % 3;
+                } else if (k == SDLK_DOWN) {
+                    reset_menu_sel = (reset_menu_sel + 1) % 3;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (reset_menu_sel == 0) {
+                        int keep_sz = map.size;
+                        history_push();
+                        init_map(keep_sz);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "マップを全消去しました" : "Cleared entire map");
+                    } else if (reset_menu_sel == 1) {
+                        history_push();
+                        for (int fl = 0; fl < MAX_FLOORS; fl++) {
+                            for (int yy = 0; yy < MAX_SIZE; yy++) {
+                                for (int xx = 0; xx < MAX_SIZE; xx++) {
+                                    map.grid[fl][yy][xx].visited = 0;
+                                }
+                            }
+                        }
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "全階層の踏破色を消去しました" : "Cleared all visited colors");
+                    } else {
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                    }
                     input_mode = INPUT_NONE;
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "マップを初期化しました" : "Map initialized");
-                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                } else if (k == SDLK_ESCAPE) {
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
                              ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
@@ -3825,15 +3909,13 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (input_mode == INPUT_SELECT_SIZE) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
-                if (k == SDLK_1 || k == SDLK_KP_1) {
-                    set_map_size(16);
-                    input_mode = INPUT_NONE;
-                } else if (k == SDLK_2 || k == SDLK_KP_2) {
-                    set_map_size(20);
-                    input_mode = INPUT_NONE;
-                } else if (k == SDLK_3 || k == SDLK_KP_3) {
-                    set_map_size(24);
+                if (k == SDLK_UP) {
+                    size_menu_sel = (size_menu_sel + 2) % 3;
+                } else if (k == SDLK_DOWN) {
+                    size_menu_sel = (size_menu_sel + 1) % 3;
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    const int sizes[3] = { 16, 20, 24 };
+                    set_map_size(sizes[size_menu_sel]);
                     input_mode = INPUT_NONE;
                 } else if (k == SDLK_ESCAPE) {
                     input_mode = INPUT_NONE;
@@ -4325,6 +4407,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_9:
                     case SDLK_KP_3:
+                        size_menu_sel = (map.size == 16) ? 0 : ((map.size == 24) ? 2 : 1);
                         input_mode = INPUT_SELECT_SIZE;
                         break;
                     case SDLK_4:
@@ -4369,6 +4452,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_8:
                     case SDLK_KP_8:
+                        reset_menu_sel = 0;
                         input_mode = INPUT_CONFIRM_RESET;
                         break;
                     case SDLK_TAB:
@@ -4474,6 +4558,9 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_m:
                         toggle_floor_tile(TILE_MSG);
+                        break;
+                    case SDLK_BACKSPACE:
+                        clear_floor_only(map.cur_floor, map.cx, map.cy);
                         break;
                     case SDLK_DELETE:
                         clear_cell_and_walls(map.cur_floor, map.cx, map.cy);
