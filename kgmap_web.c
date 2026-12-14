@@ -1577,6 +1577,95 @@ static void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
     SDL_FreeSurface(surf);
 }
 
+static void draw_help_lines(SDL_Renderer *ren, const char **help, int sx, int *sy_ptr,
+                            int help_bottom_limit, int panel_w, int line_sm,
+                            SDL_Color hdr_col, SDL_Color key_col, SDL_Color desc_col) {
+    if (!help || !help[0]) return;
+    int sy = *sy_ptr;
+    int n_lines = 0;
+    while (help[n_lines]) n_lines++;
+
+    int sm_step = TTF_FontLineSkip(font_sm) + 2;
+    int gap_sm = loaded_font_base / 2;
+    if (gap_sm < 4) gap_sm = 4;
+
+    int max_hdr_w = 0, max_key_w = 0, max_desc_w = 0;
+    TTF_SizeUTF8(font_sm, help[0], &max_hdr_w, NULL);
+
+    for (int i = 1; help[i]; i++) {
+        const char *colon = strchr(help[i], ':');
+        if (colon) {
+            int klen = (int)(colon - help[i]);
+            while (klen > 0 && help[i][klen - 1] == ' ') klen--;
+            char kbuf[128];
+            if (klen >= (int)sizeof(kbuf)) klen = (int)sizeof(kbuf) - 1;
+            memcpy(kbuf, help[i], klen);
+            kbuf[klen] = '\0';
+
+            int kw = 0, dw = 0;
+            TTF_SizeUTF8(font_sm, kbuf, &kw, NULL);
+            TTF_SizeUTF8(font_sm, colon, &dw, NULL);
+            if (kw > max_key_w) max_key_w = kw;
+            if (dw > max_desc_w) max_desc_w = dw;
+        } else {
+            int lw = 0;
+            TTF_SizeUTF8(font_sm, help[i], &lw, NULL);
+            if (lw > max_hdr_w) max_hdr_w = lw;
+        }
+    }
+
+    int total_sm_w = max_key_w + gap_sm + max_desc_w;
+    if (max_hdr_w > total_sm_w) total_sm_w = max_hdr_w;
+
+    bool use_sm = (sy + n_lines * sm_step <= help_bottom_limit) && (total_sm_w <= panel_w - 4);
+    TTF_Font *h_font = use_sm ? font_sm : font_xs;
+    int h_step = use_sm ? sm_step : line_sm;
+    int gap = use_sm ? gap_sm : (gap_sm * 11) / 14;
+    if (gap < 3) gap = 3;
+
+    int col_key_w = 0;
+    for (int i = 1; help[i]; i++) {
+        const char *colon = strchr(help[i], ':');
+        if (colon) {
+            int klen = (int)(colon - help[i]);
+            while (klen > 0 && help[i][klen - 1] == ' ') klen--;
+            char kbuf[128];
+            if (klen >= (int)sizeof(kbuf)) klen = (int)sizeof(kbuf) - 1;
+            memcpy(kbuf, help[i], klen);
+            kbuf[klen] = '\0';
+
+            int kw = 0;
+            TTF_SizeUTF8(h_font, kbuf, &kw, NULL);
+            if (kw > col_key_w) col_key_w = kw;
+        }
+    }
+    int desc_x = sx + col_key_w + gap;
+
+    for (int i = 0; help[i]; i++) {
+        if (sy + h_step > help_bottom_limit) break;
+        if (i == 0) {
+            draw_text(ren, h_font, help[i], sx, sy, hdr_col);
+        } else {
+            const char *colon = strchr(help[i], ':');
+            if (colon) {
+                int klen = (int)(colon - help[i]);
+                while (klen > 0 && help[i][klen - 1] == ' ') klen--;
+                char kbuf[128];
+                if (klen >= (int)sizeof(kbuf)) klen = (int)sizeof(kbuf) - 1;
+                memcpy(kbuf, help[i], klen);
+                kbuf[klen] = '\0';
+
+                draw_text(ren, h_font, kbuf, sx, sy, key_col);
+                draw_text(ren, h_font, colon, desc_x, sy, desc_col);
+            } else {
+                draw_text(ren, h_font, help[i], sx, sy, desc_col);
+            }
+        }
+        sy += h_step;
+    }
+    *sy_ptr = sy;
+}
+
 static void draw_arrow_triangle(SDL_Renderer *ren, int mx, int my, char dir, int sz) {
     if (dir == 'U') {
         for (int i = 0; i <= sz; i++) {
@@ -3687,23 +3776,8 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
-        int n_lines = 0;
-        while (help[n_lines]) n_lines++;
-        int sm_step = TTF_FontLineSkip(font_sm) + 2;
-        int max_w = 0;
-        for (int i = 0; help[i]; i++) {
-            int tw = 0;
-            TTF_SizeUTF8(font_sm, help[i], &tw, NULL);
-            if (tw > max_w) max_w = tw;
-        }
-        bool use_sm = (sy + n_lines * sm_step <= help_bottom_limit) && (max_w <= panel_w - 4);
-        TTF_Font *h_font = use_sm ? font_sm : font_xs;
-        int h_step = use_sm ? sm_step : line_sm;
-        for (int i = 0; help[i]; i++) {
-            if (sy + h_step > help_bottom_limit) break;
-            draw_text(ren, h_font, help[i], sx, sy, (i == 0) ? th->accent_orange : th->text_sub);
-            sy += h_step;
-        }
+        draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
+                        th->accent_orange, th->text_main, th->text_sub);
     } else {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_en[] = {
@@ -3742,23 +3816,8 @@ void render(SDL_Renderer *ren) {
         };
 
         const char **help = (ui_lang == LANG_JA) ? help_ja : help_en;
-        int n_lines = 0;
-        while (help[n_lines]) n_lines++;
-        int sm_step = TTF_FontLineSkip(font_sm) + 2;
-        int max_w = 0;
-        for (int i = 0; help[i]; i++) {
-            int tw = 0;
-            TTF_SizeUTF8(font_sm, help[i], &tw, NULL);
-            if (tw > max_w) max_w = tw;
-        }
-        bool use_sm = (sy + n_lines * sm_step <= help_bottom_limit) && (max_w <= panel_w - 4);
-        TTF_Font *h_font = use_sm ? font_sm : font_xs;
-        int h_step = use_sm ? sm_step : line_sm;
-        for (int i = 0; help[i]; i++) {
-            if (sy + h_step > help_bottom_limit) break;
-            draw_text(ren, h_font, help[i], sx, sy, (i == 0) ? th->accent_green : th->text_sub);
-            sy += h_step;
-        }
+        draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
+                        th->accent_green, th->text_main, th->text_sub);
     }
 
     if (portrait) {
