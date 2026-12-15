@@ -1010,6 +1010,7 @@ static void save_dir_config(void) {
     fprintf(fp, "THEME=%d\n", ui_theme);
     fprintf(fp, "LANG=%d\n", ui_lang);
     fprintf(fp, "FP_DOWN_TURNS=%d\n", fp_down_turns ? 1 : 0);
+    fprintf(fp, "FP_3D_VIEW=%d\n", !fp_show_help ? 1 : 0);
     fclose(fp);
 }
 
@@ -1037,6 +1038,8 @@ static void load_dir_config(void) {
             if (v == LANG_EN || v == LANG_JA) ui_lang = v;
         } else if (sscanf(line, "FP_DOWN_TURNS=%d", &v) == 1) {
             fp_down_turns = (v != 0);
+        } else if (sscanf(line, "FP_3D_VIEW=%d", &v) == 1) {
+            fp_show_help = (v == 0);
         } else if (line_idx == 0) {
             char expanded[512];
             expand_dir_path(line, expanded, sizeof(expanded));
@@ -1207,7 +1210,6 @@ static void scan_saved_files(void) {
 
 void init_map(int size) {
     map.dir = DIR_N;
-    fp_show_help = true;
     memset(&map, 0, sizeof(MapData));
     snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
     map.size = size;
@@ -5534,6 +5536,11 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_3:
                         fp_show_help = !fp_show_help;
+#ifdef __EMSCRIPTEN__
+                            save_web_prefs();
+#else
+                            save_dir_config();
+#endif
                         break;
                     case SDLK_RETURN:
                     case SDLK_KP_ENTER:
@@ -5734,7 +5741,6 @@ static void process_event(SDL_Event *ev_ptr) {
                     case SDLK_TAB:
                     case SDLK_KP_9:
                         view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
-                        fp_show_help = (view_mode == MODE_OVERVIEW);
                         snprintf(status_msg, sizeof(status_msg),
                                  view_mode == MODE_FIRSTPERSON
                                      ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
