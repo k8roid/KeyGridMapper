@@ -3478,13 +3478,25 @@ void render(SDL_Renderer *ren) {
         SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
         SDL_RenderDrawRect(ren, &cur_r1);
         SDL_RenderDrawRect(ren, &cur_r2);
-    } else if (view_mode == MODE_OVERVIEW) {
+    } else if (view_mode == MODE_OVERVIEW && fp_show_help) {
         SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
         SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
         SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
         SDL_RenderDrawRect(ren, &cur_r1);
         SDL_RenderDrawRect(ren, &cur_r2);
+    } else if (view_mode == MODE_OVERVIEW && !fp_show_help) {
+        int mcx = cur_px + cell_px / 2;
+        int mcy = cur_py + cell_px / 2;
+        int p_sz = cell_px / 3;
+        if (p_sz < 4) p_sz = 4;
+        char arrow_c = 'U';
+        if (map.dir == DIR_E) arrow_c = 'R';
+        else if (map.dir == DIR_S) arrow_c = 'D';
+        else if (map.dir == DIR_W) arrow_c = 'L';
+        SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
+        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
+        draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
     } else {
         SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
@@ -4333,7 +4345,7 @@ void render(SDL_Renderer *ren) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
             "[1st-Person Keys] (3: Back to 3D)",
-            "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
+            "Up/Dn/L/R,/ \\: Move / Turn L,R",
             "n / v         : NoClip / AutoVisit",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
@@ -4351,7 +4363,7 @@ void render(SDL_Renderer *ren) {
         };
         const char *help_fp_ja[] = {
             "[主観モード操作] (3: 3D画面へ戻る)",
-            "上/下 / 左/右 : 前進/後退 / 左・右旋回",
+            "上下左右 / \\  : 移動 / 左・右旋回",
             "n / v         : 壁すり抜け / 移動時に自動踏破",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
@@ -4374,7 +4386,7 @@ void render(SDL_Renderer *ren) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_en[] = {
             "[Overview Keys] (Tab: 1st-Person)",
-            "Arrows        : Move cursor (Edge loop)",
+            "Arrows / \\    : Move / Turn L,R",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
@@ -4391,7 +4403,7 @@ void render(SDL_Renderer *ren) {
         };
         const char *help_ja[] = {
             "[俯瞰モード操作] (Tab: 主観モード)",
-            "矢印キー      : ｶｰｿﾙ移動",
+            "矢印 / / \\    : ｶｰｿﾙ移動 / 左・右旋回",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
@@ -4462,6 +4474,35 @@ void on_web_canvas_resized(int w, int h) {
 }
 static SDL_Renderer *g_ren = NULL;
 static bool g_running = true;
+
+static Uint32 last_turn_key_tick = 0;
+
+static void turn_player_dir(int delta_cw) {
+    if (pending_wall != PENDING_NONE) {
+        pending_wall = PENDING_NONE;
+    }
+    map.dir = (map.dir + delta_cw + 4) % 4;
+    last_turn_key_tick = SDL_GetTicks();
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "向き変更: %s" : "Facing: %s",
+             ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+}
+
+static bool is_slash_turn_left_key(SDL_Keycode k, SDL_Scancode sc, Uint16 mod) {
+    if ((mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) != 0) return false;
+    if (k == SDLK_KP_DIVIDE) return true;
+    if ((mod & KMOD_SHIFT) != 0) return false;
+    return (k == SDLK_SLASH || sc == SDL_SCANCODE_SLASH);
+}
+
+static bool is_backslash_turn_right_key(SDL_Keycode k, SDL_Scancode sc, Uint16 mod) {
+    if ((mod & (KMOD_CTRL | KMOD_ALT | KMOD_GUI)) != 0) return false;
+    if ((mod & KMOD_SHIFT) != 0) return false;
+    return (k == SDLK_BACKSLASH ||
+            sc == SDL_SCANCODE_BACKSLASH ||
+            sc == SDL_SCANCODE_INTERNATIONAL1 ||
+            sc == SDL_SCANCODE_INTERNATIONAL3);
+}
 
 static void process_event(SDL_Event *ev_ptr) {
     SDL_Event ev = *ev_ptr;
@@ -5162,8 +5203,22 @@ static void process_event(SDL_Event *ev_ptr) {
                              ui_lang == LANG_JA ? "テレポート計測をキャンセルしました" : "Teleport canceled");
                 }
             }
+        } else if (ev.type == SDL_TEXTINPUT) {
+            /* Android等の環境で SDL_KEYDOWN のキーコードが不定になり TEXTINPUT のみ送出される場合への対応 */
+            if (composition_buf[0] == '\0') {
+                Uint32 now = SDL_GetTicks();
+                if (now - last_turn_key_tick > 120) {
+                    const char *t = ev.text.text;
+                    if (strcmp(t, "/") == 0) {
+                        turn_player_dir(-1);
+                    } else if (strcmp(t, "\\") == 0 || strcmp(t, "\xC2\xA5") == 0) {
+                        turn_player_dir(1);
+                    }
+                }
+            }
         } else if (ev.type == SDL_KEYDOWN) {
             SDL_Keycode k = ev.key.keysym.sym;
+            SDL_Scancode sc = ev.key.keysym.scancode;
             Uint16 mod = ev.key.keysym.mod;
             bool shift = (mod & KMOD_SHIFT) != 0;
             bool ctrl  = (mod & KMOD_CTRL) != 0;
@@ -5171,6 +5226,17 @@ static void process_event(SDL_Event *ev_ptr) {
             Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
 
             if (is_modifier_key(k)) return;
+
+            if (is_slash_turn_left_key(k, sc, mod)) {
+                turn_player_dir(-1);
+                g_running = running;
+                return;
+            }
+            if (is_backslash_turn_right_key(k, sc, mod)) {
+                turn_player_dir(1);
+                g_running = running;
+                return;
+            }
 
             if (ctrl) {
                 pending_wall = PENDING_NONE;
