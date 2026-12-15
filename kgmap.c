@@ -3434,24 +3434,37 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
     char compass[128];
-    const char *clip_lbl = fp_noclip
-        ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
-        : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
-    const char *visit_lbl = fp_autovisit
-        ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
-        : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
-    const char *down_lbl = fp_down_turns
-        ? (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180")
-        : (ui_lang == LANG_JA ? "↓:後退" : "Dn:Back");
-    snprintf(compass, sizeof(compass), "[%c] %s | %s | %s | %s",
-             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
-             clip_lbl, visit_lbl, down_lbl);
-    draw_text(ren, font_xs, compass, vx + 8, vy + 6,
-              fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
+    const char *hint = "";
+    if (view_mode == MODE_OVERVIEW) {
+        snprintf(compass, sizeof(compass), "[%c] %s | %s",
+                 DIR_CHARS[d],
+                 ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
+                 ui_lang == LANG_JA ? "俯瞰3D (Ctrl+矢:向き維持移動)" : "Overview 3D (Ctrl+Arr:KeepDir)");
+        draw_text(ren, font_xs, compass, vx + 8, vy + 6, th->accent_green);
 
-    const char *hint = (ui_lang == LANG_JA)
-        ? "[/ \\:横移動 / x:↓切替 / n:すり抜け / v:踏破 / 3:キー / Tab:俯瞰]"
-        : "[/ \\:Strafe / x:DnMode / n:NoClip / v:Visit / 3:Keys / Tab:Over]";
+        hint = (ui_lang == LANG_JA)
+            ? "[/ \\:左右旋回 / Ctrl+矢:向き維持 / 3:キー / Tab:主観]"
+            : "[/ \\:Turn L,R / Ctrl+Arr:KeepDir / 3:Keys / Tab:1stP]";
+    } else {
+        const char *clip_lbl = fp_noclip
+            ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
+            : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
+        const char *visit_lbl = fp_autovisit
+            ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
+            : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
+        const char *down_lbl = fp_down_turns
+            ? (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180")
+            : (ui_lang == LANG_JA ? "↓:後退" : "Dn:Back");
+        snprintf(compass, sizeof(compass), "[%c] %s | %s | %s | %s",
+                 DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
+                 clip_lbl, visit_lbl, down_lbl);
+        draw_text(ren, font_xs, compass, vx + 8, vy + 6,
+                  fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
+
+        hint = (ui_lang == LANG_JA)
+            ? "[/ \\:横移動 / x:↓切替 / n:すり抜け / v:踏破 / 3:キー / Tab:俯瞰]"
+            : "[/ \\:Strafe / x:DnMode / n:NoClip / v:Visit / 3:Keys / Tab:Over]";
+    }
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
     SDL_RenderSetClipRect(ren, NULL);
