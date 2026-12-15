@@ -499,10 +499,31 @@ static void save_web_prefs(void) {
             localStorage.setItem('kgmap_prefs', JSON.stringify({
                 ui_lang: $0,
                 ui_theme: $1,
-                header_top_pad: $2
+                header_top_pad: $2,
+                last_file: UTF8ToString($3)
             }));
         } catch (e) {}
-    }, ui_lang, ui_theme, header_top_pad);
+    }, ui_lang, ui_theme, header_top_pad, current_file);
+}
+
+static void load_web_last_file(void) {
+    char buf[512];
+    buf[0] = '\0';
+    EM_ASM({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            if (typeof p.last_file === 'string' && p.last_file.length > 0) {
+                stringToUTF8(p.last_file, $0, $1);
+            }
+        } catch (e) {}
+    }, buf, (int)sizeof(buf));
+    if (buf[0] != '\0') {
+        FILE *fp = fopen(buf, "r");
+        if (fp) {
+            fclose(fp);
+            snprintf(current_file, sizeof(current_file), "%s", buf);
+        }
+    }
 }
 
 static void apply_web_header_pad(void) {
@@ -583,6 +604,9 @@ enum {
 static int dmenu_stage = DMENU_MAIN;
 static int dmenu_sel = 0;
 static int dmenu_src_idx = 0;
+static int dmenu_reorder_step = 0;
+static int dmenu_reorder_list[MAX_DUNGEONS];
+static bool dmenu_reorder_used[MAX_DUNGEONS];
 static char dmenu_target_file[512] = "";
 
 
@@ -1369,6 +1393,7 @@ void save_map(const char *filename) {
                  ui_lang == LANG_JA ? "保存失敗: %s" : "Save failed: %s", disp);
         return;
     }
+    save_web_prefs();
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "保存完了: %s (#%d/%d)" : "Saved: %s (#%d/%d)",
              disp, active_dungeon_idx + 1, dungeon_count);
@@ -1486,6 +1511,7 @@ void on_web_text_cancel(void) {
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_idbfs_ready(void) {
+    load_web_last_file();
     load_map(current_file);
 }
 #endif
@@ -1531,6 +1557,7 @@ void load_map(const char *filename) {
     }
     sync_active_dungeon_header();
     history_clear();
+    save_web_prefs();
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "読込完了: %s (#%d/%d)" : "Loaded: %s (#%d/%d)",
              disp, active_dungeon_idx + 1, dungeon_count);
@@ -3777,17 +3804,35 @@ void render(SDL_Renderer *ren) {
             item_count = 7;
             for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
 #endif
+        } else if (dmenu_stage == DMENU_REORDER_SRC) {
+            static char reorder_hdr_buf[128];
+            if (ui_lang == LANG_JA) {
+                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
+                         "[%d番目のダンジョンを選択 (%d/%d)] (Esc:1つ戻る)",
+                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
+            } else {
+                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
+                         "[Select Dungeon #%d (%d/%d)] (Esc:Back)",
+                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
+            }
+            hdr = reorder_hdr_buf;
+            item_count = 0;
+            for (int i = 0; i < dungeon_count; i++) {
+                if (dmenu_reorder_used[i]) continue;
+                bool is_cur = (i == active_dungeon_idx);
+                snprintf(item_bufs[item_count], sizeof(item_bufs[item_count]), "元#%02d: %s (%dx%d)%s",
+                         i + 1, dungeon_headers[i].name,
+                         dungeon_headers[i].size, dungeon_headers[i].size,
+                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
+                items[item_count] = item_bufs[item_count];
+                item_count++;
+            }
         } else if (dmenu_stage == DMENU_SWITCH || dmenu_stage == DMENU_DELETE ||
-                   dmenu_stage == DMENU_REORDER_SRC || dmenu_stage == DMENU_REORDER_DST ||
                    dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
             if (dmenu_stage == DMENU_SWITCH) {
                 hdr = (ui_lang == LANG_JA) ? "[切替先のダンジョンを選択]" : "[Select Dungeon to Switch]";
             } else if (dmenu_stage == DMENU_DELETE) {
                 hdr = (ui_lang == LANG_JA) ? "[削除するダンジョンを選択]" : "[Select Dungeon to Delete]";
-            } else if (dmenu_stage == DMENU_REORDER_SRC) {
-                hdr = (ui_lang == LANG_JA) ? "[移動するダンジョンを選択]" : "[Select Dungeon to Move]";
-            } else if (dmenu_stage == DMENU_REORDER_DST) {
-                hdr = (ui_lang == LANG_JA) ? "[入れ替え先の位置を選択]" : "[Select Target Slot]";
             } else if (dmenu_stage == DMENU_COPY_SRC) {
                 hdr = (ui_lang == LANG_JA) ? "[コピーするダンジョンを選択]" : "[Select Dungeon to Copy]";
             } else {
@@ -4410,6 +4455,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 int list_cnt = 0;
                 if (dmenu_stage == DMENU_MAIN) list_cnt = main_cnt;
                 else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) list_cnt = file_list_count;
+                else if (dmenu_stage == DMENU_REORDER_SRC) list_cnt = dungeon_count - dmenu_reorder_step;
                 else list_cnt = dungeon_count;
 
                 if (list_cnt > 0 && (k == SDLK_UP || k == SDLK_DOWN)) {
@@ -4422,7 +4468,12 @@ static void process_event(SDL_Event *ev_ptr) {
                            (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE)) {
                     utf8_pop_back(input_buf);
                 } else if (k == SDLK_ESCAPE) {
-                    if (dmenu_stage != DMENU_MAIN) {
+                    if (dmenu_stage == DMENU_REORDER_SRC && dmenu_reorder_step > 0) {
+                        dmenu_reorder_step--;
+                        int prev_orig = dmenu_reorder_list[dmenu_reorder_step];
+                        dmenu_reorder_used[prev_orig] = false;
+                        dmenu_sel = 0;
+                    } else if (dmenu_stage != DMENU_MAIN) {
                         dmenu_stage = DMENU_MAIN;
                         dmenu_sel = 0;
                         SDL_StopTextInput();
@@ -4503,7 +4554,7 @@ static void process_event(SDL_Event *ev_ptr) {
                                 dmenu_sel = active_dungeon_idx;
                             }
                         } else if (dmenu_sel == 4) {
-                            /* ダンジョンの順番を入れ替える */
+                            /* ダンジョンの順番を入れ替える (1〜最後まで順番に選択) */
                             if (dungeon_count <= 1) {
                                 input_mode = INPUT_NONE;
                                 snprintf(status_msg, sizeof(status_msg),
@@ -4511,8 +4562,13 @@ static void process_event(SDL_Event *ev_ptr) {
                                                             : "Only 1 dungeon in file");
                             } else {
                                 sync_active_dungeon_header();
+                                dmenu_reorder_step = 0;
+                                for (int i = 0; i < MAX_DUNGEONS; i++) {
+                                    dmenu_reorder_list[i] = i;
+                                    dmenu_reorder_used[i] = false;
+                                }
                                 dmenu_stage = DMENU_REORDER_SRC;
-                                dmenu_sel = active_dungeon_idx;
+                                dmenu_sel = 0;
                             }
                         } else if (dmenu_sel == 5) {
                             /* ダンジョンをコピー (ローカル版のみ) */
@@ -4577,35 +4633,43 @@ static void process_event(SDL_Event *ev_ptr) {
                         }
                         input_mode = INPUT_NONE;
                     } else if (dmenu_stage == DMENU_REORDER_SRC) {
-                        dmenu_src_idx = dmenu_sel;
-                        dmenu_stage = DMENU_REORDER_DST;
-                        dmenu_sel = (dmenu_src_idx + 1) % dungeon_count;
-                    } else if (dmenu_stage == DMENU_REORDER_DST) {
-                        int dst_idx = dmenu_sel;
-                        if (dst_idx != dmenu_src_idx) {
-                            save_map(current_file);
-                            int order[MAX_DUNGEONS];
-                            for (int i = 0; i < dungeon_count; i++) order[i] = i;
-                            int tmp = order[dmenu_src_idx];
-                            order[dmenu_src_idx] = order[dst_idx];
-                            order[dst_idx] = tmp;
+                        int picked_orig = -1;
+                        int rem_idx = 0;
+                        for (int i = 0; i < dungeon_count; i++) {
+                            if (dmenu_reorder_used[i]) continue;
+                            if (rem_idx == dmenu_sel) {
+                                picked_orig = i;
+                                break;
+                            }
+                            rem_idx++;
+                        }
+                        if (picked_orig >= 0) {
+                            dmenu_reorder_list[dmenu_reorder_step] = picked_orig;
+                            dmenu_reorder_used[picked_orig] = true;
+                            dmenu_reorder_step++;
+                            dmenu_sel = 0;
 
-                            int next_act = active_dungeon_idx;
-                            if (active_dungeon_idx == dmenu_src_idx) next_act = dst_idx;
-                            else if (active_dungeon_idx == dst_idx) next_act = dmenu_src_idx;
-
-                            if (rewrite_multi_dungeon_file(current_file, current_file, dungeon_count,
-                                                           order, next_act, -1, NULL)) {
-                                scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
-                                active_dungeon_idx = next_act;
-                                sync_active_dungeon_header();
-                                snprintf(status_msg, sizeof(status_msg),
-                                         ui_lang == LANG_JA ? "#%d と #%d の順番を入れ替えました"
-                                                            : "Swapped #%d and #%d",
-                                         dmenu_src_idx + 1, dst_idx + 1);
+                            if (dmenu_reorder_step >= dungeon_count) {
+                                save_map(current_file);
+                                int next_act = 0;
+                                for (int i = 0; i < dungeon_count; i++) {
+                                    if (dmenu_reorder_list[i] == active_dungeon_idx) {
+                                        next_act = i;
+                                        break;
+                                    }
+                                }
+                                if (rewrite_multi_dungeon_file(current_file, current_file, dungeon_count,
+                                                               dmenu_reorder_list, next_act, -1, NULL)) {
+                                    scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
+                                    active_dungeon_idx = next_act;
+                                    sync_active_dungeon_header();
+                                    snprintf(status_msg, sizeof(status_msg),
+                                             ui_lang == LANG_JA ? "ダンジョンの並び順を更新しました"
+                                                                : "Updated dungeon order");
+                                }
+                                input_mode = INPUT_NONE;
                             }
                         }
-                        input_mode = INPUT_NONE;
                     } else if (dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
                         dmenu_src_idx = dmenu_sel;
                         scan_saved_files();
