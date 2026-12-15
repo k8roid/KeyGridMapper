@@ -1766,7 +1766,7 @@ void clear_cell_and_walls(int f, int x, int y) {
              ui_lang == LANG_JA ? "セルと四方の壁を消去しました" : "Cleared cell & walls");
 }
 
-static bool can_pass_wall(uint8_t wtype, int move_dir) {
+static bool can_pass_edge(int f, int x, int y, uint8_t wtype, int move_dir) {
     if (wtype == WALL_NONE || wtype == WALL_DOOR || wtype == WALL_SECRET) {
         return true;
     }
@@ -1776,11 +1776,24 @@ static bool can_pass_wall(uint8_t wtype, int move_dir) {
     if (wtype == WALL_ONEWAY_NEG) {
         return (move_dir == DIR_S || move_dir == DIR_W);
     }
-    if (wtype == WALL_BARRED_POS) {
-        return (move_dir == DIR_N || move_dir == DIR_E);
-    }
-    if (wtype == WALL_BARRED_NEG) {
-        return (move_dir == DIR_S || move_dir == DIR_W);
+    if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+        /* POS: 北(N)/東(E)の隣接マス側に閂がある, NEG: 南(S)/西(W)の隣接マス側に閂がある */
+        bool bar_on_far = false;
+        if ((move_dir == DIR_N || move_dir == DIR_E) && wtype == WALL_BARRED_POS) bar_on_far = true;
+        if ((move_dir == DIR_S || move_dir == DIR_W) && wtype == WALL_BARRED_NEG) bar_on_far = true;
+
+        /* こちら側に閂がある場合は自分で外せるため通行可能 */
+        if (!bar_on_far) return true;
+
+        /* 向こう側に閂がある場合でも、向こう側マスに踏破色が塗られていれば解除済みとみなす */
+        int sz = map.size;
+        static const int dx[4] = { 0, 1, 0, -1 };
+        static const int dy[4] = { 1, 0, -1, 0 };
+        int nx = wrap_coord(x + dx[move_dir], sz);
+        int ny = wrap_coord(y + dy[move_dir], sz);
+        if (map.grid[f][ny][nx].visited) return true;
+
+        return false;
     }
     return false;
 }
@@ -1794,11 +1807,11 @@ static void step_forward(int delta) {
         int move_dir = (delta >= 0) ? map.dir : (map.dir + 2) % 4;
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         uint8_t wtype = get_cell_wall(c, move_dir);
-        if (!can_pass_wall(wtype, move_dir)) {
+        if (!can_pass_edge(map.cur_floor, map.cx, map.cy, wtype, move_dir)) {
             if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
                 snprintf(status_msg, sizeof(status_msg),
-                         ui_lang == LANG_JA ? "こちら側に閂がかかっていて開きません [n:すり抜け]"
-                                            : "Barred from this side [n:NoClip]");
+                         ui_lang == LANG_JA ? "向こう側に閂がかかっていて開きません [n:すり抜け]"
+                                            : "Barred from the other side [n:NoClip]");
             } else {
                 snprintf(status_msg, sizeof(status_msg),
                          ui_lang == LANG_JA ? "壁に阻まれて進めません [n:すり抜け]"
