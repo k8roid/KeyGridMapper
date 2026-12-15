@@ -512,11 +512,11 @@ static void save_web_prefs(void) {
                 ui_theme: $1,
                 header_top_pad: $2,
                 last_file: UTF8ToString($3),
-                fp_3d_view: $4,
-                fp_down_turns: $4 ? 1 : 0
+                fp_down_turns: $4 ? 1 : 0,
+                fp_3d_view: $5 ? 1 : 0
             }));
         } catch (e) {}
-    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_turns ? 1 : 0);
+    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_turns ? 1 : 0, !fp_show_help ? 1 : 0);
 }
 
 static void load_web_last_file(void) {
@@ -561,7 +561,7 @@ static void load_web_prefs(void) {
     });
     int loaded_theme = EM_ASM_INT({
         try {
-            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}', !fp_show_help ? 1 : 0);
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
             return (typeof p.ui_theme === 'number') ? p.ui_theme : -1;
         } catch (e) { return -1; }
     });
@@ -1083,7 +1083,6 @@ static void scan_saved_files(void) {
 
 void init_map(int size) {
     map.dir = DIR_N;
-    fp_show_help = true;
     memset(&map, 0, sizeof(MapData));
     snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
     map.size = size;
@@ -4440,39 +4439,43 @@ void render(SDL_Renderer *ren) {
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
-            "[1st-Person Keys] (3: Back to 3D)",
-            "Ctrl+Arr,/ \\,x: Strafe / AltDn / Mode",
-            "n / v         : NoClip / AutoVisit",
-            "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
-            "PgUp/Dn / < > : Floor Up / Floor Down",
-            "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
-            "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
-            "Ctrl+z / y    : Undo / Redo",
-            "t             : Teleport Calc",
-            "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
-            "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9     : Theme / Reset / Map Size",
-            "0 / Tab /Esc  : Full / Mode / Cancel",
+            "[1st-Person Controls] (3: Back to 3D)",
+            fp_down_turns ? "Up/Dn / L/R     : Move Fwd/180 / Turn L,R"
+                          : "Up/Dn / L/R     : Move Fwd/Back / Turn L,R",
+            fp_down_turns ? "Ctrl+Arr,/ \\,x  : Strafe / Back / DnMode"
+                          : "Ctrl+Arr,/ \\,x  : Strafe / 180 / DnMode",
+            "Shift+Arrows    : Wall ON / Any Wall OFF",
+            "d b o i c->Arr  : Door/Bar/1Way/Grate/Conv",
+            "PgUp/Dn / < >   : Go Floor Up / Floor Down",
+            "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
+            "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
+            "Spc/Ent/BS/Del  : Visit/Note/ClrFloor/ClrAll",
+            "Ctrl+z/y/c/x/v  : Undo/Redo/Copy/Cut/Paste",
+            "n / v / t       : NoClip / AutoVisit / Calc",
+            "1 / 2 / 3       : Lang / Dungeons / 3D View",
+            "4 / 5 / 6       : Save As / Save / Load",
+            "7 / 8 / 9       : Theme / Reset / Map Size",
+            "0 / Tab / Esc   : FullScr / Mode / Cancel",
             NULL
         };
         const char *help_fp_ja[] = {
             "[主観モード操作] (3: 3D画面へ戻る)",
-            "/ \\ / x       : 横水平移動 / ↓動作切替",
-            "n / v         : 壁すり抜け / 移動時に自動踏破",
-            "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
-            "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
-            "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
-            "w z r a s m   : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
-            "Ctrl+z / y    : 元に戻す / やり直し",
-            "t             : ﾃﾚﾎﾟｰﾄ座標計算",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
-            "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
-            "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
-            "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
+            fp_down_turns ? "上下 / 左右     : 前進・反転 / 左・右旋回"
+                          : "上下 / 左右     : 前進・後退 / 左・右旋回",
+            fp_down_turns ? "Ctrl+矢,/ \\,x   : 蟹歩き/後退/↓動作切替"
+                          : "Ctrl+矢,/ \\,x   : 蟹歩き/反転/↓動作切替",
+            "Shift+矢印      : 通常壁ON / 各種壁OFF",
+            "d b o i c->矢印 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
+            "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
+            "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
+            "Spc/Ent/BS/Del  : 踏破色/ﾒﾓ/床消去/全消去",
+            "Ctrl+z/y/c/x/v  : Undo/Redo/ｺﾋﾟｰ/ｶｯﾄ/貼付",
+            "n / v / t       : すり抜け/自動踏破/座標計算",
+            "1 / 2 / 3       : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
+            "4 / 5 / 6       : 別名保存 / 上書保存 / 読込",
+            "7 / 8 / 9       : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
+            "0 / Tab / Esc   : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
@@ -4481,37 +4484,37 @@ void render(SDL_Renderer *ren) {
     } else {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_en[] = {
-            "[Overview Keys] (Tab: 1st-Person)",
-            "Arrows / \\    : Move / Turn L,R",
-            "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
-            "PgUp/Dn / < > : Floor Up / Floor Down",
-            "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
-            "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
-            "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
-            "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
-            "t             : Teleport Calc",
-            "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
-            "4 / 5 / 6     : SaveAs / Save / Load",
-            "7 / 8 / 9     : Theme / Reset / Map Size",
-            "0 / Tab /Esc  : Full / Mode / Cancel",
+            "[Overview Controls] (Tab: 1st-Person)",
+            "Arrows  / \\     : Move Cursor / Turn L,R",
+            "Shift+Arrows    : Wall ON / Any Wall OFF",
+            "d b o i c->Arr  : Door/Bar/1Way/Grate/Conv",
+            "PgUp/Dn / < >   : Go Floor Up / Floor Down",
+            "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
+            "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
+            "Spc/Ent/BS/Del  : Visit/Note/ClrFloor/ClrAll",
+            "Ctrl+z/y/c/x/v  : Undo/Redo/Copy/Cut/Paste",
+            "t               : Teleport Coord Calc",
+            "1 / 2 / 3       : Lang / Dungeons / 3D View",
+            "4 / 5 / 6       : Save As / Save / Load",
+            "7 / 8 / 9       : Theme / Reset / Map Size",
+            "0 / Tab / Esc   : FullScr / Mode / Cancel",
             NULL
         };
         const char *help_ja[] = {
             "[俯瞰モード操作] (Tab: 主観モード)",
-            "矢印 / / \\    : ｶｰｿﾙ移動 / 左・右旋回",
-            "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
-            "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
-            "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
-            "w z r a s m   : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
-            "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
-            "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
-            "t             : ﾃﾚﾎﾟｰﾄ座標計算",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
-            "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
-            "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
-            "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
+            "矢印   / \\      : ｶｰｿﾙ移動 / 左・右旋回",
+            "Shift+矢印      : 通常壁ON / 各種壁OFF",
+            "d b o i c->矢印 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
+            "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
+            "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
+            "Spc/Ent/BS/Del  : 踏破色/ﾒﾓ/床消去/全消去",
+            "Ctrl+z/y/c/x/v  : Undo/Redo/ｺﾋﾟｰ/ｶｯﾄ/貼付",
+            "t               : ﾃﾚﾎﾟｰﾄ座標計算",
+            "1 / 2 / 3       : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
+            "4 / 5 / 6       : 別名保存 / 上書保存 / 読込",
+            "7 / 8 / 9       : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
+            "0 / Tab / Esc   : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
             NULL
         };
 
