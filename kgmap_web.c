@@ -2591,10 +2591,9 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             SDL_RenderDrawLine(ren, p_bot.x + p_bot.w - 1, p_bot.y + 1, p_bot.x + p_bot.w - 1, p_bot.y + p_bot.h - 1);
         }
 
-        /* 扉外枠・中央合わせ目 */
+        /* 扉外枠（片開きドアのため中央合わせ目は描画しない） */
         SDL_SetRenderDrawColor(ren, wood_dark.r, wood_dark.g, wood_dark.b, 255);
         SDL_RenderDrawRect(ren, &drect);
-        SDL_RenderDrawLine(ren, dx + dw / 2, dy, dx + dw / 2, dy + dh);
 
         /* 金属グラデーション付き円形ドアノブ＆台座 */
         if (dw > 8 && dh > 10) {
@@ -2824,7 +2823,6 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             SDL_RenderDrawLine(ren, x_a, d_top_a, x_b, d_top_b);
 
             SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
-            SDL_RenderDrawLine(ren, xm, tm, xm, bm);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
 
             /* 側面ドア用の円形金属ノブ＆台座（常にドアに向かって右側に配置） */
