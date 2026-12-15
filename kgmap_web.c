@@ -72,7 +72,8 @@ enum {
     INPUT_CONFIRM_QUIT,
     INPUT_SELECT_SIZE,
     INPUT_CONFIRM_WARP,
-    INPUT_CONFIRM_TP
+    INPUT_CONFIRM_TP,
+    INPUT_DUNGEON_MENU
 };
 
 /* 壁種別:
@@ -555,6 +556,36 @@ static int file_list_sel = 0;
 static int reset_menu_sel = 0;
 static int size_menu_sel = 0;
 
+#define MAX_DUNGEONS 20
+
+typedef struct {
+    char name[DUNGEON_NAME_LEN];
+    int size;
+    int cur_floor;
+} DungeonHeader;
+
+static DungeonHeader dungeon_headers[MAX_DUNGEONS];
+static int dungeon_count = 1;
+static int active_dungeon_idx = 0;
+
+/* 2キー サブメニュー・操作用ステート */
+enum {
+    DMENU_MAIN = 0,
+    DMENU_SWITCH,
+    DMENU_DELETE,
+    DMENU_REORDER_SRC,
+    DMENU_REORDER_DST,
+    DMENU_COPY_SRC,
+    DMENU_COPY_DST_FILE,
+    DMENU_MOVE_SRC,
+    DMENU_MOVE_DST_FILE
+};
+static int dmenu_stage = DMENU_MAIN;
+static int dmenu_sel = 0;
+static int dmenu_src_idx = 0;
+static char dmenu_target_file[512] = "";
+
+
 static const char *DIR_CHARS = "NESW";
 static const char *DIR_NAMES_JA[] = { "北 (N)", "東 (E)", "南 (S)", "西 (W)" };
 static const char *DIR_NAMES_EN[] = { "North (N)", "East (E)", "South (S)", "West (W)" };
@@ -896,14 +927,26 @@ static void peek_dungeon_name(const char *filepath, char *out_name, size_t out_s
     FILE *fp = fopen(filepath, "r");
     if (!fp) return;
     char line[512];
-    for (int i = 0; i < 6 && fgets(line, sizeof(line), fp); i++) {
+    char first_name[DUNGEON_NAME_LEN] = "";
+    int d_cnt = 0;
+    while (fgets(line, sizeof(line), fp)) {
         line[strcspn(line, "\r\n")] = '\0';
-        if (strncmp(line, "NAME ", 5) == 0) {
-            snprintf(out_name, out_sz, "%.127s", line + 5);
+        if (strncmp(line, "DUNGEON ", 8) == 0) {
+            d_cnt++;
+        } else if (strncmp(line, "NAME ", 5) == 0 && first_name[0] == '\0') {
+            snprintf(first_name, sizeof(first_name), "%.127s", line + 5);
+        } else if (line[0] == 'C' && line[1] == ' ' && d_cnt <= 1) {
             break;
         }
     }
     fclose(fp);
+    if (first_name[0] != '\0') {
+        if (d_cnt > 1) {
+            snprintf(out_name, out_sz, "%s (+%d)", first_name, d_cnt - 1);
+        } else {
+            snprintf(out_name, out_sz, "%s", first_name);
+        }
+    }
 }
 
 static int cmp_file_item(const void *a, const void *b) {
@@ -993,26 +1036,33 @@ void init_map(int size) {
     map.dir = DIR_N;
 }
 
-void save_map(const char *filename) {
-    char disp[128];
-    extract_display_name(filename, disp, sizeof(disp));
+static void reset_dungeon_headers_single(void) {
+    dungeon_count = 1;
+    active_dungeon_idx = 0;
+    snprintf(dungeon_headers[0].name, DUNGEON_NAME_LEN, "%s", map.dungeon_name);
+    dungeon_headers[0].size = map.size;
+    dungeon_headers[0].cur_floor = map.cur_floor;
+}
 
-    FILE *fp = fopen(filename, "w");
-    if (!fp) {
-        snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "保存失敗: %s" : "Save failed: %s", disp);
-        return;
-    }
-    fprintf(fp, "%s 4\n", FILE_MAGIC);
-    fprintf(fp, "NAME %s\n", map.dungeon_name);
-    fprintf(fp, "SIZE %d\n", map.size);
-    fprintf(fp, "FLOOR %d\n", map.cur_floor);
-    fprintf(fp, "CURSOR %d %d %d\n", map.cx, map.cy, map.dir);
+static void sync_active_dungeon_header(void) {
+    if (dungeon_count < 1) dungeon_count = 1;
+    if (active_dungeon_idx < 0) active_dungeon_idx = 0;
+    if (active_dungeon_idx >= dungeon_count) active_dungeon_idx = dungeon_count - 1;
+    snprintf(dungeon_headers[active_dungeon_idx].name, DUNGEON_NAME_LEN, "%s", map.dungeon_name);
+    dungeon_headers[active_dungeon_idx].size = map.size;
+    dungeon_headers[active_dungeon_idx].cur_floor = map.cur_floor;
+}
+
+static void write_single_map_body(FILE *fp, const MapData *m) {
+    fprintf(fp, "NAME %s\n", m->dungeon_name);
+    fprintf(fp, "SIZE %d\n", m->size);
+    fprintf(fp, "FLOOR %d\n", m->cur_floor);
+    fprintf(fp, "CURSOR %d %d %d\n", m->cx, m->cy, m->dir);
 
     for (int f = 0; f < MAX_FLOORS; f++) {
         for (int y = 0; y < MAX_SIZE; y++) {
             for (int x = 0; x < MAX_SIZE; x++) {
-                Cell *c = &map.grid[f][y][x];
+                const Cell *c = &m->grid[f][y][x];
                 if (c->n || c->s || c->w || c->e || c->tile || c->visited || c->memo[0]) {
                     fprintf(fp, "C %d %d %d %u %u %u %u %u %u %s\n",
                             f, x, y, c->n, c->s, c->w, c->e, c->tile, c->visited, c->memo);
@@ -1020,19 +1070,281 @@ void save_map(const char *filename) {
             }
         }
     }
-    /* ワープ先座標を独立レコードとして保存 */
     for (int f = 0; f < MAX_FLOORS; f++) {
         for (int y = 0; y < MAX_SIZE; y++) {
             for (int x = 0; x < MAX_SIZE; x++) {
-                WarpDest *wd = &map.warps[f][y][x];
-                if (wd->active && map.grid[f][y][x].tile == TILE_WARP) {
+                const WarpDest *wd = &m->warps[f][y][x];
+                if (wd->active && m->grid[f][y][x].tile == TILE_WARP) {
                     fprintf(fp, "WARP %d %d %d %u %u\n",
                             f, x, y, wd->dest_x, wd->dest_y);
                 }
             }
         }
     }
+}
+
+static void parse_map_line(MapData *m, int fmt_ver, const char *line) {
+    int a, b, c_val, dx, dy;
+    unsigned int n, s, w, e, t, v;
+    if (strncmp(line, "NAME ", 5) == 0) {
+        snprintf(m->dungeon_name, DUNGEON_NAME_LEN, "%.127s", line + 5);
+    } else if (sscanf(line, "SIZE %d", &a) == 1) {
+        if (a == 16 || a == 20 || a == 24) m->size = a;
+    } else if (sscanf(line, "FLOOR %d", &a) == 1) {
+        if (a >= 0 && a < MAX_FLOORS) m->cur_floor = a;
+    } else if (strncmp(line, "CURSOR ", 7) == 0) {
+        int d_val = DIR_N;
+        int cnt = sscanf(line + 7, "%d %d %d", &a, &b, &d_val);
+        if (cnt >= 2) {
+            m->cx = a;
+            m->cy = b;
+            if (cnt == 3 && d_val >= 0 && d_val < 4) m->dir = d_val;
+        }
+    } else if (strncmp(line, "WARP ", 5) == 0) {
+        if (sscanf(line + 5, "%d %d %d %d %d", &a, &b, &c_val, &dx, &dy) == 5) {
+            if (a >= 0 && a < MAX_FLOORS &&
+                b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE &&
+                dx >= 0 && dx < MAX_SIZE && dy >= 0 && dy < MAX_SIZE) {
+                m->warps[a][c_val][b].active = 1;
+                m->warps[a][c_val][b].dest_x = (uint8_t)dx;
+                m->warps[a][c_val][b].dest_y = (uint8_t)dy;
+            }
+        }
+    } else if (line[0] == 'C' && line[1] == ' ') {
+        int pos = 0;
+        if (fmt_ver >= 2) {
+            if (sscanf(line, "C %d %d %d %u %u %u %u %u %u%n",
+                       &a, &b, &c_val, &n, &s, &w, &e, &t, &v, &pos) == 9) {
+                if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
+                    Cell *cell = &m->grid[a][c_val][b];
+                    cell->n = (uint8_t)n;
+                    cell->s = (uint8_t)s;
+                    cell->w = (uint8_t)w;
+                    cell->e = (uint8_t)e;
+                    cell->tile = (uint8_t)(t < (unsigned int)TILE_MAX ? t : (unsigned int)TILE_NONE);
+                    cell->visited = (uint8_t)(v ? 1 : 0);
+                    if (line[pos] == ' ') {
+                        snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
+                    }
+                }
+            }
+        } else {
+            if (sscanf(line, "C %d %d %d %u %u %u %u %u%n",
+                       &a, &b, &c_val, &n, &s, &w, &e, &t, &pos) == 8) {
+                if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
+                    Cell *cell = &m->grid[a][c_val][b];
+                    cell->n = (uint8_t)n;
+                    cell->s = (uint8_t)s;
+                    cell->w = (uint8_t)w;
+                    cell->e = (uint8_t)e;
+                    if (t == 1) {
+                        cell->visited = 1;
+                        cell->tile = TILE_NONE;
+                    } else if (t > 1 && (t - 1) < (unsigned int)TILE_MAX) {
+                        cell->tile = (uint8_t)(t - 1);
+                    }
+                    if (line[pos] == ' ') {
+                        snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ファイル内の全ダンジョンヘッダ一覧のみを軽量取得（マップ本体は読み込まない） */
+static int scan_file_dungeon_headers(const char *filename, DungeonHeader *out_hdrs, int max_hdrs, int *out_active) {
+    if (out_active) *out_active = 0;
+    FILE *fp = fopen(filename, "r");
+    if (!fp) return 0;
+
+    char line[512];
+    size_t magic_len = strlen(FILE_MAGIC);
+    if (!fgets(line, sizeof(line), fp) || strncmp(line, FILE_MAGIC, magic_len) != 0) {
+        fclose(fp);
+        return 0;
+    }
+    int fmt_ver = 1;
+    sscanf(line + magic_len, "%d", &fmt_ver);
+
+    if (fmt_ver < 5) {
+        snprintf(out_hdrs[0].name, DUNGEON_NAME_LEN, "Untitled Dungeon");
+        out_hdrs[0].size = 20;
+        out_hdrs[0].cur_floor = 0;
+        while (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            int a = 0;
+            if (strncmp(line, "NAME ", 5) == 0) {
+                snprintf(out_hdrs[0].name, DUNGEON_NAME_LEN, "%.127s", line + 5);
+            } else if (sscanf(line, "SIZE %d", &a) == 1) {
+                if (a == 16 || a == 20 || a == 24) out_hdrs[0].size = a;
+            } else if (sscanf(line, "FLOOR %d", &a) == 1) {
+                if (a >= 0 && a < MAX_FLOORS) out_hdrs[0].cur_floor = a;
+            }
+        }
+        fclose(fp);
+        return 1;
+    }
+
+    int count = 0;
+    int cur_idx = -1;
+    while (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        int d_idx = 0, a = 0;
+        if (sscanf(line, "ACTIVE %d", &a) == 1) {
+            if (out_active) *out_active = a;
+        } else if (sscanf(line, "DUNGEON %d", &d_idx) == 1) {
+            if (count < max_hdrs) {
+                cur_idx = count++;
+                snprintf(out_hdrs[cur_idx].name, DUNGEON_NAME_LEN, "Dungeon %d", cur_idx + 1);
+                out_hdrs[cur_idx].size = 20;
+                out_hdrs[cur_idx].cur_floor = 0;
+            } else {
+                cur_idx = -1;
+            }
+        } else if (cur_idx >= 0) {
+            if (strncmp(line, "NAME ", 5) == 0) {
+                snprintf(out_hdrs[cur_idx].name, DUNGEON_NAME_LEN, "%.127s", line + 5);
+            } else if (sscanf(line, "SIZE %d", &a) == 1) {
+                if (a == 16 || a == 20 || a == 24) out_hdrs[cur_idx].size = a;
+            } else if (sscanf(line, "FLOOR %d", &a) == 1) {
+                if (a >= 0 && a < MAX_FLOORS) out_hdrs[cur_idx].cur_floor = a;
+            }
+        }
+    }
     fclose(fp);
+    return count;
+}
+
+/* ファイル内の特定インデックスの1ダンジョンだけを out_map に読み込む */
+static bool load_single_dungeon_from_file(const char *filename, int target_idx, MapData *out_map) {
+    FILE *fp = fopen(filename, "r");
+    if (!fp) return false;
+
+    char line[512];
+    size_t magic_len = strlen(FILE_MAGIC);
+    if (!fgets(line, sizeof(line), fp) || strncmp(line, FILE_MAGIC, magic_len) != 0) {
+        fclose(fp);
+        return false;
+    }
+    int fmt_ver = 1;
+    sscanf(line + magic_len, "%d", &fmt_ver);
+
+    memset(out_map, 0, sizeof(MapData));
+    snprintf(out_map->dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
+    out_map->size = 20;
+    out_map->cur_floor = 0;
+    out_map->cx = 0;
+    out_map->cy = 0;
+    out_map->dir = DIR_N;
+
+    if (fmt_ver < 5) {
+        if (target_idx != 0) {
+            fclose(fp);
+            return false;
+        }
+        while (fgets(line, sizeof(line), fp)) {
+            line[strcspn(line, "\r\n")] = '\0';
+            parse_map_line(out_map, fmt_ver, line);
+        }
+        fclose(fp);
+        return true;
+    }
+
+    int cur_idx = -1;
+    bool found = false;
+    while (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        int d_idx = 0;
+        if (sscanf(line, "DUNGEON %d", &d_idx) == 1) {
+            cur_idx = d_idx;
+            if (cur_idx == target_idx) found = true;
+            else if (found) break;
+        } else if (cur_idx == target_idx) {
+            parse_map_line(out_map, fmt_ver, line);
+        }
+    }
+    fclose(fp);
+    return found;
+}
+
+/* ファイルのテキスト行をダンジョン単位でストリームコピーしつつ、対象スロットの保存・追加・削除・並替を行う */
+static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst_filename,
+                                       int new_count, const int *order_map, int new_active_idx,
+                                       int override_slot, const MapData *override_data) {
+    char tmp_path[600];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", dst_filename);
+    FILE *out = fopen(tmp_path, "w");
+    if (!out) return false;
+
+    fprintf(out, "%s 5\n", FILE_MAGIC);
+    fprintf(out, "ACTIVE %d\n", new_active_idx);
+
+    FILE *in = fopen(src_filename, "r");
+    int src_ver = 1;
+    if (in) {
+        char first[512];
+        size_t magic_len = strlen(FILE_MAGIC);
+        if (fgets(first, sizeof(first), in) && strncmp(first, FILE_MAGIC, magic_len) == 0) {
+            sscanf(first + magic_len, "%d", &src_ver);
+        } else {
+            fclose(in);
+            in = NULL;
+        }
+    }
+
+    for (int out_slot = 0; out_slot < new_count; out_slot++) {
+        fprintf(out, "DUNGEON %d\n", out_slot);
+        int src_slot = order_map[out_slot];
+        if (src_slot == override_slot && override_data != NULL) {
+            write_single_map_body(out, override_data);
+            continue;
+        }
+        if (!in || src_slot < 0) {
+            MapData empty_m;
+            memset(&empty_m, 0, sizeof(MapData));
+            snprintf(empty_m.dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", out_slot + 1);
+            empty_m.size = 20;
+            empty_m.dir = DIR_N;
+            write_single_map_body(out, &empty_m);
+            continue;
+        }
+
+        rewind(in);
+        char line[512];
+        fgets(line, sizeof(line), in); /* header */
+        if (src_ver < 5) {
+            if (src_slot == 0) {
+                while (fgets(line, sizeof(line), in)) {
+                    line[strcspn(line, "\r\n")] = '\0';
+                    if (line[0] != '\0') fprintf(out, "%s\n", line);
+                }
+            }
+        } else {
+            int cur_d = -1;
+            while (fgets(line, sizeof(line), in)) {
+                line[strcspn(line, "\r\n")] = '\0';
+                int d_idx = 0;
+                if (sscanf(line, "DUNGEON %d", &d_idx) == 1) {
+                    cur_d = d_idx;
+                    if (cur_d > src_slot) break;
+                } else if (cur_d == src_slot) {
+                    if (strncmp(line, "ACTIVE ", 7) != 0 && line[0] != '\0') {
+                        fprintf(out, "%s\n", line);
+                    }
+                }
+            }
+        }
+    }
+
+    if (in) fclose(in);
+    fclose(out);
+
+    remove(dst_filename);
+    if (rename(tmp_path, dst_filename) != 0) {
+        remove(tmp_path);
+        return false;
+    }
 #ifdef __EMSCRIPTEN__
     EM_ASM({
         if (typeof FS !== 'undefined' && FS.syncfs) {
@@ -1040,9 +1352,28 @@ void save_map(const char *filename) {
         }
     });
 #endif
-    snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "保存完了: %s" : "Saved: %s", disp);
+    return true;
 }
+
+void save_map(const char *filename) {
+    char disp[128];
+    extract_display_name(filename, disp, sizeof(disp));
+    sync_active_dungeon_header();
+
+    int order[MAX_DUNGEONS];
+    for (int i = 0; i < dungeon_count; i++) order[i] = i;
+
+    if (!rewrite_multi_dungeon_file(filename, filename, dungeon_count, order,
+                                    active_dungeon_idx, active_dungeon_idx, &map)) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "保存失敗: %s" : "Save failed: %s", disp);
+        return;
+    }
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "保存完了: %s (#%d/%d)" : "Saved: %s (#%d/%d)",
+             disp, active_dungeon_idx + 1, dungeon_count);
+}
+
 
 #ifdef __EMSCRIPTEN__
 EM_JS(void, web_trigger_export, (const char *path_ptr, const char *filename_ptr), {
@@ -1165,6 +1496,10 @@ void load_map(const char *filename) {
 
     FILE *fp = fopen(filename, "r");
     if (!fp) {
+        init_map(20);
+    reset_dungeon_headers_single();
+        reset_dungeon_headers_single();
+        history_clear();
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA ? "新規作成: %s" : "New file: %s", disp);
         return;
@@ -1177,83 +1512,28 @@ void load_map(const char *filename) {
         fclose(fp);
         return;
     }
-    int fmt_ver = 1;
-    sscanf(line + magic_len, "%d", &fmt_ver);
-
-    init_map(20);
-    while (fgets(line, sizeof(line), fp)) {
-        line[strcspn(line, "\r\n")] = '\0';
-        int a, b, c_val, dx, dy;
-        unsigned int n, s, w, e, t, v;
-        if (strncmp(line, "NAME ", 5) == 0) {
-            snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", line + 5);
-        } else if (sscanf(line, "SIZE %d", &a) == 1) {
-            if (a == 16 || a == 20 || a == 24) map.size = a;
-        } else if (sscanf(line, "FLOOR %d", &a) == 1) {
-            if (a >= 0 && a < MAX_FLOORS) map.cur_floor = a;
-        } else if (strncmp(line, "CURSOR ", 7) == 0) {
-            int d_val = DIR_N;
-            int cnt = sscanf(line + 7, "%d %d %d", &a, &b, &d_val);
-            if (cnt >= 2) {
-                map.cx = a;
-                map.cy = b;
-                if (cnt == 3 && d_val >= 0 && d_val < 4) map.dir = d_val;
-            }
-        } else if (strncmp(line, "WARP ", 5) == 0) {
-            if (sscanf(line + 5, "%d %d %d %d %d", &a, &b, &c_val, &dx, &dy) == 5) {
-                if (a >= 0 && a < MAX_FLOORS &&
-                    b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE &&
-                    dx >= 0 && dx < MAX_SIZE && dy >= 0 && dy < MAX_SIZE) {
-                    map.warps[a][c_val][b].active = 1;
-                    map.warps[a][c_val][b].dest_x = (uint8_t)dx;
-                    map.warps[a][c_val][b].dest_y = (uint8_t)dy;
-                }
-            }
-        } else if (line[0] == 'C' && line[1] == ' ') {
-            int pos = 0;
-            if (fmt_ver >= 2) {
-                if (sscanf(line, "C %d %d %d %u %u %u %u %u %u%n",
-                           &a, &b, &c_val, &n, &s, &w, &e, &t, &v, &pos) == 9) {
-                    if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
-                        Cell *cell = &map.grid[a][c_val][b];
-                        cell->n = (uint8_t)n;
-                        cell->s = (uint8_t)s;
-                        cell->w = (uint8_t)w;
-                        cell->e = (uint8_t)e;
-                        cell->tile = (uint8_t)(t < (unsigned int)TILE_MAX ? t : (unsigned int)TILE_NONE);
-                        cell->visited = (uint8_t)(v ? 1 : 0);
-                        if (line[pos] == ' ') {
-                            snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
-                        }
-                    }
-                }
-            } else {
-                if (sscanf(line, "C %d %d %d %u %u %u %u %u%n",
-                           &a, &b, &c_val, &n, &s, &w, &e, &t, &pos) == 8) {
-                    if (a >= 0 && a < MAX_FLOORS && b >= 0 && b < MAX_SIZE && c_val >= 0 && c_val < MAX_SIZE) {
-                        Cell *cell = &map.grid[a][c_val][b];
-                        cell->n = (uint8_t)n;
-                        cell->s = (uint8_t)s;
-                        cell->w = (uint8_t)w;
-                        cell->e = (uint8_t)e;
-                        if (t == 1) {
-                            cell->visited = 1;
-                            cell->tile = TILE_NONE;
-                        } else if (t > 1 && (t - 1) < (unsigned int)TILE_MAX) {
-                            cell->tile = (uint8_t)(t - 1);
-                        }
-                        if (line[pos] == ' ') {
-                            snprintf(cell->memo, MEMO_LEN, "%.127s", line + pos + 1);
-                        }
-                    }
-                }
-            }
-        }
-    }
     fclose(fp);
+
+    int saved_active = 0;
+    int cnt = scan_file_dungeon_headers(filename, dungeon_headers, MAX_DUNGEONS, &saved_active);
+    if (cnt <= 0) {
+        init_map(20);
+        reset_dungeon_headers_single();
+        history_clear();
+        return;
+    }
+    dungeon_count = cnt;
+    if (saved_active < 0 || saved_active >= dungeon_count) saved_active = 0;
+    active_dungeon_idx = saved_active;
+
+    if (!load_single_dungeon_from_file(filename, active_dungeon_idx, &map)) {
+        init_map(20);
+    }
+    sync_active_dungeon_header();
     history_clear();
     snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "読込完了: %s" : "Loaded: %s", disp);
+             ui_lang == LANG_JA ? "読込完了: %s (#%d/%d)" : "Loaded: %s (#%d/%d)",
+             disp, active_dungeon_idx + 1, dungeon_count);
 }
 
 void set_map_size(int new_size) {
@@ -3109,10 +3389,17 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
         sy += line_md - 2;
 
-        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
-                 APP_TITLE, disp_file, mode_tag,
-                 ui_lang == LANG_JA ? "JA" : "EN",
-                 ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        if (dungeon_count > 1) {
+            snprintf(line, sizeof(line), "%s (%s #%d/%d) [%s/%s/%s]",
+                     APP_TITLE, disp_file, active_dungeon_idx + 1, dungeon_count, mode_tag,
+                     ui_lang == LANG_JA ? "JA" : "EN",
+                     ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        } else {
+            snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
+                     APP_TITLE, disp_file, mode_tag,
+                     ui_lang == LANG_JA ? "JA" : "EN",
+                     ui_lang == LANG_JA ? th->name_ja : th->name_en);
+        }
         draw_text(ren, font_xs, line, sx, sy,
                   warp_select_mode ? th->accent_yellow
                                    : (tp_mode ? th->accent_cyan
@@ -3376,6 +3663,29 @@ void render(SDL_Renderer *ren) {
             : "[Up/Dn] Select   [Enter] OK   [Esc] Cancel";
         draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_cyan);
         draw_text(ren, font_sm, sz_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_DUNGEON_MENU) {
+        if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+            SDL_SetTextInputRect(&memo_box);
+            const char *prompt = (ui_lang == LANG_JA)
+                ? "対象ファイル名 (↑↓選択 / 新規名入力 / Enter:実行 / Esc:戻る):"
+                : "Target .kgm (Up/Dn or type new / Enter:Run / Esc:Back):";
+            draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_green);
+            if (composition_buf[0] != ' ') {
+                snprintf(line, sizeof(line), "%s[%s]_", input_buf, composition_buf);
+            } else {
+                snprintf(line, sizeof(line), "%s_", input_buf);
+            }
+            draw_text(ren, font_sm, line, sx + 6, sy + line_sm, th->text_main);
+        } else {
+            const char *prompt = (ui_lang == LANG_JA)
+                ? "ダンジョン管理メニュー:"
+                : "Dungeon Management:";
+            const char *hint = (ui_lang == LANG_JA)
+                ? "[↑/↓] 選択   [Enter] 決定   [Esc] 戻る/取消"
+                : "[Up/Dn] Select   [Enter] OK   [Esc] Back/Cancel";
+            draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
+            draw_text(ren, font_sm, hint, sx + 6, sy + line_sm, th->text_main);
+        }
     } else if (input_mode != INPUT_NONE) {
         SDL_SetTextInputRect(&memo_box);
         const char *prompt = "";
@@ -3418,7 +3728,126 @@ void render(SDL_Renderer *ren) {
     int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
-    if (input_mode == INPUT_CONFIRM_RESET) {
+    if (input_mode == INPUT_DUNGEON_MENU) {
+        int item_count = 0;
+        const char *items[MAX_DUNGEONS + 8];
+        char item_bufs[MAX_DUNGEONS + 8][160];
+        const char *hdr = "";
+
+        if (dmenu_stage == DMENU_MAIN) {
+            hdr = (ui_lang == LANG_JA)
+                ? "[ダンジョン管理] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+                : "[Dungeon Menu] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+#ifdef __EMSCRIPTEN__
+            const char *m_ja[5] = {
+                "別のダンジョンに切り替え",
+                "ダンジョン名変更",
+                "新規ダンジョン追加 (最大20)",
+                "ダンジョン削除",
+                "ダンジョンの順番を入れ替える"
+            };
+            const char *m_en[5] = {
+                "Switch Dungeon",
+                "Rename Dungeon",
+                "Add New Dungeon (Max 20)",
+                "Delete Dungeon",
+                "Reorder Dungeons"
+            };
+            item_count = 5;
+            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
+#else
+            const char *m_ja[7] = {
+                "別のダンジョンに切り替え",
+                "ダンジョン名変更",
+                "新規ダンジョン追加 (最大20)",
+                "ダンジョン削除",
+                "ダンジョンの順番を入れ替える",
+                "ダンジョンをコピー (別ファイルへ)",
+                "ダンジョンを移動 (別ファイルへ)"
+            };
+            const char *m_en[7] = {
+                "Switch Dungeon",
+                "Rename Dungeon",
+                "Add New Dungeon (Max 20)",
+                "Delete Dungeon",
+                "Reorder Dungeons",
+                "Copy Dungeon to File",
+                "Move Dungeon to File"
+            };
+            item_count = 7;
+            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
+#endif
+        } else if (dmenu_stage == DMENU_SWITCH || dmenu_stage == DMENU_DELETE ||
+                   dmenu_stage == DMENU_REORDER_SRC || dmenu_stage == DMENU_REORDER_DST ||
+                   dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
+            if (dmenu_stage == DMENU_SWITCH) {
+                hdr = (ui_lang == LANG_JA) ? "[切替先のダンジョンを選択]" : "[Select Dungeon to Switch]";
+            } else if (dmenu_stage == DMENU_DELETE) {
+                hdr = (ui_lang == LANG_JA) ? "[削除するダンジョンを選択]" : "[Select Dungeon to Delete]";
+            } else if (dmenu_stage == DMENU_REORDER_SRC) {
+                hdr = (ui_lang == LANG_JA) ? "[移動するダンジョンを選択]" : "[Select Dungeon to Move]";
+            } else if (dmenu_stage == DMENU_REORDER_DST) {
+                hdr = (ui_lang == LANG_JA) ? "[入れ替え先の位置を選択]" : "[Select Target Slot]";
+            } else if (dmenu_stage == DMENU_COPY_SRC) {
+                hdr = (ui_lang == LANG_JA) ? "[コピーするダンジョンを選択]" : "[Select Dungeon to Copy]";
+            } else {
+                hdr = (ui_lang == LANG_JA) ? "[移動するダンジョンを選択]" : "[Select Dungeon to Move]";
+            }
+            item_count = dungeon_count;
+            for (int i = 0; i < dungeon_count; i++) {
+                bool is_cur = (i == active_dungeon_idx);
+                snprintf(item_bufs[i], sizeof(item_bufs[i]), "#%02d: %s (%dx%d)%s",
+                         i + 1, dungeon_headers[i].name,
+                         dungeon_headers[i].size, dungeon_headers[i].size,
+                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
+                items[i] = item_bufs[i];
+            }
+        } else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+            hdr = (dmenu_stage == DMENU_COPY_DST_FILE)
+                ? (ui_lang == LANG_JA ? "[コピー先 .kgm ファイル選択/新規入力]" : "[Copy Target .kgm File]")
+                : (ui_lang == LANG_JA ? "[移動先 .kgm ファイル選択/新規入力]" : "[Move Target .kgm File]");
+            item_count = file_list_count;
+            for (int i = 0; i < file_list_count; i++) {
+                if (file_list[i].dungeon_name[0] != '\0') {
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%s (%s)",
+                             file_list[i].base_name, file_list[i].dungeon_name);
+                } else {
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%s", file_list[i].base_name);
+                }
+                items[i] = item_bufs[i];
+            }
+        }
+
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        if (item_count == 0) {
+            draw_text(ren, font_sm,
+                      ui_lang == LANG_JA ? "(既存ファイルなし: 上欄に新規ファイル名を入力してEnter)"
+                                         : "(No files: Type new filename above & press Enter)",
+                      sx + 4, sy, th->text_dim);
+        } else {
+            int max_rows = (area_bottom - sy) / (line_sm + 2);
+            if (max_rows < 1) max_rows = 1;
+            int start_idx = 0;
+            if (dmenu_sel >= max_rows) start_idx = dmenu_sel - max_rows + 1;
+
+            for (int i = start_idx; i < item_count && (i - start_idx) < max_rows; i++) {
+                bool is_sel = (i == dmenu_sel);
+                if (is_sel) {
+                    SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 1 };
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sel_r);
+                }
+                snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", items[i]);
+                SDL_Color col = is_sel
+                    ? ((dmenu_stage == DMENU_DELETE) ? th->accent_red : th->accent_yellow)
+                    : th->text_main;
+                draw_text(ren, font_sm, line, sx + 4, sy, col);
+                sy += line_sm + 2;
+            }
+        }
+    } else if (input_mode == INPUT_CONFIRM_RESET) {
         const char *hdr = (ui_lang == LANG_JA)
             ? "[初期化メニュー] (↑/↓:選択 / Enter:決定 / Esc:取消)"
             : "[Reset Options] (Up/Down:Select / Enter:OK / Esc:Cancel)";
@@ -3743,7 +4172,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z / y    : Undo / Redo",
             "t             : Teleport Calc",
-            "1 / 2 / 3     : Lang / Dungeon Name / 3D",
+            "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9     : Theme / Reset / Map Size",
             "0 / Tab /Esc  : Full / Mode / Cancel",
@@ -3761,7 +4190,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
             "t             : ﾃﾚﾎﾟｰﾄ座標計算",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
             "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
@@ -3783,7 +4212,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
             "t             : Teleport Calc",
-            "1 / 2 / 3     : Lang / Dungeon Name / 3D",
+            "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9     : Theme / Reset / Map Size",
             "0 / Tab /Esc  : Full / Mode / Cancel",
@@ -3800,7 +4229,7 @@ void render(SDL_Renderer *ren) {
             "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
             "t             : ﾃﾚﾎﾟｰﾄ座標計算",
-            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ名変更 / 3D",
+            "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
             "0 / Tab /Esc  : 全画面 / ﾓｰﾄﾞ切替 / ｷｬﾝｾﾙ",
@@ -3955,6 +4384,309 @@ static void process_event(SDL_Event *ev_ptr) {
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
                              ui_lang == LANG_JA ? "終了をキャンセルしました" : "Quit canceled");
+                }
+            }
+        } else if (input_mode == INPUT_DUNGEON_MENU) {
+            if (ev.type == SDL_TEXTINPUT) {
+                if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+                    composition_buf[0] = '\0';
+                    if (strlen(input_buf) + strlen(ev.text.text) < sizeof(input_buf) - 1) {
+                        strcat(input_buf, ev.text.text);
+                    }
+                }
+            } else if (ev.type == SDL_TEXTEDITING) {
+                if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+                    snprintf(composition_buf, MEMO_LEN, "%.127s", ev.edit.text);
+                }
+            } else if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (composition_buf[0] != '\0') return;
+
+#ifdef __EMSCRIPTEN__
+                int main_cnt = 5;
+#else
+                int main_cnt = 7;
+#endif
+                int list_cnt = 0;
+                if (dmenu_stage == DMENU_MAIN) list_cnt = main_cnt;
+                else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) list_cnt = file_list_count;
+                else list_cnt = dungeon_count;
+
+                if (list_cnt > 0 && (k == SDLK_UP || k == SDLK_DOWN)) {
+                    if (k == SDLK_UP) dmenu_sel = (dmenu_sel - 1 + list_cnt) % list_cnt;
+                    else              dmenu_sel = (dmenu_sel + 1) % list_cnt;
+                    if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+                        snprintf(input_buf, sizeof(input_buf), "%s", file_list[dmenu_sel].base_name);
+                    }
+                } else if (k == SDLK_BACKSPACE &&
+                           (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE)) {
+                    utf8_pop_back(input_buf);
+                } else if (k == SDLK_ESCAPE) {
+                    if (dmenu_stage != DMENU_MAIN) {
+                        dmenu_stage = DMENU_MAIN;
+                        dmenu_sel = 0;
+                        SDL_StopTextInput();
+                    } else {
+                        input_mode = INPUT_NONE;
+                        SDL_StopTextInput();
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+                    }
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    if (dmenu_stage == DMENU_MAIN) {
+                        if (dmenu_sel == 0) {
+                            /* 別のダンジョンに切り替え */
+                            sync_active_dungeon_header();
+                            dmenu_stage = DMENU_SWITCH;
+                            dmenu_sel = active_dungeon_idx;
+                        } else if (dmenu_sel == 1) {
+                            /* ダンジョン名変更 */
+                            snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
+                            composition_buf[0] = '\0';
+                            input_mode = INPUT_DUNGEON_NAME;
+#ifdef __EMSCRIPTEN__
+                            web_open_text_input(ui_lang == LANG_JA ? "ダンジョン名:" : "Dungeon Name:", map.dungeon_name);
+#else
+                            SDL_StartTextInput();
+#endif
+                        } else if (dmenu_sel == 2) {
+                            /* 新規ダンジョン追加 (最大20) */
+                            if (dungeon_count >= MAX_DUNGEONS) {
+                                input_mode = INPUT_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "ダンジョンは最大20個までです"
+                                                            : "Maximum 20 dungeons per file");
+                            } else {
+                                save_map(current_file);
+                                int new_idx = dungeon_count;
+                                int order[MAX_DUNGEONS];
+                                for (int i = 0; i < dungeon_count; i++) order[i] = i;
+                                order[new_idx] = -1;
+
+                                MapData new_m;
+                                memset(&new_m, 0, sizeof(MapData));
+                                snprintf(new_m.dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", new_idx + 1);
+                                new_m.size = 20;
+                                new_m.dir = DIR_N;
+
+                                if (rewrite_multi_dungeon_file(current_file, current_file,
+                                                               dungeon_count + 1, order,
+                                                               new_idx, -1, &new_m)) {
+                                    dungeon_count++;
+                                    active_dungeon_idx = new_idx;
+                                    map = new_m;
+                                    sync_active_dungeon_header();
+                                    history_clear();
+                                    snprintf(status_msg, sizeof(status_msg),
+                                             ui_lang == LANG_JA ? "新規ダンジョンを追加しました (#%d/%d)"
+                                                                : "Added new dungeon (#%d/%d)",
+                                             active_dungeon_idx + 1, dungeon_count);
+                                } else {
+                                    snprintf(status_msg, sizeof(status_msg),
+                                             ui_lang == LANG_JA ? "新規ダンジョン追加に失敗しました"
+                                                                : "Failed to add dungeon");
+                                }
+                                input_mode = INPUT_NONE;
+                            }
+                        } else if (dmenu_sel == 3) {
+                            /* ダンジョン削除 */
+                            if (dungeon_count <= 1) {
+                                input_mode = INPUT_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "最後の1ダンジョンは削除できません"
+                                                            : "Cannot delete the last dungeon");
+                            } else {
+                                sync_active_dungeon_header();
+                                dmenu_stage = DMENU_DELETE;
+                                dmenu_sel = active_dungeon_idx;
+                            }
+                        } else if (dmenu_sel == 4) {
+                            /* ダンジョンの順番を入れ替える */
+                            if (dungeon_count <= 1) {
+                                input_mode = INPUT_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "入れ替える他のダンジョンがありません"
+                                                            : "Only 1 dungeon in file");
+                            } else {
+                                sync_active_dungeon_header();
+                                dmenu_stage = DMENU_REORDER_SRC;
+                                dmenu_sel = active_dungeon_idx;
+                            }
+                        } else if (dmenu_sel == 5) {
+                            /* ダンジョンをコピー (ローカル版のみ) */
+                            sync_active_dungeon_header();
+                            dmenu_stage = DMENU_COPY_SRC;
+                            dmenu_sel = active_dungeon_idx;
+                        } else if (dmenu_sel == 6) {
+                            /* ダンジョンを移動 (ローカル版のみ) */
+                            if (dungeon_count <= 1) {
+                                input_mode = INPUT_NONE;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "最後の1ダンジョンは移動できません"
+                                                            : "Cannot move the last dungeon");
+                            } else {
+                                sync_active_dungeon_header();
+                                dmenu_stage = DMENU_MOVE_SRC;
+                                dmenu_sel = active_dungeon_idx;
+                            }
+                        }
+                    } else if (dmenu_stage == DMENU_SWITCH) {
+                        int target = dmenu_sel;
+                        if (target != active_dungeon_idx) {
+                            save_map(current_file);
+                            if (load_single_dungeon_from_file(current_file, target, &map)) {
+                                active_dungeon_idx = target;
+                                sync_active_dungeon_header();
+                                history_clear();
+                                int order[MAX_DUNGEONS];
+                                for (int i = 0; i < dungeon_count; i++) order[i] = i;
+                                rewrite_multi_dungeon_file(current_file, current_file, dungeon_count,
+                                                           order, active_dungeon_idx, -1, NULL);
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "切替: #%d %s" : "Switched: #%d %s",
+                                         active_dungeon_idx + 1, map.dungeon_name);
+                            }
+                        }
+                        input_mode = INPUT_NONE;
+                    } else if (dmenu_stage == DMENU_DELETE) {
+                        int del_idx = dmenu_sel;
+                        save_map(current_file);
+                        int order[MAX_DUNGEONS];
+                        int new_cnt = 0;
+                        for (int i = 0; i < dungeon_count; i++) {
+                            if (i != del_idx) order[new_cnt++] = i;
+                        }
+                        int next_act = active_dungeon_idx;
+                        if (del_idx < active_dungeon_idx) next_act--;
+                        if (next_act >= new_cnt) next_act = new_cnt - 1;
+                        if (next_act < 0) next_act = 0;
+
+                        if (rewrite_multi_dungeon_file(current_file, current_file, new_cnt,
+                                                       order, next_act, -1, NULL)) {
+                            scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
+                            dungeon_count = new_cnt;
+                            active_dungeon_idx = next_act;
+                            load_single_dungeon_from_file(current_file, active_dungeon_idx, &map);
+                            sync_active_dungeon_header();
+                            history_clear();
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "ダンジョン #%d を削除しました" : "Deleted dungeon #%d",
+                                     del_idx + 1);
+                        }
+                        input_mode = INPUT_NONE;
+                    } else if (dmenu_stage == DMENU_REORDER_SRC) {
+                        dmenu_src_idx = dmenu_sel;
+                        dmenu_stage = DMENU_REORDER_DST;
+                        dmenu_sel = (dmenu_src_idx + 1) % dungeon_count;
+                    } else if (dmenu_stage == DMENU_REORDER_DST) {
+                        int dst_idx = dmenu_sel;
+                        if (dst_idx != dmenu_src_idx) {
+                            save_map(current_file);
+                            int order[MAX_DUNGEONS];
+                            for (int i = 0; i < dungeon_count; i++) order[i] = i;
+                            int tmp = order[dmenu_src_idx];
+                            order[dmenu_src_idx] = order[dst_idx];
+                            order[dst_idx] = tmp;
+
+                            int next_act = active_dungeon_idx;
+                            if (active_dungeon_idx == dmenu_src_idx) next_act = dst_idx;
+                            else if (active_dungeon_idx == dst_idx) next_act = dmenu_src_idx;
+
+                            if (rewrite_multi_dungeon_file(current_file, current_file, dungeon_count,
+                                                           order, next_act, -1, NULL)) {
+                                scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
+                                active_dungeon_idx = next_act;
+                                sync_active_dungeon_header();
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "#%d と #%d の順番を入れ替えました"
+                                                            : "Swapped #%d and #%d",
+                                         dmenu_src_idx + 1, dst_idx + 1);
+                            }
+                        }
+                        input_mode = INPUT_NONE;
+                    } else if (dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
+                        dmenu_src_idx = dmenu_sel;
+                        scan_saved_files();
+                        input_buf[0] = '\0';
+                        if (file_list_count > 0) {
+                            snprintf(input_buf, sizeof(input_buf), "%s", file_list[0].base_name);
+                        }
+                        composition_buf[0] = '\0';
+                        dmenu_stage = (dmenu_stage == DMENU_COPY_SRC) ? DMENU_COPY_DST_FILE : DMENU_MOVE_DST_FILE;
+                        dmenu_sel = 0;
+                        SDL_StartTextInput();
+                    } else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+                        bool is_move = (dmenu_stage == DMENU_MOVE_DST_FILE);
+                        if (input_buf[0] != '\0') {
+                            normalize_filepath(input_buf, dmenu_target_file, sizeof(dmenu_target_file));
+                            save_map(current_file);
+
+                            if (is_move && strcmp(current_file, dmenu_target_file) == 0) {
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "エラー: 同じファイルへは移動できません"
+                                                            : "Error: Cannot move to same file");
+                            } else {
+                                DungeonHeader dst_hdrs[MAX_DUNGEONS];
+                                int dst_act = 0;
+                                int dst_cnt = scan_file_dungeon_headers(dmenu_target_file, dst_hdrs, MAX_DUNGEONS, &dst_act);
+                                if (dst_cnt >= MAX_DUNGEONS) {
+                                    snprintf(status_msg, sizeof(status_msg),
+                                             ui_lang == LANG_JA ? "エラー: 転送先ファイルが上限(20)に達しています"
+                                                                : "Error: Target file already has 20 dungeons");
+                                } else {
+                                    MapData *tmp_map = (MapData *)calloc(1, sizeof(MapData));
+                                    if (tmp_map && load_single_dungeon_from_file(current_file, dmenu_src_idx, tmp_map)) {
+                                        int dst_order[MAX_DUNGEONS];
+                                        for (int i = 0; i < dst_cnt; i++) dst_order[i] = i;
+                                        dst_order[dst_cnt] = -1;
+
+                                        bool ok = rewrite_multi_dungeon_file(
+                                            dmenu_target_file, dmenu_target_file,
+                                            dst_cnt + 1, dst_order,
+                                            (dst_cnt == 0) ? 0 : dst_act,
+                                            -1, tmp_map);
+
+                                        if (ok && is_move) {
+                                            int src_order[MAX_DUNGEONS];
+                                            int new_src_cnt = 0;
+                                            for (int i = 0; i < dungeon_count; i++) {
+                                                if (i != dmenu_src_idx) src_order[new_src_cnt++] = i;
+                                            }
+                                            int next_act = active_dungeon_idx;
+                                            if (dmenu_src_idx < active_dungeon_idx) next_act--;
+                                            if (next_act >= new_src_cnt) next_act = new_src_cnt - 1;
+                                            if (next_act < 0) next_act = 0;
+
+                                            rewrite_multi_dungeon_file(current_file, current_file, new_src_cnt,
+                                                                       src_order, next_act, -1, NULL);
+                                            scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
+                                            dungeon_count = new_src_cnt;
+                                            active_dungeon_idx = next_act;
+                                            load_single_dungeon_from_file(current_file, active_dungeon_idx, &map);
+                                            sync_active_dungeon_header();
+                                            history_clear();
+                                        }
+
+                                        char dst_disp[128];
+                                        extract_display_name(dmenu_target_file, dst_disp, sizeof(dst_disp));
+                                        if (ok) {
+                                            snprintf(status_msg, sizeof(status_msg),
+                                                     is_move
+                                                         ? (ui_lang == LANG_JA ? "ダンジョンを %s へ移動しました" : "Moved dungeon to %s")
+                                                         : (ui_lang == LANG_JA ? "ダンジョンを %s へコピーしました" : "Copied dungeon to %s"),
+                                                     dst_disp);
+                                        } else {
+                                            snprintf(status_msg, sizeof(status_msg),
+                                                     ui_lang == LANG_JA ? "ファイル書き込みに失敗しました" : "Write failed");
+                                        }
+                                    }
+                                    free(tmp_map);
+                                }
+                            }
+                        }
+                        input_mode = INPUT_NONE;
+                        SDL_StopTextInput();
+                    }
                 }
             }
         } else if (input_mode == INPUT_SELECT_SIZE) {
@@ -4445,16 +5177,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_2:
                     case SDLK_KP_2:
-                        {
-                            snprintf(input_buf, DUNGEON_NAME_LEN, "%.127s", map.dungeon_name);
-                            composition_buf[0] = '\0';
-                            input_mode = INPUT_DUNGEON_NAME;
-#ifdef __EMSCRIPTEN__
-                            web_open_text_input(ui_lang == LANG_JA ? "ダンジョン名:" : "Dungeon Name:", map.dungeon_name);
-#else
-                            SDL_StartTextInput();
-#endif
-                        }
+                        sync_active_dungeon_header();
+                        dmenu_stage = DMENU_MAIN;
+                        dmenu_sel = 0;
+                        input_mode = INPUT_DUNGEON_MENU;
                         break;
                     case SDLK_9:
                     case SDLK_KP_3:
