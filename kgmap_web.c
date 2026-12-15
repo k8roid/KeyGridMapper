@@ -512,6 +512,7 @@ static void save_web_prefs(void) {
                 ui_theme: $1,
                 header_top_pad: $2,
                 last_file: UTF8ToString($3),
+                fp_3d_view: $4,
                 fp_down_turns: $4 ? 1 : 0
             }));
         } catch (e) {}
@@ -560,7 +561,7 @@ static void load_web_prefs(void) {
     });
     int loaded_theme = EM_ASM_INT({
         try {
-            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}', !fp_show_help ? 1 : 0);
             return (typeof p.ui_theme === 'number') ? p.ui_theme : -1;
         } catch (e) { return -1; }
     });
@@ -588,6 +589,15 @@ static void load_web_prefs(void) {
     });
     if (loaded_down_turns == 0 || loaded_down_turns == 1) {
         fp_down_turns = (loaded_down_turns == 1);
+    }
+    int loaded_3d = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.fp_3d_view === 'number') ? p.fp_3d_view : -1;
+        } catch (e) { return -1; }
+    });
+    if (loaded_3d == 0 || loaded_3d == 1) {
+        fp_show_help = (loaded_3d == 0);
     }
 }
 #endif
@@ -5446,6 +5456,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_3:
                         fp_show_help = !fp_show_help;
+                        save_web_prefs();
                         break;
                     case SDLK_RETURN:
                     case SDLK_KP_ENTER:
