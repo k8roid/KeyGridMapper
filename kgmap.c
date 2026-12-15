@@ -93,6 +93,8 @@ enum {
     WALL_ONEWAY_POS,
     WALL_ONEWAY_NEG,
     WALL_GRATE,
+    WALL_BARRED_POS,
+    WALL_BARRED_NEG,
     WALL_MAX
 };
 
@@ -103,6 +105,7 @@ enum {
     PENDING_ONEWAY,     /* o -> 矢印 (一方通行 / 反転) */
     PENDING_GRATE,      /* i -> 矢印 */
     PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
+    PENDING_BARRED,     /* b -> 矢印 (閂扉) */
     PENDING_MAX
 };
 
@@ -322,12 +325,19 @@ static int wrap_coord(int v, int sz) {
 }
 
 static uint8_t rotate_wall_dir_cw(uint8_t w, int dir_from, int dir_to) {
-    if (w != WALL_ONEWAY_POS && w != WALL_ONEWAY_NEG) return w;
-    /* POS: N(0)またはE(1)向き通過可, NEG: S(2)またはW(3)向き通過可 */
-    bool pos_from = (dir_from == 0 || dir_from == 1);
-    bool pos_to   = (dir_to == 0 || dir_to == 1);
-    if (pos_from == pos_to) return w;
-    return (w == WALL_ONEWAY_POS) ? WALL_ONEWAY_NEG : WALL_ONEWAY_POS;
+    if (w == WALL_ONEWAY_POS || w == WALL_ONEWAY_NEG) {
+        bool pos_from = (dir_from == 0 || dir_from == 1);
+        bool pos_to   = (dir_to == 0 || dir_to == 1);
+        if (pos_from == pos_to) return w;
+        return (w == WALL_ONEWAY_POS) ? WALL_ONEWAY_NEG : WALL_ONEWAY_POS;
+    }
+    if (w == WALL_BARRED_POS || w == WALL_BARRED_NEG) {
+        bool pos_from = (dir_from == 0 || dir_from == 1);
+        bool pos_to   = (dir_to == 0 || dir_to == 1);
+        if (pos_from == pos_to) return w;
+        return (w == WALL_BARRED_POS) ? WALL_BARRED_NEG : WALL_BARRED_POS;
+    }
+    return w;
 }
 
 static uint8_t rotate_tile_cw(uint8_t t) {
@@ -601,7 +611,8 @@ static const char *PENDING_NAMES_EN[] = {
     "Door / Secret (d)",
     "One-Way (o)",
     "Grate (i)",
-    "Conveyor (c)"
+    "Conveyor (c)",
+    "Barred Door (b)"
 };
 
 static const char *PENDING_NAMES_JA[] = {
@@ -609,7 +620,8 @@ static const char *PENDING_NAMES_JA[] = {
     "扉 / 隠し扉 (d)",
     "一方通行 (o)",
     "鉄格子 (i)",
-    "コンベア (c)"
+    "コンベア (c)",
+    "閂扉 (b)"
 };
 
 static const char *TILE_NAMES_EN[] = {
@@ -1821,6 +1833,21 @@ static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) 
         target = WALL_GRATE;
         placed_ja = "鉄格子";
         placed_en = "Grate";
+    } else if (pend_type == PENDING_BARRED) {
+        if (cur_wall == WALL_BARRED_POS) {
+            target = WALL_BARRED_NEG;
+            placed_ja = "閂扉 (反転)";
+            placed_en = "Barred Door (Flipped)";
+        } else if (cur_wall == WALL_BARRED_NEG) {
+            target = WALL_BARRED_POS;
+            placed_ja = "閂扉 (反転)";
+            placed_en = "Barred Door (Flipped)";
+        } else {
+            /* 1回目: 押した方向キーの向こう側に閂がある状態（こちら側から開けられる状態） */
+            target = (abs_dir == DIR_N || abs_dir == DIR_E) ? WALL_BARRED_POS : WALL_BARRED_NEG;
+            placed_ja = "閂扉 (向こう側に閂)";
+            placed_en = "Barred Door (Bar on far side)";
+        }
     }
     if (target == WALL_NONE) return;
 
@@ -1882,6 +1909,12 @@ static bool can_pass_wall(uint8_t wtype, int move_dir) {
     if (wtype == WALL_ONEWAY_NEG) {
         return (move_dir == DIR_S || move_dir == DIR_W);
     }
+    if (wtype == WALL_BARRED_POS) {
+        return (move_dir == DIR_N || move_dir == DIR_E);
+    }
+    if (wtype == WALL_BARRED_NEG) {
+        return (move_dir == DIR_S || move_dir == DIR_W);
+    }
     return false;
 }
 
@@ -1895,8 +1928,15 @@ static void step_forward(int delta) {
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         uint8_t wtype = get_cell_wall(c, move_dir);
         if (!can_pass_wall(wtype, move_dir)) {
-            snprintf(status_msg, sizeof(status_msg),
-                     ui_lang == LANG_JA ? "壁に阻まれて進めません [n:すり抜け]" : "Blocked by wall [n:NoClip]");
+            if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "こちら側に閂がかかっていて開きません [n:すり抜け]"
+                                            : "Barred from this side [n:NoClip]");
+            } else {
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "壁に阻まれて進めません [n:すり抜け]"
+                                            : "Blocked by wall [n:NoClip]");
+            }
             return;
         }
     }
@@ -2261,6 +2301,34 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
             draw_arrow_triangle(ren, mx, my, (type == WALL_ONEWAY_POS) ? 'U' : 'D', tri_sz);
         } else {
             draw_arrow_triangle(ren, mx, my, (type == WALL_ONEWAY_POS) ? 'R' : 'L', tri_sz);
+        }
+    } else if (type == WALL_BARRED_POS || type == WALL_BARRED_NEG) {
+        int d_half = cell_px / 4;
+        if (d_half < 4) d_half = 4;
+        SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+        SDL_RenderDrawLine(ren, x1, y1, x2, y2);
+        if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
+        else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
+
+        SDL_Rect r = horiz ? (SDL_Rect){mx - d_half, my - 2, d_half * 2 + 1, 5}
+                           : (SDL_Rect){mx - 2, my - d_half, 5, d_half * 2 + 1};
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &r);
+        SDL_SetRenderDrawColor(ren, th->wall_door.r, th->wall_door.g, th->wall_door.b, 255);
+        SDL_RenderDrawRect(ren, &r);
+
+        /* 閂がある側（POS=北/東側, NEG=南/西側）に横木バーを描画 */
+        SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+        if (horiz) {
+            int by = (type == WALL_BARRED_POS) ? (my - 4) : (my + 4);
+            SDL_RenderDrawLine(ren, mx - d_half + 1, by, mx + d_half - 1, by);
+            SDL_RenderDrawLine(ren, mx - d_half + 1, by + ((type == WALL_BARRED_POS) ? 1 : -1),
+                               mx + d_half - 1, by + ((type == WALL_BARRED_POS) ? 1 : -1));
+        } else {
+            int bx = (type == WALL_BARRED_POS) ? (mx + 4) : (mx - 4);
+            SDL_RenderDrawLine(ren, bx, my - d_half + 1, bx, my + d_half - 1);
+            SDL_RenderDrawLine(ren, bx + ((type == WALL_BARRED_POS) ? -1 : 1), my - d_half + 1,
+                               bx + ((type == WALL_BARRED_POS) ? -1 : 1), my + d_half - 1);
         }
     } else if (type == WALL_GRATE) {
         SDL_SetRenderDrawColor(ren, th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, 255);
@@ -2660,7 +2728,7 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         SDL_RenderDrawLine(ren, r.x + 1, r.y + 1, r.x + 1, r.y + r.h - 2);
     }
 
-    if (wtype == WALL_DOOR) {
+    if (wtype == WALL_DOOR || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
         int dw = (r.w * 46) / 100;
         int dh = (r.h * 76) / 100;
         if (dw < 4) dw = 4;
@@ -2766,6 +2834,53 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             SDL_Color knob_mid = shade_color(235, 194, 74, depth, 14);
             SDL_Color knob_hi  = shade_color(255, 248, 210, depth, 24);
             fill_circle_grad(ren, plate_cx, plate_cy, kr, knob_rim, knob_mid, knob_hi);
+        }
+
+        /* こちら側に閂がある場合は太い木製の閂（かんぬき）と受け金具を描画 */
+        if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+            bool bar_on_far = false;
+            if ((front_dir == DIR_N || front_dir == DIR_E) && wtype == WALL_BARRED_POS) bar_on_far = true;
+            if ((front_dir == DIR_S || front_dir == DIR_W) && wtype == WALL_BARRED_NEG) bar_on_far = true;
+            if (!bar_on_far && dw >= 8 && dh >= 12) {
+                int bar_h = dh / 11;
+                if (bar_h < 3) bar_h = 3;
+                int bar_y = dy + (dh * 46) / 100 - bar_h / 2;
+                int ov = (fw >= 3) ? (fw - 1) : 2;
+                int bar_x = dx - ov;
+                int bar_w = dw + ov * 2;
+
+                SDL_Color bar_shd  = shade_color(58, 34, 14, depth, -12);
+                SDL_Color bar_wood = shade_color(124, 74, 30, depth, 4);
+                SDL_Color bar_hi   = shade_color(168, 108, 48, depth, 14);
+                SDL_Color iron_c   = shade_color(64, 70, 82, depth, -4);
+                SDL_Color iron_hi  = shade_color(120, 128, 142, depth, 10);
+
+                SDL_Rect b_shd = { bar_x, bar_y + 1, bar_w, bar_h + 1 };
+                SDL_SetRenderDrawColor(ren, bar_shd.r, bar_shd.g, bar_shd.b, 255);
+                SDL_RenderFillRect(ren, &b_shd);
+
+                SDL_Rect b_rect = { bar_x, bar_y, bar_w, bar_h };
+                SDL_SetRenderDrawColor(ren, bar_wood.r, bar_wood.g, bar_wood.b, 255);
+                SDL_RenderFillRect(ren, &b_rect);
+                SDL_SetRenderDrawColor(ren, bar_hi.r, bar_hi.g, bar_hi.b, 255);
+                SDL_RenderDrawLine(ren, bar_x, bar_y, bar_x + bar_w - 1, bar_y);
+                SDL_SetRenderDrawColor(ren, bar_shd.r, bar_shd.g, bar_shd.b, 255);
+                SDL_RenderDrawRect(ren, &b_rect);
+
+                /* 左右の鉄製受け金具（ブラケット） */
+                int br_w = dw / 9;
+                if (br_w < 3) br_w = 3;
+                int br_h = bar_h + 4;
+                int br_y = bar_y - 2;
+                SDL_Rect br_l = { dx + dw / 6, br_y, br_w, br_h };
+                SDL_Rect br_r = { dx + dw - dw / 6 - br_w, br_y, br_w, br_h };
+                SDL_SetRenderDrawColor(ren, iron_c.r, iron_c.g, iron_c.b, 255);
+                SDL_RenderFillRect(ren, &br_l);
+                SDL_RenderFillRect(ren, &br_r);
+                SDL_SetRenderDrawColor(ren, iron_hi.r, iron_hi.g, iron_hi.b, 255);
+                SDL_RenderDrawRect(ren, &br_l);
+                SDL_RenderDrawRect(ren, &br_r);
+            }
         }
     } else if (wtype == WALL_SECRET) {
         int dw = (r.w * 44) / 100;
@@ -2906,7 +3021,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
     SDL_RenderDrawLine(ren, bx, by1, bx, by2);
     SDL_RenderDrawLine(ren, fx, fy1, fx, fy2);
 
-    if (wtype == WALL_DOOR || wtype == WALL_SECRET) {
+    if (wtype == WALL_DOOR || wtype == WALL_SECRET || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
         int x_a = fx + ((bx - fx) * 26) / 100;
         int x_b = fx + ((bx - fx) * 74) / 100;
         int t_a = fy1 + ((by1 - fy1) * 26) / 100;
@@ -2917,7 +3032,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
         int d_top_a = b_a - ((b_a - t_a) * 76) / 100;
         int d_top_b = b_b - ((b_b - t_b) * 76) / 100;
 
-        if (wtype == WALL_DOOR) {
+        if (wtype == WALL_DOOR || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
             SDL_Color frame_c = shade_color(126, 132, 146, depth, 2);
             SDL_Color wood    = shade_color(150, 98, 40, depth, 2);
             SDL_Color wood_hi = shade_color(178, 120, 56, depth, 8);
@@ -4317,13 +4432,13 @@ void render(SDL_Renderer *ren) {
             "Up/Dn / L/R   : Move Fwd/Back / Turn L/R",
             "n / v         : NoClip / AutoVisit",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
+            "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z / y    : Undo / Redo",
-            "b / t         : Dir / Teleport Calc",
+            "g / t         : Dir / Teleport Calc",
             "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9     : Theme / Reset / Map Size",
@@ -4335,13 +4450,13 @@ void render(SDL_Renderer *ren) {
             "上/下 / 左/右 : 前進/後退 / 左・右旋回",
             "n / v         : 壁すり抜け / 移動時に自動踏破",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c -> 矢 : 扉(隠扉)/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m   : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z / y    : 元に戻す / やり直し",
-            "b / t         : ﾌｫﾙﾀﾞ変更 / ﾃﾚﾎﾟｰﾄ座標計算",
+            "g / t         : ﾌｫﾙﾀﾞ変更 / ﾃﾚﾎﾟｰﾄ座標計算",
             "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
@@ -4357,13 +4472,13 @@ void render(SDL_Renderer *ren) {
             "[Overview Keys] (Tab: 1st-Person)",
             "Arrows        : Move cursor (Edge loop)",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
-            "d o i c + Arr : Door(Sec)/1Way(Flip)/Grate/Conv",
+            "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
             "PgUp/Dn / < > : Floor Up / Floor Down",
             "f / p / e     : Stairs+EV / Pit+Chute / En+Ev",
             "w z r a s m   : Warp/Dark/Rock/Anti/Spin+Sw/Msg",
             "Spc/Ent/BS/Del: Visited/Memo/FloorDel/Clear",
             "Ctrl+z/y/c/x/v: Undo/Redo/Copy/Cut/Paste",
-            "b / t         : Dir / Teleport Calc",
+            "g / t         : Dir / Teleport Calc",
             "1 / 2 / 3     : Lang / Dungeon Menu / 3D",
             "4 / 5 / 6     : SaveAs / Save / Load",
             "7 / 8 / 9     : Theme / Reset / Map Size",
@@ -4374,13 +4489,13 @@ void render(SDL_Renderer *ren) {
             "[俯瞰モード操作] (Tab: 主観モード)",
             "矢印キー      : ｶｰｿﾙ移動",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
-            "d o i c ->矢印: 扉(隠扉)/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < > : 上の階層 / 下の階層へ移動",
             "f / p / e     : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m   : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/BS/Del: 踏破色/ﾒﾓ/床消去/全消去",
             "Ctrl+z/y/c/x/v: 戻/再/ｺﾋﾟｰ/ｶｯﾄ/貼付",
-            "b / t         : ﾌｫﾙﾀﾞ変更 / ﾃﾚﾎﾟｰﾄ座標計算",
+            "g / t         : ﾌｫﾙﾀﾞ変更 / ﾃﾚﾎﾟｰﾄ座標計算",
             "1 / 2 / 3     : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6     : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9     : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
@@ -5190,6 +5305,8 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
             } else if (!shift && k == SDLK_d) {
                 toggle_pending_wall(PENDING_DOOR);
+            } else if (!shift && k == SDLK_b) {
+                toggle_pending_wall(PENDING_BARRED);
             } else if (!shift && k == SDLK_o) {
                 toggle_pending_wall(PENDING_ONEWAY);
             } else if (!shift && k == SDLK_i) {
@@ -5363,7 +5480,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_LOAD_AS;
                         SDL_StartTextInput();
                         break;
-                    case SDLK_b:
+                    case SDLK_g:
                         if (!shift) {
                             get_save_dir(input_buf, sizeof(input_buf));
                             composition_buf[0] = '\0';
