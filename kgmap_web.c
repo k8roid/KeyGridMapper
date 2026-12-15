@@ -4418,7 +4418,7 @@ void render(SDL_Renderer *ren) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
             "[1st-Person Keys] (3: Back to 3D)",
-            "/ \\ / x       : Strafe L,R / Dn Mode",
+            "Ctrl+Arr,/ \\,x: Strafe / AltDn / Mode",
             "n / v         : NoClip / AutoVisit",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
@@ -5370,6 +5370,25 @@ static void process_event(SDL_Event *ev_ptr) {
                                      ui_lang == LANG_JA ? "貼り付けデータがありません" : "Clipboard is empty");
                         }
                     }
+                } else if (view_mode == MODE_FIRSTPERSON && !shift &&
+                           (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT)) {
+                    if (k == SDLK_UP) {
+                        step_forward(1);
+                    } else if (k == SDLK_DOWN) {
+                        bool do_turn180 = !fp_down_turns;
+                        if (do_turn180) {
+                            map.dir = (map.dir + 2) % 4;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
+                                     ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+                        } else {
+                            step_forward(-1);
+                        }
+                    } else if (k == SDLK_LEFT) {
+                        step_in_direction((map.dir + 3) % 4);
+                    } else if (k == SDLK_RIGHT) {
+                        step_in_direction((map.dir + 1) % 4);
+                    }
                 }
             } else if (!shift && k == SDLK_d) {
                 toggle_pending_wall(PENDING_DOOR);
@@ -5467,10 +5486,10 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
                             snprintf(status_msg, sizeof(status_msg),
                                      fp_down_turns
-                                         ? (ui_lang == LANG_JA ? "↓キー動作: 後ろを向く (Shift+↓で後退)"
-                                                               : "Down key: Turn 180 (Shift+Down: Back)")
-                                         : (ui_lang == LANG_JA ? "↓キー動作: 後退 (Shift+↓で後ろを向く)"
-                                                               : "Down key: Step Back (Shift+Down: Turn 180)"));
+                                         ? (ui_lang == LANG_JA ? "↓キー動作: 後ろを向く (Ctrl+↓で後退)"
+                                                               : "Down key: Turn 180 (Ctrl+Down: Back)")
+                                         : (ui_lang == LANG_JA ? "↓キー動作: 後退 (Ctrl+↓で後ろを向く)"
+                                                               : "Down key: Step Back (Ctrl+Down: Turn 180)"));
                         }
                         break;
                     case SDLK_DOWN: {
@@ -5478,9 +5497,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
+                        } else if (shift) {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
                         } else if (view_mode == MODE_FIRSTPERSON) {
-                            bool do_turn180 = shift ? (!fp_down_turns) : fp_down_turns;
-                            if (do_turn180) {
+                            if (fp_down_turns) {
                                 map.dir = (map.dir + 2) % 4;
                                 snprintf(status_msg, sizeof(status_msg),
                                          ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
@@ -5488,8 +5508,6 @@ static void process_event(SDL_Event *ev_ptr) {
                             } else {
                                 step_forward(-1);
                             }
-                        } else if (shift) {
-                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
                         } else {
                             map.cy = (map.cy - 1 + sz) % sz;
                             map.dir = DIR_S;
@@ -5501,14 +5519,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
-                        } else if (view_mode == MODE_FIRSTPERSON) {
-                            if (shift) {
-                                step_in_direction((map.dir + 3) % 4);
-                            } else {
-                                map.dir = (map.dir + 3) % 4;
-                            }
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 3) % 4;
                         } else {
                             map.cx = (map.cx - 1 + sz) % sz;
                             map.dir = DIR_W;
@@ -5520,14 +5534,10 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
-                        } else if (view_mode == MODE_FIRSTPERSON) {
-                            if (shift) {
-                                step_in_direction((map.dir + 1) % 4);
-                            } else {
-                                map.dir = (map.dir + 1) % 4;
-                            }
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            map.dir = (map.dir + 1) % 4;
                         } else {
                             map.cx = (map.cx + 1) % sz;
                             map.dir = DIR_E;
