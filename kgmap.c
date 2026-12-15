@@ -5589,10 +5589,14 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            if (shift) {
+                                step_in_direction((map.dir + 3) % 4);
+                            } else {
+                                map.dir = (map.dir + 3) % 4;
+                            }
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                        } else if (view_mode == MODE_FIRSTPERSON) {
-                            map.dir = (map.dir + 3) % 4;
                         } else {
                             map.cx = (map.cx - 1 + sz) % sz;
                             map.dir = DIR_W;
@@ -5604,10 +5608,14 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            if (shift) {
+                                step_in_direction((map.dir + 1) % 4);
+                            } else {
+                                map.dir = (map.dir + 1) % 4;
+                            }
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                        } else if (view_mode == MODE_FIRSTPERSON) {
-                            map.dir = (map.dir + 1) % 4;
                         } else {
                             map.cx = (map.cx + 1) % sz;
                             map.dir = DIR_E;
