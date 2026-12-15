@@ -5458,24 +5458,37 @@ static void process_event(SDL_Event *ev_ptr) {
                                      ui_lang == LANG_JA ? "貼り付けデータがありません" : "Clipboard is empty");
                         }
                     }
-                } else if (view_mode == MODE_FIRSTPERSON && !shift &&
+                } else if (!shift &&
                            (k == SDLK_UP || k == SDLK_DOWN || k == SDLK_LEFT || k == SDLK_RIGHT)) {
-                    if (k == SDLK_UP) {
-                        step_forward(1);
-                    } else if (k == SDLK_DOWN) {
-                        bool do_turn180 = !fp_down_turns;
-                        if (do_turn180) {
-                            map.dir = (map.dir + 2) % 4;
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
-                                     ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
-                        } else {
-                            step_forward(-1);
+                    if (view_mode == MODE_FIRSTPERSON) {
+                        if (k == SDLK_UP) {
+                            step_forward(1);
+                        } else if (k == SDLK_DOWN) {
+                            bool do_turn180 = !fp_down_turns;
+                            if (do_turn180) {
+                                map.dir = (map.dir + 2) % 4;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
+                                         ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+                            } else {
+                                step_forward(-1);
+                            }
+                        } else if (k == SDLK_LEFT) {
+                            step_in_direction((map.dir + 3) % 4);
+                        } else if (k == SDLK_RIGHT) {
+                            step_in_direction((map.dir + 1) % 4);
                         }
-                    } else if (k == SDLK_LEFT) {
-                        step_in_direction((map.dir + 3) % 4);
-                    } else if (k == SDLK_RIGHT) {
-                        step_in_direction((map.dir + 1) % 4);
+                    } else {
+                        /* 俯瞰モード: 向き(map.dir)を変えずに位置のみ移動 */
+                        if (k == SDLK_UP) {
+                            map.cy = (map.cy + 1) % sz;
+                        } else if (k == SDLK_DOWN) {
+                            map.cy = (map.cy - 1 + sz) % sz;
+                        } else if (k == SDLK_LEFT) {
+                            map.cx = (map.cx - 1 + sz) % sz;
+                        } else if (k == SDLK_RIGHT) {
+                            map.cx = (map.cx + 1) % sz;
+                        }
                     }
                 }
             } else if (!shift && k == SDLK_d) {
