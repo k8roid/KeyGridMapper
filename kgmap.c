@@ -4582,28 +4582,30 @@ static void process_event(SDL_Event *ev_ptr) {
                                 for (int i = 0; i < dungeon_count; i++) order[i] = i;
                                 order[new_idx] = -1;
 
-                                MapData new_m;
-                                memset(&new_m, 0, sizeof(MapData));
-                                snprintf(new_m.dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", new_idx + 1);
-                                new_m.size = 20;
-                                new_m.dir = DIR_N;
+                                MapData *new_m = (MapData *)calloc(1, sizeof(MapData));
+                                if (new_m) {
+                                    snprintf(new_m->dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", new_idx + 1);
+                                    new_m->size = 20;
+                                    new_m->dir = DIR_N;
 
-                                if (rewrite_multi_dungeon_file(current_file, current_file,
-                                                               dungeon_count + 1, order,
-                                                               new_idx, -1, &new_m)) {
-                                    dungeon_count++;
-                                    active_dungeon_idx = new_idx;
-                                    map = new_m;
-                                    sync_active_dungeon_header();
-                                    history_clear();
-                                    snprintf(status_msg, sizeof(status_msg),
-                                             ui_lang == LANG_JA ? "新規ダンジョンを追加しました (#%d/%d)"
-                                                                : "Added new dungeon (#%d/%d)",
-                                             active_dungeon_idx + 1, dungeon_count);
-                                } else {
-                                    snprintf(status_msg, sizeof(status_msg),
-                                             ui_lang == LANG_JA ? "新規ダンジョン追加に失敗しました"
-                                                                : "Failed to add dungeon");
+                                    if (rewrite_multi_dungeon_file(current_file, current_file,
+                                                                   dungeon_count + 1, order,
+                                                                   new_idx, -1, new_m)) {
+                                        dungeon_count++;
+                                        active_dungeon_idx = new_idx;
+                                        map = *new_m;
+                                        sync_active_dungeon_header();
+                                        history_clear();
+                                        snprintf(status_msg, sizeof(status_msg),
+                                                 ui_lang == LANG_JA ? "新規ダンジョンを追加しました (#%d/%d)"
+                                                                    : "Added new dungeon (#%d/%d)",
+                                                 active_dungeon_idx + 1, dungeon_count);
+                                    } else {
+                                        snprintf(status_msg, sizeof(status_msg),
+                                                 ui_lang == LANG_JA ? "新規ダンジョン追加に失敗しました"
+                                                                    : "Failed to add dungeon");
+                                    }
+                                    free(new_m);
                                 }
                                 input_mode = INPUT_NONE;
                             }
