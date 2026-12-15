@@ -1448,24 +1448,16 @@ static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val) {
     Cell *c = &map.grid[f][y][x];
     if (abs_dir == DIR_N) {
         c->n = new_val;
-        map.grid[f][wrap_coord(y + 1, sz)][x].s = rotate_wall_dir_cw(new_val, 0, 2);
-        if (y == sz - 1) map.grid[f][0][x].s = new_val;
-        if (y == 0) map.grid[f][sz - 1][x].n = new_val;
+        map.grid[f][wrap_coord(y + 1, sz)][x].s = new_val;
     } else if (abs_dir == DIR_S) {
         c->s = new_val;
-        map.grid[f][wrap_coord(y - 1, sz)][x].n = rotate_wall_dir_cw(new_val, 2, 0);
-        if (y == 0) map.grid[f][sz - 1][x].n = new_val;
-        if (y == sz - 1) map.grid[f][0][x].s = new_val;
+        map.grid[f][wrap_coord(y - 1, sz)][x].n = new_val;
     } else if (abs_dir == DIR_W) {
         c->w = new_val;
-        map.grid[f][y][wrap_coord(x - 1, sz)].e = rotate_wall_dir_cw(new_val, 3, 1);
-        if (x == 0) map.grid[f][y][sz - 1].e = new_val;
-        if (x == sz - 1) map.grid[f][y][0].w = new_val;
+        map.grid[f][y][wrap_coord(x - 1, sz)].e = new_val;
     } else if (abs_dir == DIR_E) {
         c->e = new_val;
-        map.grid[f][y][wrap_coord(x + 1, sz)].w = rotate_wall_dir_cw(new_val, 1, 3);
-        if (x == sz - 1) map.grid[f][y][0].w = new_val;
-        if (x == 0) map.grid[f][y][sz - 1].e = new_val;
+        map.grid[f][y][wrap_coord(x + 1, sz)].w = new_val;
     }
 }
 
@@ -1578,10 +1570,6 @@ void clear_cell_and_walls(int f, int x, int y) {
     map.grid[f][wrap_coord(y - 1, sz)][x].n = WALL_NONE;
     map.grid[f][y][wrap_coord(x - 1, sz)].e = WALL_NONE;
     map.grid[f][y][wrap_coord(x + 1, sz)].w = WALL_NONE;
-    if (y == sz - 1) map.grid[f][0][x].n = WALL_NONE;
-    if (y == 0) map.grid[f][sz - 1][x].s = WALL_NONE;
-    if (x == 0) map.grid[f][y][sz - 1].w = WALL_NONE;
-    if (x == sz - 1) map.grid[f][y][0].e = WALL_NONE;
 
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "セルと四方の壁を消去しました" : "Cleared cell & walls");
