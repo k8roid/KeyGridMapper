@@ -3812,7 +3812,7 @@ void render(SDL_Renderer *ren) {
                 ? "対象ファイル名 (↑↓選択 / 新規名入力 / Enter:実行 / Esc:戻る):"
                 : "Target .kgm (Up/Dn or type new / Enter:Run / Esc:Back):";
             draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_green);
-            if (composition_buf[0] != ' ') {
+            if (composition_buf[0] != '\0') {
                 snprintf(line, sizeof(line), "%s[%s]_", input_buf, composition_buf);
             } else {
                 snprintf(line, sizeof(line), "%s_", input_buf);
