@@ -292,6 +292,7 @@ static int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
 static bool fp_show_help = true;           /* 主観モード中に3で操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
+static bool fp_down_turns = false;          /* 主観モード中にxで↓動作切替 (false:後退, true:後ろを向く) */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 static bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 static int tp_orig_f = 0;
@@ -510,10 +511,11 @@ static void save_web_prefs(void) {
                 ui_lang: $0,
                 ui_theme: $1,
                 header_top_pad: $2,
-                last_file: UTF8ToString($3)
+                last_file: UTF8ToString($3),
+                fp_down_turns: $4 ? 1 : 0
             }));
         } catch (e) {}
-    }, ui_lang, ui_theme, header_top_pad, current_file);
+    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_turns ? 1 : 0);
 }
 
 static void load_web_last_file(void) {
@@ -577,6 +579,15 @@ static void load_web_prefs(void) {
     if (loaded_pad >= -60 && loaded_pad <= 160) {
         header_top_pad = loaded_pad;
         apply_web_header_pad();
+    }
+    int loaded_down_turns = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.fp_down_turns === 'number') ? p.fp_down_turns : -1;
+        } catch (e) { return -1; }
+    });
+    if (loaded_down_turns == 0 || loaded_down_turns == 1) {
+        fp_down_turns = (loaded_down_turns == 1);
     }
 }
 #endif
@@ -1523,6 +1534,7 @@ void on_web_text_cancel(void) {
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_idbfs_ready(void) {
+    load_web_prefs();
     load_web_last_file();
     load_map(current_file);
 }
@@ -1798,13 +1810,13 @@ static bool can_pass_edge(int f, int x, int y, uint8_t wtype, int move_dir) {
     return false;
 }
 
-static void step_forward(int delta) {
+static void step_in_direction(int move_dir) {
     int sz = map.size;
     static const int dx[4] = { 0, 1, 0, -1 };
     static const int dy[4] = { 1, 0, -1, 0 };
+    move_dir = (move_dir + 4) % 4;
 
     if (!fp_noclip) {
-        int move_dir = (delta >= 0) ? map.dir : (map.dir + 2) % 4;
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         uint8_t wtype = get_cell_wall(c, move_dir);
         if (!can_pass_edge(map.cur_floor, map.cx, map.cy, wtype, move_dir)) {
@@ -1821,8 +1833,8 @@ static void step_forward(int delta) {
         }
     }
 
-    map.cx = (map.cx + dx[map.dir] * delta + sz) % sz;
-    map.cy = (map.cy + dy[map.dir] * delta + sz) % sz;
+    map.cx = (map.cx + dx[move_dir] + sz) % sz;
+    map.cy = (map.cy + dy[move_dir] + sz) % sz;
 
     if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
         history_push();
@@ -1836,6 +1848,11 @@ static void step_forward(int delta) {
         confirm_warp_y = wd->dest_y;
         input_mode = INPUT_CONFIRM_WARP;
     }
+}
+
+static void step_forward(int delta) {
+    int move_dir = (delta >= 0) ? map.dir : (map.dir + 2) % 4;
+    step_in_direction(move_dir);
 }
 
 static TTF_Font *get_shrunk_font_cached(int ptsize) {
@@ -2016,6 +2033,53 @@ static void draw_help_lines(SDL_Renderer *ren, const char **help, int sx, int *s
         sy += h_step;
     }
     *sy_ptr = sy;
+}
+
+static void draw_equilateral_triangle(SDL_Renderer *ren, int mx, int my, char dir, int r) {
+    if (r < 3) r = 3;
+    /* 重心(mx, my)基準で外接円半径 r の正三角形を描画 (底辺と高さの比 2:sqrt(3)) */
+    int h_front = r;
+    int h_back = (r + 1) / 2;
+    int half_base = (r * 866 + 500) / 1000;
+    if (half_base < 2) half_base = 2;
+
+    if (dir == 'U') {
+        int y_tip = my - h_front;
+        int y_base = my + h_back;
+        int span = y_base - y_tip;
+        if (span < 1) span = 1;
+        for (int y = y_tip; y <= y_base; y++) {
+            int hw = (half_base * (y - y_tip)) / span;
+            SDL_RenderDrawLine(ren, mx - hw, y, mx + hw, y);
+        }
+    } else if (dir == 'D') {
+        int y_tip = my + h_front;
+        int y_base = my - h_back;
+        int span = y_tip - y_base;
+        if (span < 1) span = 1;
+        for (int y = y_base; y <= y_tip; y++) {
+            int hw = (half_base * (y_tip - y)) / span;
+            SDL_RenderDrawLine(ren, mx - hw, y, mx + hw, y);
+        }
+    } else if (dir == 'R') {
+        int x_tip = mx + h_front;
+        int x_base = mx - h_back;
+        int span = x_tip - x_base;
+        if (span < 1) span = 1;
+        for (int x = x_base; x <= x_tip; x++) {
+            int hh = (half_base * (x_tip - x)) / span;
+            SDL_RenderDrawLine(ren, x, my - hh, x, my + hh);
+        }
+    } else if (dir == 'L') {
+        int x_tip = mx - h_front;
+        int x_base = mx + h_back;
+        int span = x_base - x_tip;
+        if (span < 1) span = 1;
+        for (int x = x_tip; x <= x_base; x++) {
+            int hh = (half_base * (x - x_tip)) / span;
+            SDL_RenderDrawLine(ren, x, my - hh, x, my + hh);
+        }
+    }
 }
 
 static void draw_arrow_triangle(SDL_Renderer *ren, int mx, int my, char dir, int sz) {
@@ -3237,21 +3301,25 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     SDL_RenderFillRect(ren, &bot_badge);
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
 
-    char compass[96];
+    char compass[128];
     const char *clip_lbl = fp_noclip
         ? (ui_lang == LANG_JA ? "すり抜け:ON" : "NoClip:ON")
         : (ui_lang == LANG_JA ? "壁判定:ON" : "Collide:ON");
     const char *visit_lbl = fp_autovisit
         ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
         : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
-    snprintf(compass, sizeof(compass), "[%c] %s | %s | %s",
-             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d], clip_lbl, visit_lbl);
+    const char *down_lbl = fp_down_turns
+        ? (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180")
+        : (ui_lang == LANG_JA ? "↓:後退" : "Dn:Back");
+    snprintf(compass, sizeof(compass), "[%c] %s | %s | %s | %s",
+             DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
+             clip_lbl, visit_lbl, down_lbl);
     draw_text(ren, font_xs, compass, vx + 8, vy + 6,
               fp_noclip ? th->accent_orange : (fp_autovisit ? th->accent_cyan : th->accent_green));
 
     const char *hint = (ui_lang == LANG_JA)
-        ? "[n:すり抜け / v:自動踏破 / t:転送 / 3:キー / Tab:俯瞰]"
-        : "[n:NoClip / v:AutoVisit / t:Teleport / 3:Keys / Tab:Over]";
+        ? "[/ \\:横移動 / x:↓切替 / n:すり抜け / v:踏破 / 3:キー / Tab:俯瞰]"
+        : "[/ \\:Strafe / x:DnMode / n:NoClip / v:Visit / 3:Keys / Tab:Over]";
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
     SDL_RenderSetClipRect(ren, NULL);
@@ -3486,17 +3554,22 @@ void render(SDL_Renderer *ren) {
         SDL_RenderDrawRect(ren, &cur_r1);
         SDL_RenderDrawRect(ren, &cur_r2);
     } else if (view_mode == MODE_OVERVIEW && !fp_show_help) {
+        SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
+        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
+        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
+        SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
+        SDL_RenderDrawRect(ren, &cur_r1);
+        SDL_RenderDrawRect(ren, &cur_r2);
+
         int mcx = cur_px + cell_px / 2;
         int mcy = cur_py + cell_px / 2;
-        int p_sz = cell_px / 3;
-        if (p_sz < 4) p_sz = 4;
+        int eq_r = cell_px / 4;
+        if (eq_r < 3) eq_r = 3;
         char arrow_c = 'U';
         if (map.dir == DIR_E) arrow_c = 'R';
         else if (map.dir == DIR_S) arrow_c = 'D';
         else if (map.dir == DIR_W) arrow_c = 'L';
-        SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
-        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
-        draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
+        draw_equilateral_triangle(ren, mcx, mcy, arrow_c, eq_r);
     } else {
         SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
@@ -4345,7 +4418,7 @@ void render(SDL_Renderer *ren) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
             "[1st-Person Keys] (3: Back to 3D)",
-            "Up/Dn/L/R,/ \\: Move / Turn L,R",
+            "/ \\ / x       : Strafe L,R / Dn Mode",
             "n / v         : NoClip / AutoVisit",
             "Shift+Arrows  : Wall ON / Any Wall OFF",
             "d b o i c+Arr : Door/Bar/1Way/Grate/Conv",
@@ -4363,7 +4436,7 @@ void render(SDL_Renderer *ren) {
         };
         const char *help_fp_ja[] = {
             "[主観モード操作] (3: 3D画面へ戻る)",
-            "上下左右 / \\  : 移動 / 左・右旋回",
+            "/ \\ / x       : 横水平移動 / ↓動作切替",
             "n / v         : 壁すり抜け / 移動時に自動踏破",
             "Shift+矢印    : 通常壁ON / 各種壁OFF",
             "d b o i c->矢 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
@@ -4477,15 +4550,20 @@ static bool g_running = true;
 
 static Uint32 last_turn_key_tick = 0;
 
-static void turn_player_dir(int delta_cw) {
+static void handle_slash_strafe_or_turn(int side_delta) {
     if (pending_wall != PENDING_NONE) {
         pending_wall = PENDING_NONE;
     }
-    map.dir = (map.dir + delta_cw + 4) % 4;
     last_turn_key_tick = SDL_GetTicks();
-    snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "向き変更: %s" : "Facing: %s",
-             ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+    if (view_mode == MODE_FIRSTPERSON) {
+        int strafe_dir = (map.dir + side_delta + 4) % 4;
+        step_in_direction(strafe_dir);
+    } else {
+        map.dir = (map.dir + side_delta + 4) % 4;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "向き変更: %s" : "Facing: %s",
+                 ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+    }
 }
 
 static bool is_slash_turn_left_key(SDL_Keycode k, SDL_Scancode sc, Uint16 mod) {
@@ -5210,9 +5288,9 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (now - last_turn_key_tick > 120) {
                     const char *t = ev.text.text;
                     if (strcmp(t, "/") == 0) {
-                        turn_player_dir(-1);
+                        handle_slash_strafe_or_turn(-1);
                     } else if (strcmp(t, "\\") == 0 || strcmp(t, "\xC2\xA5") == 0) {
-                        turn_player_dir(1);
+                        handle_slash_strafe_or_turn(1);
                     }
                 }
             }
@@ -5228,12 +5306,12 @@ static void process_event(SDL_Event *ev_ptr) {
             if (is_modifier_key(k)) return;
 
             if (is_slash_turn_left_key(k, sc, mod)) {
-                turn_player_dir(-1);
+                handle_slash_strafe_or_turn(-1);
                 g_running = running;
                 return;
             }
             if (is_backslash_turn_right_key(k, sc, mod)) {
-                turn_player_dir(1);
+                handle_slash_strafe_or_turn(1);
                 g_running = running;
                 return;
             }
@@ -5379,15 +5457,39 @@ static void process_event(SDL_Event *ev_ptr) {
                         }
                         break;
                     }
+                    case SDLK_x:
+                        if (!ctrl && !shift && view_mode == MODE_FIRSTPERSON) {
+                            fp_down_turns = !fp_down_turns;
+#ifdef __EMSCRIPTEN__
+                            save_web_prefs();
+#else
+                            save_dir_config();
+#endif
+                            snprintf(status_msg, sizeof(status_msg),
+                                     fp_down_turns
+                                         ? (ui_lang == LANG_JA ? "↓キー動作: 後ろを向く (Shift+↓で後退)"
+                                                               : "Down key: Turn 180 (Shift+Down: Back)")
+                                         : (ui_lang == LANG_JA ? "↓キー動作: 後退 (Shift+↓で後ろを向く)"
+                                                               : "Down key: Step Back (Shift+Down: Turn 180)"));
+                        }
+                        break;
                     case SDLK_DOWN: {
                         int target_dir = (view_mode == MODE_FIRSTPERSON) ? (map.dir + 2) % 4 : DIR_S;
                         if (pending_wall != PENDING_NONE) {
                             apply_pending_wall(map.cur_floor, map.cx, map.cy, target_dir, pending_wall);
                             pending_wall = PENDING_NONE;
+                        } else if (view_mode == MODE_FIRSTPERSON) {
+                            bool do_turn180 = shift ? (!fp_down_turns) : fp_down_turns;
+                            if (do_turn180) {
+                                map.dir = (map.dir + 2) % 4;
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
+                                         ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+                            } else {
+                                step_forward(-1);
+                            }
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                        } else if (view_mode == MODE_FIRSTPERSON) {
-                            step_forward(-1);
                         } else {
                             map.cy = (map.cy - 1 + sz) % sz;
                             map.dir = DIR_S;
@@ -5651,6 +5753,9 @@ int main(int argc, char *argv[]) {
     }
 
     init_map(20);
+#ifdef __EMSCRIPTEN__
+    load_web_prefs();
+#endif
     if (argc > 1) {
         normalize_filepath(argv[1], current_file, sizeof(current_file));
     } else {
