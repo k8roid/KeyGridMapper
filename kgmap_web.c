@@ -2272,33 +2272,39 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         SDL_SetRenderDrawColor(ren, th->wall_door.r, th->wall_door.g, th->wall_door.b, 255);
         SDL_RenderDrawRect(ren, &r);
 
-        /* 閂がある側（POS=北/東側, NEG=南/西側）に横木バーとベルト2本を描画 */
-        SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
-        int bar_half = d_half + 2;
-        int belt_off = d_half / 2;
+        /* 閂がある側（POS=北/東側, NEG=南/西側）にドアと同長の横木バーと貫通ベルト2本を描画 */
+        int belt_off = d_half - 2;
         if (belt_off < 2) belt_off = 2;
         if (horiz) {
             int sgn = (type == WALL_BARRED_POS) ? -1 : 1;
             int by_in = my + sgn * 5; /* ドア枠端(±2)から2ドット隙間(±3,±4)を空けて±5から開始 */
-            SDL_Rect bar_r = { mx - bar_half, (sgn < 0) ? (by_in - 2) : by_in, bar_half * 2 + 1, 3 };
-            SDL_RenderFillRect(ren, &bar_r);
-            /* 扉と閂をつなぐベルト2本 (幅2px, 高さ2px) */
-            int belt_y = (sgn < 0) ? (my - 4) : (my + 3);
-            SDL_Rect b1 = { mx - belt_off - 1, belt_y, 2, 2 };
-            SDL_Rect b2 = { mx + belt_off,     belt_y, 2, 2 };
+            int by_bar = (sgn < 0) ? (by_in - 2) : by_in;
+            /* ベルト2本 (ドア枠端から閂を越えて外側へ2ドット突き抜ける) */
+            SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+            int belt_y = (sgn < 0) ? (my - 9) : (my + 3);
+            SDL_Rect b1 = { mx - belt_off - 1, belt_y, 2, 7 };
+            SDL_Rect b2 = { mx + belt_off,     belt_y, 2, 7 };
             SDL_RenderFillRect(ren, &b1);
             SDL_RenderFillRect(ren, &b2);
+            /* 横木バー (ドアと同長・太さ3px) */
+            SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+            SDL_Rect bar_r = { mx - d_half, by_bar, d_half * 2 + 1, 3 };
+            SDL_RenderFillRect(ren, &bar_r);
         } else {
             int sgn = (type == WALL_BARRED_POS) ? 1 : -1;
             int bx_in = mx + sgn * 5; /* ドア枠端(±2)から2ドット隙間(±3,±4)を空けて±5から開始 */
-            SDL_Rect bar_r = { (sgn < 0) ? (bx_in - 2) : bx_in, my - bar_half, 3, bar_half * 2 + 1 };
-            SDL_RenderFillRect(ren, &bar_r);
-            /* 扉と閂をつなぐベルト2本 (幅2px, 高さ2px) */
-            int belt_x = (sgn < 0) ? (mx - 4) : (mx + 3);
-            SDL_Rect b1 = { belt_x, my - belt_off - 1, 2, 2 };
-            SDL_Rect b2 = { belt_x, my + belt_off,     2, 2 };
+            int bx_bar = (sgn < 0) ? (bx_in - 2) : bx_in;
+            /* ベルト2本 (ドア枠端から閂を越えて外側へ2ドット突き抜ける) */
+            SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+            int belt_x = (sgn < 0) ? (mx - 9) : (mx + 3);
+            SDL_Rect b1 = { belt_x, my - belt_off - 1, 7, 2 };
+            SDL_Rect b2 = { belt_x, my + belt_off,     7, 2 };
             SDL_RenderFillRect(ren, &b1);
             SDL_RenderFillRect(ren, &b2);
+            /* 横木バー (ドアと同長・太さ3px) */
+            SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+            SDL_Rect bar_r = { bx_bar, my - d_half, 3, d_half * 2 + 1 };
+            SDL_RenderFillRect(ren, &bar_r);
         }
     } else if (type == WALL_GRATE) {
         SDL_SetRenderDrawColor(ren, th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, 255);
