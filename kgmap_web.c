@@ -2835,66 +2835,150 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             fill_circle_grad(ren, plate_cx, plate_cy, kr, knob_rim, knob_mid, knob_hi);
         }
 
-        /* 鍵付き扉: ドア中央に南京錠（シャックル＋本体＋鍵穴）を描画 */
+        /* 鍵付き扉: ドア中央に立体的な南京錠（丸アーチシャックル＋面取りグラデーション本体＋丸と棒の鍵穴） */
         if (wtype == WALL_LOCKED && dw >= 10 && dh >= 14) {
-            int pad_w = dw / 3;
-            if (pad_w < 6) pad_w = 6;
-            if (pad_w > 26) pad_w = 26;
-            int pad_h = (pad_w * 4) / 5;
-            if (pad_h < 5) pad_h = 5;
+            int pad_w = (dw * 38) / 100;
+            if (pad_w < 8) pad_w = 8;
+            if (pad_w > 34) pad_w = 34;
+            int pad_h = (pad_w * 82) / 100;
+            if (pad_h < 7) pad_h = 7;
             int px = dx + (dw - pad_w) / 2;
-            int py = dy + (dh * 54) / 100 - pad_h / 2;
-            int sh_w = (pad_w * 3) / 5;
-            if (sh_w < 4) sh_w = 4;
-            int sh_h = pad_h / 2 + 2;
-            int sh_x = px + (pad_w - sh_w) / 2;
-            int sh_y = py - sh_h + 2;
+            int py = dy + (dh * 56) / 100 - pad_h / 2;
 
-            SDL_Color sh_shd = shade_color(72, 78, 90, depth, -12);
-            SDL_Color sh_col = shade_color(198, 206, 220, depth, 14);
-            SDL_Color b_shd  = shade_color(96, 68, 18, depth, -12);
-            SDL_Color b_mid  = shade_color(232, 184, 58, depth, 10);
-            SDL_Color b_hi   = shade_color(255, 232, 130, depth, 18);
-            SDL_Color kh_col = shade_color(28, 20, 10, depth, -16);
+            float cx_p = (float)px + (float)pad_w * 0.5f;
+            float sh_rx = (float)pad_w * 0.30f;
+            float sh_ry = (float)pad_h * 0.42f;
+            float sh_thick = (float)pad_w * 0.14f;
+            if (sh_thick < 1.8f) sh_thick = 1.8f;
+            if (sh_thick > 4.2f) sh_thick = 4.2f;
+            float sh_cy = (float)py - sh_ry * 0.25f;
 
-            /* 影 */
-            SDL_SetRenderDrawColor(ren, sh_shd.r, sh_shd.g, sh_shd.b, 255);
-            SDL_Rect sh_r_s = { sh_x + 1, sh_y + 1, sh_w, sh_h };
-            SDL_RenderDrawRect(ren, &sh_r_s);
-            SDL_Rect b_r_s = { px + 1, py + 1, pad_w, pad_h };
-            SDL_SetRenderDrawColor(ren, b_shd.r, b_shd.g, b_shd.b, 255);
-            SDL_RenderFillRect(ren, &b_r_s);
+            SDL_Color sh_dark = shade_color(52, 58, 70, depth, -14);
+            SDL_Color sh_mid  = shade_color(178, 188, 204, depth, 6);
+            SDL_Color sh_hi   = shade_color(242, 248, 255, depth, 22);
+            SDL_Color b_dark  = shade_color(84, 56, 14, depth, -14);
+            SDL_Color b_rim   = shade_color(142, 98, 26, depth, -4);
+            SDL_Color b_mid   = shade_color(224, 174, 48, depth, 8);
+            SDL_Color b_hi    = shade_color(255, 232, 138, depth, 20);
+            SDL_Color kh_rim  = shade_color(112, 78, 22, depth, -8);
+            SDL_Color kh_col  = shade_color(24, 16, 8, depth, -18);
 
-            /* 銀色シャックル (U字) */
-            SDL_SetRenderDrawColor(ren, sh_col.r, sh_col.g, sh_col.b, 255);
-            SDL_RenderDrawLine(ren, sh_x, sh_y, sh_x + sh_w - 1, sh_y);
-            SDL_RenderDrawLine(ren, sh_x, sh_y, sh_x, sh_y + sh_h);
-            SDL_RenderDrawLine(ren, sh_x + sh_w - 1, sh_y, sh_x + sh_w - 1, sh_y + sh_h);
-            if (pad_w >= 14) {
-                SDL_RenderDrawLine(ren, sh_x + 1, sh_y + 1, sh_x + sh_w - 2, sh_y + 1);
-                SDL_RenderDrawLine(ren, sh_x + 1, sh_y + 1, sh_x + 1, sh_y + sh_h);
-                SDL_RenderDrawLine(ren, sh_x + sh_w - 2, sh_y + 1, sh_x + sh_w - 2, sh_y + sh_h);
+            /* 1) 扉面へのドロップシャドウ */
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 12, 8, 4, 110);
+            SDL_Rect drop_b = { px + 2, py + 2, pad_w, pad_h };
+            SDL_RenderFillRect(ren, &drop_b);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+            /* 2) 丸パイプ状のU字シャックル (半円アーチ＋脚) */
+            float sh_outer = sh_rx + sh_thick * 0.5f;
+            float sh_inner = sh_rx - sh_thick * 0.5f;
+            int sh_steps = 20;
+            for (int i = 0; i < sh_steps; i++) {
+                float a0 = 3.14159265f * ((float)i / (float)sh_steps);
+                float a1 = 3.14159265f * ((float)(i + 1) / (float)sh_steps);
+                float c0 = SDL_cosf(a0), s0 = SDL_sinf(a0);
+                float c1 = SDL_cosf(a1), s1 = SDL_sinf(a1);
+
+                /* 外影 */
+                fill_quad(ren,
+                    cx_p - c0 * (sh_outer + 0.8f), sh_cy - s0 * (sh_ry + sh_thick * 0.5f + 0.8f),
+                    cx_p - c1 * (sh_outer + 0.8f), sh_cy - s1 * (sh_ry + sh_thick * 0.5f + 0.8f),
+                    cx_p - c1 * sh_inner,          sh_cy - s1 * (sh_ry - sh_thick * 0.5f),
+                    cx_p - c0 * sh_inner,          sh_cy - s0 * (sh_ry - sh_thick * 0.5f),
+                    sh_dark);
+                /* 金属ベース */
+                fill_quad(ren,
+                    cx_p - c0 * sh_outer, sh_cy - s0 * (sh_ry + sh_thick * 0.45f),
+                    cx_p - c1 * sh_outer, sh_cy - s1 * (sh_ry + sh_thick * 0.45f),
+                    cx_p - c1 * sh_inner, sh_cy - s1 * (sh_ry - sh_thick * 0.45f),
+                    cx_p - c0 * sh_inner, sh_cy - s0 * (sh_ry - sh_thick * 0.45f),
+                    sh_mid);
+                /* 左上側の光沢ハイライト */
+                if (i >= 2 && i <= sh_steps - 5) {
+                    float r_hi0 = sh_inner + sh_thick * 0.62f;
+                    float r_hi1 = sh_inner + sh_thick * 0.85f;
+                    fill_quad(ren,
+                        cx_p - c0 * r_hi1, sh_cy - s0 * (sh_ry + sh_thick * 0.25f),
+                        cx_p - c1 * r_hi1, sh_cy - s1 * (sh_ry + sh_thick * 0.25f),
+                        cx_p - c1 * r_hi0, sh_cy - s1 * (sh_ry + sh_thick * 0.02f),
+                        cx_p - c0 * r_hi0, sh_cy - s0 * (sh_ry + sh_thick * 0.02f),
+                        sh_hi);
+                }
             }
+            /* シャックルの縦脚 (左右) */
+            float leg_w = sh_thick;
+            float leg_top = sh_cy;
+            float leg_bot = (float)py + 1.5f;
+            SDL_Rect l_leg = { (int)(cx_p - sh_outer), (int)leg_top, (int)(leg_w + 0.5f), (int)(leg_bot - leg_top + 1) };
+            SDL_Rect r_leg = { (int)(cx_p + sh_inner), (int)leg_top, (int)(leg_w + 0.5f), (int)(leg_bot - leg_top + 1) };
+            SDL_SetRenderDrawColor(ren, sh_dark.r, sh_dark.g, sh_dark.b, 255);
+            SDL_RenderFillRect(ren, &l_leg);
+            SDL_RenderFillRect(ren, &r_leg);
+            l_leg.w = (l_leg.w > 1) ? (l_leg.w - 1) : 1;
+            r_leg.w = (r_leg.w > 1) ? (r_leg.w - 1) : 1;
+            SDL_SetRenderDrawColor(ren, sh_mid.r, sh_mid.g, sh_mid.b, 255);
+            SDL_RenderFillRect(ren, &l_leg);
+            SDL_RenderFillRect(ren, &r_leg);
+            SDL_SetRenderDrawColor(ren, sh_hi.r, sh_hi.g, sh_hi.b, 255);
+            SDL_RenderDrawLine(ren, l_leg.x, l_leg.y, l_leg.x, l_leg.y + l_leg.h - 1);
+            SDL_RenderDrawLine(ren, r_leg.x, r_leg.y, r_leg.x, r_leg.y + r_leg.h - 1);
 
-            /* 南京錠本体 */
-            SDL_Rect b_rect = { px, py, pad_w, pad_h };
-            SDL_SetRenderDrawColor(ren, b_mid.r, b_mid.g, b_mid.b, 255);
-            SDL_RenderFillRect(ren, &b_rect);
+            /* 3) 面取り＋グラデーション付き真鍮本体 */
+            int ch = (pad_w >= 16) ? 2 : 1;
+            for (int row = 0; row < pad_h; row++) {
+                float t = (pad_h > 1) ? ((float)row / (float)(pad_h - 1)) : 0.0f;
+                int inset = 0;
+                if (row < ch) inset = ch - row;
+                else if (row >= pad_h - ch) inset = row - (pad_h - ch - 1);
+
+                Uint8 cr, cg, cb;
+                if (t < 0.35f) {
+                    float u = t / 0.35f;
+                    cr = (Uint8)(b_hi.r + (b_mid.r - b_hi.r) * u);
+                    cg = (Uint8)(b_hi.g + (b_mid.g - b_hi.g) * u);
+                    cb = (Uint8)(b_hi.b + (b_mid.b - b_hi.b) * u);
+                } else {
+                    float u = (t - 0.35f) / 0.65f;
+                    cr = (Uint8)(b_mid.r + (b_rim.r - b_mid.r) * u);
+                    cg = (Uint8)(b_mid.g + (b_rim.g - b_mid.g) * u);
+                    cb = (Uint8)(b_mid.b + (b_rim.b - b_mid.b) * u);
+                }
+                SDL_SetRenderDrawColor(ren, cr, cg, cb, 255);
+                SDL_RenderDrawLine(ren, px + inset, py + row, px + pad_w - 1 - inset, py + row);
+            }
+            /* 本体の立体エッジ (上・左ハイライト / 下・右シャドウ) */
+            SDL_SetRenderDrawColor(ren, b_dark.r, b_dark.g, b_dark.b, 255);
+            SDL_RenderDrawLine(ren, px + ch, py + pad_h - 1, px + pad_w - 1 - ch, py + pad_h - 1);
+            SDL_RenderDrawLine(ren, px + pad_w - 1, py + ch, px + pad_w - 1, py + pad_h - 1 - ch);
             SDL_SetRenderDrawColor(ren, b_hi.r, b_hi.g, b_hi.b, 255);
-            SDL_RenderDrawLine(ren, px, py, px + pad_w - 1, py);
-            SDL_RenderDrawLine(ren, px, py, px, py + pad_h - 1);
-            SDL_SetRenderDrawColor(ren, b_shd.r, b_shd.g, b_shd.b, 255);
-            SDL_RenderDrawRect(ren, &b_rect);
+            SDL_RenderDrawLine(ren, px + ch, py, px + pad_w - 1 - ch, py);
+            SDL_RenderDrawLine(ren, px, py + ch, px, py + pad_h - 1 - ch);
 
-            /* 鍵穴 */
-            int khx = px + pad_w / 2;
-            int khy = py + pad_h / 2;
-            SDL_SetRenderDrawColor(ren, kh_col.r, kh_col.g, kh_col.b, 255);
-            SDL_RenderDrawLine(ren, khx, khy - 1, khx, khy + (pad_h >= 12 ? 3 : 1));
-            if (pad_w >= 14) {
-                SDL_RenderDrawPoint(ren, khx - 1, khy - 1);
-                SDL_RenderDrawPoint(ren, khx + 1, khy - 1);
-            }
+            /* 4) 鍵穴 (丸い穴 ＋ 下へ広がる棒/台形スリット) */
+            float kh_cx = cx_p;
+            float kh_cy = (float)py + (float)pad_h * 0.40f;
+            float kh_r  = (float)pad_w * 0.12f;
+            if (kh_r < 1.5f) kh_r = 1.5f;
+            if (kh_r > 4.2f) kh_r = 4.2f;
+
+            /* 鍵穴の縁取り (凹み感) */
+            fill_circle_grad(ren, kh_cx, kh_cy, kh_r + 0.7f, kh_rim, kh_rim, b_hi);
+            /* 丸い穴本体 */
+            fill_circle_grad(ren, kh_cx, kh_cy, kh_r, kh_col, kh_col, shade_color(48, 36, 20, depth, -12));
+            /* 棒 (下へ少し広がる台形スリット) */
+            float sl_top = kh_cy + kh_r * 0.35f;
+            float sl_bot = (float)py + (float)pad_h * 0.80f;
+            float sl_hw_t = kh_r * 0.45f;
+            float sl_hw_b = kh_r * 0.78f;
+            if (sl_hw_t < 0.8f) sl_hw_t = 0.8f;
+            if (sl_hw_b < 1.1f) sl_hw_b = 1.1f;
+            fill_quad(ren,
+                kh_cx - sl_hw_t, sl_top,
+                kh_cx + sl_hw_t, sl_top,
+                kh_cx + sl_hw_b, sl_bot,
+                kh_cx - sl_hw_b, sl_bot,
+                kh_col);
         }
 
         /* こちら側に閂がある場合は太い木製の閂（かんぬき）と受け金具を描画 */
@@ -3134,25 +3218,43 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
             SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
 
-            /* 鍵付き扉: 側面ドア中央に簡易南京錠を描画 */
+            /* 鍵付き扉: 側面ドア中央に丸みのある南京錠を描画 */
             if (wtype == WALL_LOCKED) {
                 int lmx = (x_a + x_b) / 2;
                 int lmy = (d_top_a + d_top_b + b_a + b_b) / 4;
-                int lsz = (b_a - d_top_a) / 9;
-                if (lsz < 3) lsz = 3;
-                if (lsz > 8) lsz = 8;
-                SDL_Color sh_c = shade_color(198, 206, 220, depth, 10);
-                SDL_Color b_c  = shade_color(232, 184, 58, depth, 10);
-                SDL_Color k_c  = shade_color(28, 20, 10, depth, -16);
+                int lsz = (b_a - d_top_a) / 8;
+                if (lsz < 4) lsz = 4;
+                if (lsz > 9) lsz = 9;
+                SDL_Color sh_c = shade_color(202, 212, 226, depth, 12);
+                SDL_Color b_d  = shade_color(96, 68, 18, depth, -10);
+                SDL_Color b_c  = shade_color(228, 180, 52, depth, 10);
+                SDL_Color b_h  = shade_color(255, 234, 140, depth, 18);
+                SDL_Color k_c  = shade_color(24, 16, 8, depth, -18);
+
+                /* 丸みを帯びたシャックル */
+                int sr = lsz / 2;
                 SDL_SetRenderDrawColor(ren, sh_c.r, sh_c.g, sh_c.b, 255);
-                SDL_RenderDrawLine(ren, lmx - lsz / 2, lmy - lsz, lmx + lsz / 2, lmy - lsz);
-                SDL_RenderDrawLine(ren, lmx - lsz / 2, lmy - lsz, lmx - lsz / 2, lmy);
-                SDL_RenderDrawLine(ren, lmx + lsz / 2, lmy - lsz, lmx + lsz / 2, lmy);
-                SDL_SetRenderDrawColor(ren, b_c.r, b_c.g, b_c.b, 255);
+                SDL_RenderDrawLine(ren, lmx - sr + 1, lmy - lsz - 1, lmx + sr - 1, lmy - lsz - 1);
+                SDL_RenderDrawPoint(ren, lmx - sr, lmy - lsz);
+                SDL_RenderDrawPoint(ren, lmx + sr, lmy - lsz);
+                SDL_RenderDrawLine(ren, lmx - sr, lmy - lsz, lmx - sr, lmy);
+                SDL_RenderDrawLine(ren, lmx + sr, lmy - lsz, lmx + sr, lmy);
+
+                /* 面取り本体 */
                 SDL_Rect lb = { lmx - lsz, lmy - 1, lsz * 2, lsz + 2 };
+                SDL_SetRenderDrawColor(ren, b_c.r, b_c.g, b_c.b, 255);
                 SDL_RenderFillRect(ren, &lb);
+                SDL_SetRenderDrawColor(ren, b_h.r, b_h.g, b_h.b, 255);
+                SDL_RenderDrawLine(ren, lb.x, lb.y, lb.x + lb.w - 1, lb.y);
+                SDL_SetRenderDrawColor(ren, b_d.r, b_d.g, b_d.b, 255);
+                SDL_RenderDrawRect(ren, &lb);
+
+                /* 丸＋棒の鍵穴 */
+                float sk_r = (float)lsz * 0.28f;
+                if (sk_r < 1.2f) sk_r = 1.2f;
+                fill_circle_grad(ren, (float)lmx, (float)lmy + (float)lsz * 0.28f, sk_r, k_c, k_c, k_c);
                 SDL_SetRenderDrawColor(ren, k_c.r, k_c.g, k_c.b, 255);
-                SDL_RenderDrawLine(ren, lmx, lmy + 1, lmx, lmy + lsz - 1);
+                SDL_RenderDrawLine(ren, lmx, lmy + (int)(sk_r) + 1, lmx, lmy + lsz - 1);
             }
 
             /* 側面ドア用の円形金属ノブ＆台座（常にドアに向かって右側に配置） */
