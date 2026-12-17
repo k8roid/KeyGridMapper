@@ -2275,12 +2275,12 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         /* 閂がある側（POS=北/東側, NEG=南/西側）に横木バーを描画 */
         SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
         if (horiz) {
-            int by = (type == WALL_BARRED_POS) ? (my - 4) : (my + 4);
+            int by = (type == WALL_BARRED_POS) ? (my - 7) : (my + 7);
             SDL_RenderDrawLine(ren, mx - d_half + 1, by, mx + d_half - 1, by);
             SDL_RenderDrawLine(ren, mx - d_half + 1, by + ((type == WALL_BARRED_POS) ? 1 : -1),
                                mx + d_half - 1, by + ((type == WALL_BARRED_POS) ? 1 : -1));
         } else {
-            int bx = (type == WALL_BARRED_POS) ? (mx + 4) : (mx - 4);
+            int bx = (type == WALL_BARRED_POS) ? (mx + 7) : (mx - 7);
             SDL_RenderDrawLine(ren, bx, my - d_half + 1, bx, my + d_half - 1);
             SDL_RenderDrawLine(ren, bx + ((type == WALL_BARRED_POS) ? -1 : 1), my - d_half + 1,
                                bx + ((type == WALL_BARRED_POS) ? -1 : 1), my + d_half - 1);
