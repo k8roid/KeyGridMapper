@@ -2227,9 +2227,19 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
         SDL_RenderDrawRect(ren, &r);
         if (type == WALL_LOCKED) {
+            /* 南京錠: 銀色のU字シャックル */
+            SDL_SetRenderDrawColor(ren, 210, 218, 228, 255);
+            SDL_RenderDrawLine(ren, mx - 2, my - 4, mx + 2, my - 4);
+            SDL_RenderDrawLine(ren, mx - 2, my - 4, mx - 2, my - 1);
+            SDL_RenderDrawLine(ren, mx + 2, my - 4, mx + 2, my - 1);
+            /* 南京錠本体 (黄色) */
             SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
-            SDL_Rect kh = { mx - 1, my - 1, 3, 3 };
-            SDL_RenderFillRect(ren, &kh);
+            SDL_Rect body = { mx - 3, my - 1, 7, 5 };
+            SDL_RenderFillRect(ren, &body);
+            /* 暗い鍵穴 */
+            SDL_SetRenderDrawColor(ren, 30, 22, 10, 255);
+            SDL_RenderDrawPoint(ren, mx, my + 1);
+            SDL_RenderDrawPoint(ren, mx, my + 2);
         }
     } else if (type == WALL_SECRET) {
         int d_half = cell_px / 4;
@@ -2825,6 +2835,68 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             fill_circle_grad(ren, plate_cx, plate_cy, kr, knob_rim, knob_mid, knob_hi);
         }
 
+        /* 鍵付き扉: ドア中央に南京錠（シャックル＋本体＋鍵穴）を描画 */
+        if (wtype == WALL_LOCKED && dw >= 10 && dh >= 14) {
+            int pad_w = dw / 3;
+            if (pad_w < 6) pad_w = 6;
+            if (pad_w > 26) pad_w = 26;
+            int pad_h = (pad_w * 4) / 5;
+            if (pad_h < 5) pad_h = 5;
+            int px = dx + (dw - pad_w) / 2;
+            int py = dy + (dh * 54) / 100 - pad_h / 2;
+            int sh_w = (pad_w * 3) / 5;
+            if (sh_w < 4) sh_w = 4;
+            int sh_h = pad_h / 2 + 2;
+            int sh_x = px + (pad_w - sh_w) / 2;
+            int sh_y = py - sh_h + 2;
+
+            SDL_Color sh_shd = shade_color(72, 78, 90, depth, -12);
+            SDL_Color sh_col = shade_color(198, 206, 220, depth, 14);
+            SDL_Color b_shd  = shade_color(96, 68, 18, depth, -12);
+            SDL_Color b_mid  = shade_color(232, 184, 58, depth, 10);
+            SDL_Color b_hi   = shade_color(255, 232, 130, depth, 18);
+            SDL_Color kh_col = shade_color(28, 20, 10, depth, -16);
+
+            /* 影 */
+            SDL_SetRenderDrawColor(ren, sh_shd.r, sh_shd.g, sh_shd.b, 255);
+            SDL_Rect sh_r_s = { sh_x + 1, sh_y + 1, sh_w, sh_h };
+            SDL_RenderDrawRect(ren, &sh_r_s);
+            SDL_Rect b_r_s = { px + 1, py + 1, pad_w, pad_h };
+            SDL_SetRenderDrawColor(ren, b_shd.r, b_shd.g, b_shd.b, 255);
+            SDL_RenderFillRect(ren, &b_r_s);
+
+            /* 銀色シャックル (U字) */
+            SDL_SetRenderDrawColor(ren, sh_col.r, sh_col.g, sh_col.b, 255);
+            SDL_RenderDrawLine(ren, sh_x, sh_y, sh_x + sh_w - 1, sh_y);
+            SDL_RenderDrawLine(ren, sh_x, sh_y, sh_x, sh_y + sh_h);
+            SDL_RenderDrawLine(ren, sh_x + sh_w - 1, sh_y, sh_x + sh_w - 1, sh_y + sh_h);
+            if (pad_w >= 14) {
+                SDL_RenderDrawLine(ren, sh_x + 1, sh_y + 1, sh_x + sh_w - 2, sh_y + 1);
+                SDL_RenderDrawLine(ren, sh_x + 1, sh_y + 1, sh_x + 1, sh_y + sh_h);
+                SDL_RenderDrawLine(ren, sh_x + sh_w - 2, sh_y + 1, sh_x + sh_w - 2, sh_y + sh_h);
+            }
+
+            /* 南京錠本体 */
+            SDL_Rect b_rect = { px, py, pad_w, pad_h };
+            SDL_SetRenderDrawColor(ren, b_mid.r, b_mid.g, b_mid.b, 255);
+            SDL_RenderFillRect(ren, &b_rect);
+            SDL_SetRenderDrawColor(ren, b_hi.r, b_hi.g, b_hi.b, 255);
+            SDL_RenderDrawLine(ren, px, py, px + pad_w - 1, py);
+            SDL_RenderDrawLine(ren, px, py, px, py + pad_h - 1);
+            SDL_SetRenderDrawColor(ren, b_shd.r, b_shd.g, b_shd.b, 255);
+            SDL_RenderDrawRect(ren, &b_rect);
+
+            /* 鍵穴 */
+            int khx = px + pad_w / 2;
+            int khy = py + pad_h / 2;
+            SDL_SetRenderDrawColor(ren, kh_col.r, kh_col.g, kh_col.b, 255);
+            SDL_RenderDrawLine(ren, khx, khy - 1, khx, khy + (pad_h >= 12 ? 3 : 1));
+            if (pad_w >= 14) {
+                SDL_RenderDrawPoint(ren, khx - 1, khy - 1);
+                SDL_RenderDrawPoint(ren, khx + 1, khy - 1);
+            }
+        }
+
         /* こちら側に閂がある場合は太い木製の閂（かんぬき）と受け金具を描画 */
         if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
             bool bar_on_far = false;
@@ -3061,6 +3133,27 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
 
             SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
+
+            /* 鍵付き扉: 側面ドア中央に簡易南京錠を描画 */
+            if (wtype == WALL_LOCKED) {
+                int lmx = (x_a + x_b) / 2;
+                int lmy = (d_top_a + d_top_b + b_a + b_b) / 4;
+                int lsz = (b_a - d_top_a) / 9;
+                if (lsz < 3) lsz = 3;
+                if (lsz > 8) lsz = 8;
+                SDL_Color sh_c = shade_color(198, 206, 220, depth, 10);
+                SDL_Color b_c  = shade_color(232, 184, 58, depth, 10);
+                SDL_Color k_c  = shade_color(28, 20, 10, depth, -16);
+                SDL_SetRenderDrawColor(ren, sh_c.r, sh_c.g, sh_c.b, 255);
+                SDL_RenderDrawLine(ren, lmx - lsz / 2, lmy - lsz, lmx + lsz / 2, lmy - lsz);
+                SDL_RenderDrawLine(ren, lmx - lsz / 2, lmy - lsz, lmx - lsz / 2, lmy);
+                SDL_RenderDrawLine(ren, lmx + lsz / 2, lmy - lsz, lmx + lsz / 2, lmy);
+                SDL_SetRenderDrawColor(ren, b_c.r, b_c.g, b_c.b, 255);
+                SDL_Rect lb = { lmx - lsz, lmy - 1, lsz * 2, lsz + 2 };
+                SDL_RenderFillRect(ren, &lb);
+                SDL_SetRenderDrawColor(ren, k_c.r, k_c.g, k_c.b, 255);
+                SDL_RenderDrawLine(ren, lmx, lmy + 1, lmx, lmy + lsz - 1);
+            }
 
             /* 側面ドア用の円形金属ノブ＆台座（常にドアに向かって右側に配置） */
             int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
