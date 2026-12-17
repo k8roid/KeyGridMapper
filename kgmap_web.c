@@ -1412,6 +1412,7 @@ static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst
 }
 
 void save_map(const char *filename) {
+    printf("[DBG] save_map start: [2][9][3].memo = '%s'\n", map.grid[2][9][3].memo);
     char disp[128];
     extract_display_name(filename, disp, sizeof(disp));
     sync_active_dungeon_header();
@@ -1546,6 +1547,7 @@ void on_web_idbfs_ready(void) {
     load_web_prefs();
     load_web_last_file();
     load_map(current_file);
+    printf("[DBG] after load_map: [2][9][3].memo = '%s'\n", map.grid[2][9][3].memo);
 }
 #endif
 
