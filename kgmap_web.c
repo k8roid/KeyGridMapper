@@ -1357,12 +1357,14 @@ static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst
             continue;
         }
         if (!in || src_slot < 0) {
-            MapData empty_m;
-            memset(&empty_m, 0, sizeof(MapData));
-            snprintf(empty_m.dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", out_slot + 1);
-            empty_m.size = 20;
-            empty_m.dir = DIR_N;
-            write_single_map_body(out, &empty_m);
+            MapData *empty_m = (MapData *)calloc(1, sizeof(MapData));
+            if (empty_m) {
+                snprintf(empty_m->dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", out_slot + 1);
+                empty_m->size = 20;
+                empty_m->dir = DIR_N;
+                write_single_map_body(out, empty_m);
+                free(empty_m);
+            }
             continue;
         }
 
@@ -1412,7 +1414,6 @@ static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst
 }
 
 void save_map(const char *filename) {
-    printf("[DBG] save_map start: [2][9][3].memo = '%s'\n", map.grid[2][9][3].memo);
     char disp[128];
     extract_display_name(filename, disp, sizeof(disp));
     sync_active_dungeon_header();
@@ -1547,7 +1548,6 @@ void on_web_idbfs_ready(void) {
     load_web_prefs();
     load_web_last_file();
     load_map(current_file);
-    printf("[DBG] after load_map: [2][9][3].memo = '%s'\n", map.grid[2][9][3].memo);
 }
 #endif
 
