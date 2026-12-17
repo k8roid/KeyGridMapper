@@ -1778,10 +1778,10 @@ void clear_cell_and_walls(int f, int x, int y) {
     memset(c, 0, sizeof(Cell));
     clear_warp_dest(f, x, y);
 
-    if (y + 1 < sz) map.grid[f][y + 1][x].s = WALL_NONE;
-    if (y - 1 >= 0) map.grid[f][y - 1][x].n = WALL_NONE;
-    if (x - 1 >= 0) map.grid[f][y][x - 1].e = WALL_NONE;
-    if (x + 1 < sz) map.grid[f][y][x + 1].w = WALL_NONE;
+    map.grid[f][wrap_coord(y + 1, sz)][x].s = WALL_NONE;
+    map.grid[f][wrap_coord(y - 1, sz)][x].n = WALL_NONE;
+    map.grid[f][y][wrap_coord(x - 1, sz)].e = WALL_NONE;
+    map.grid[f][y][wrap_coord(x + 1, sz)].w = WALL_NONE;
 
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "セルと四方の壁を消去しました" : "Cleared cell & walls");
@@ -3230,13 +3230,11 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
             if (cell_near.x > vx + vw && cell_far.x > vx + vw) continue;
 
             draw_3d_floor_feature(ren, cell_near, cell_far, c, step);
+        }
 
-        /* 1.5) 床面上のワープ先強調表示とL字半透明青矢印 */
+        /* 1.5) 床面上のワープ先強調表示とL字半透明青矢印（ループ外で1ステップ1回のみ描画） */
         if (show_3d_warp && warp_fwd >= 0 && warp_fwd < max_depth && abs(warp_side) <= max_lat) {
             draw_3d_warp_overlay_step(ren, f_near, f_far, step, warp_fwd, warp_side);
-        }
-        	
-        	
         }
 
         /* 2) 正面壁を外側から中央に向かって描画 */
