@@ -69,6 +69,8 @@ enum {
     INPUT_SAVE_AS,
     INPUT_LOAD_AS,
     INPUT_CONFIRM_RESET,
+    INPUT_CONFIRM_RESET_CUR_MAP,
+    INPUT_CONFIRM_RESET_CUR_VISITED,
     INPUT_CONFIRM_RESET_MAP,
     INPUT_CONFIRM_RESET_VISITED,
     INPUT_CONFIRM_QUIT,
@@ -4178,7 +4180,7 @@ void render(SDL_Renderer *ren) {
     SDL_RenderFillRect(ren, &memo_box);
 
     SDL_Color border_col = th->box_border;
-    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_QUIT) {
+    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
     } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP || input_mode == INPUT_CONFIRM_LOCKED) {
         border_col = th->accent_cyan;
@@ -4230,6 +4232,24 @@ void render(SDL_Renderer *ren) {
             ? "[y / Enter] 移動する   [n / Esc] キャンセル"
             : "[y / Enter] Move       [n / Esc] Cancel";
         draw_text(ren, font_xs, line, sx + 6, sy + 4, th->accent_cyan);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: 現在の階層のマップ情報を削除しますか？"
+            : "Confirm: Clear current floor map?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: 現在の階層の踏破済み情報を削除しますか？"
+            : "Confirm: Clear current floor visited?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_CONFIRM_RESET_MAP) {
         const char *prompt = (ui_lang == LANG_JA)
@@ -4485,11 +4505,23 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, hdr, sx, sy, th->accent_red);
         sy += line_sm + 4;
 
-        const char *opts_ja[3] = { "マップ全消去", "踏破色全消去", "キャンセル" };
-        const char *opts_en[3] = { "Clear Entire Map", "Clear All Visited Colors", "Cancel" };
+        const char *opts_ja[5] = {
+            "現在の階層のマップ情報削除",
+            "現在の階層の踏破済み情報削除",
+            "全階層のマップ情報削除",
+            "全階層の踏破済み情報削除",
+            "キャンセル"
+        };
+        const char *opts_en[5] = {
+            "Clear Current Floor Map",
+            "Clear Current Floor Visited",
+            "Clear All Floors Map",
+            "Clear All Floors Visited",
+            "Cancel"
+        };
         const char **opts = (ui_lang == LANG_JA) ? opts_ja : opts_en;
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             bool is_sel = (i == reset_menu_sel);
             if (is_sel) {
                 SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
@@ -4497,7 +4529,7 @@ void render(SDL_Renderer *ren) {
                 SDL_RenderFillRect(ren, &sel_r);
             }
             snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
-            SDL_Color col = is_sel ? ((i == 0) ? th->accent_red : th->accent_yellow) : th->text_main;
+            SDL_Color col = is_sel ? ((i == 0 || i == 2) ? th->accent_red : th->accent_yellow) : th->text_main;
             draw_text(ren, font_sm, line, sx + 4, sy, col);
             sy += line_sm + 4;
         }
@@ -4899,6 +4931,8 @@ void render(SDL_Renderer *ren) {
         input_mode == INPUT_CONFIRM_WARP ||
         input_mode == INPUT_CONFIRM_TP ||
         input_mode == INPUT_CONFIRM_QUIT ||
+        input_mode == INPUT_CONFIRM_RESET_CUR_MAP ||
+        input_mode == INPUT_CONFIRM_RESET_CUR_VISITED ||
         input_mode == INPUT_CONFIRM_RESET_MAP ||
         input_mode == INPUT_CONFIRM_RESET_VISITED) {
         const char *m_title = "";
@@ -4944,6 +4978,28 @@ void render(SDL_Renderer *ren) {
                 ? "[y / Enter] 移動する   [n / Esc] キャンセル"
                 : "[y / Enter] Move       [n / Esc] Cancel";
             m_col = th->accent_cyan;
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "現在の階層 (B%dF) のマップ情報を削除しますか？", map.cur_floor + 1);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Clear map data on B%dF?", map.cur_floor + 1);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_red;
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "現在の階層 (B%dF) の踏破済み情報を削除しますか？", map.cur_floor + 1);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Clear visited data on B%dF?", map.cur_floor + 1);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_yellow;
         } else if (input_mode == INPUT_CONFIRM_RESET_MAP) {
             m_title = (ui_lang == LANG_JA)
                 ? "マップを全消去しますか？"
@@ -5145,13 +5201,17 @@ static void process_event(SDL_Event *ev_ptr) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
                 if (k == SDLK_UP) {
-                    reset_menu_sel = (reset_menu_sel + 2) % 3;
+                    reset_menu_sel = (reset_menu_sel + 4) % 5;
                 } else if (k == SDLK_DOWN) {
-                    reset_menu_sel = (reset_menu_sel + 1) % 3;
+                    reset_menu_sel = (reset_menu_sel + 1) % 5;
                 } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
                     if (reset_menu_sel == 0) {
-                        input_mode = INPUT_CONFIRM_RESET_MAP;
+                        input_mode = INPUT_CONFIRM_RESET_CUR_MAP;
                     } else if (reset_menu_sel == 1) {
+                        input_mode = INPUT_CONFIRM_RESET_CUR_VISITED;
+                    } else if (reset_menu_sel == 2) {
+                        input_mode = INPUT_CONFIRM_RESET_MAP;
+                    } else if (reset_menu_sel == 3) {
                         input_mode = INPUT_CONFIRM_RESET_VISITED;
                     } else {
                         snprintf(status_msg, sizeof(status_msg),
@@ -5159,6 +5219,45 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_NONE;
                     }
                 } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int f = map.cur_floor;
+                    history_push();
+                    memset(map.grid[f], 0, sizeof(map.grid[f]));
+                    memset(map.warps[f], 0, sizeof(map.warps[f]));
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "B%dF のマップ情報を削除しました" : "Cleared map on B%dF",
+                             f + 1);
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int f = map.cur_floor;
+                    history_push();
+                    for (int yy = 0; yy < MAX_SIZE; yy++) {
+                        for (int xx = 0; xx < MAX_SIZE; xx++) {
+                            map.grid[f][yy][xx].visited = 0;
+                        }
+                    }
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "B%dF の踏破済み情報を削除しました" : "Cleared visited on B%dF",
+                             f + 1);
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
                              ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
