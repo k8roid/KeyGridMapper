@@ -4874,6 +4874,96 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
     }
 
+    /* y/n 確認ダイアログを画面中央の最前面にモーダル表示 */
+    if (input_mode == INPUT_CONFIRM_LOCKED ||
+        input_mode == INPUT_CONFIRM_WARP ||
+        input_mode == INPUT_CONFIRM_TP ||
+        input_mode == INPUT_CONFIRM_QUIT) {
+        const char *m_title = "";
+        const char *m_keys  = "";
+        char m_title_buf[256] = "";
+        SDL_Color m_col = th->accent_cyan;
+
+        if (input_mode == INPUT_CONFIRM_LOCKED) {
+            m_title = (ui_lang == LANG_JA)
+                ? "鍵がかかっています。進みますか？"
+                : "This door is locked. Proceed?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 進む   [n / Esc] キャンセル"
+                : "[y / Enter] Go     [n / Esc] Cancel";
+            m_col = th->accent_yellow;
+        } else if (input_mode == INPUT_CONFIRM_WARP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "ワープ先 (E%02d, N%02d) に移動しますか？",
+                         confirm_warp_x, confirm_warp_y);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "Warp to (E%02d, N%02d)?",
+                         confirm_warp_x, confirm_warp_y);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+                : "[y / Enter] Warp       [n / Esc] Cancel";
+            m_col = th->accent_cyan;
+        } else if (input_mode == INPUT_CONFIRM_TP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "転送先 (B%dF E%02d, N%02d) に移動しますか？",
+                         map.cur_floor + 1, map.cx, map.cy);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "Move to target (B%dF E%02d, N%02d)?",
+                         map.cur_floor + 1, map.cx, map.cy);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+                : "[y / Enter] Move       [n / Esc] Cancel";
+            m_col = th->accent_cyan;
+        } else if (input_mode == INPUT_CONFIRM_QUIT) {
+            m_title = (ui_lang == LANG_JA)
+                ? "アプリを終了しますか？"
+                : "Quit application?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 終了する   [n / Esc] キャンセル"
+                : "[y] Quit       [n / Esc] Cancel";
+            m_col = th->accent_red;
+        }
+
+        /* 背景を半透明で暗転 */
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 145);
+        SDL_Rect dim = { 0, 0, win_w, win_h };
+        SDL_RenderFillRect(ren, &dim);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+        int tw = 0, kw = 0, th_px = 0;
+        if (font_md) TTF_SizeUTF8(font_md, m_title, &tw, &th_px);
+        if (font_sm) TTF_SizeUTF8(font_sm, m_keys, &kw, NULL);
+        int content_w = (tw > kw) ? tw : kw;
+        int mw = content_w + 48;
+        int min_w = (win_w * 42) / 100;
+        if (mw < min_w) mw = min_w;
+        if (mw > win_w - 24) mw = win_w - 24;
+        int mh = line_md + line_sm + 36;
+        int mx = (win_w - mw) / 2;
+        int my = (win_h - mh) / 2;
+
+        /* ダイアログ本体と二重枠 */
+        SDL_Rect mbox = { mx, my, mw, mh };
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mbox);
+        SDL_SetRenderDrawColor(ren, m_col.r, m_col.g, m_col.b, 255);
+        SDL_RenderDrawRect(ren, &mbox);
+        SDL_Rect mbox_in = { mx + 2, my + 2, mw - 4, mh - 4 };
+        SDL_RenderDrawRect(ren, &mbox_in);
+
+        draw_text_centered(ren, font_md, m_title, mx, my + 12, mw, line_md, m_col);
+        draw_text_centered(ren, font_sm, m_keys,  mx, my + 18 + line_md, mw, line_sm, th->text_main);
+    }
+
     SDL_RenderPresent(ren);
 }
 
