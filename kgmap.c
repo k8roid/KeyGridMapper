@@ -73,10 +73,15 @@ enum {
     INPUT_SAVE_AS,
     INPUT_LOAD_AS,
     INPUT_CONFIRM_RESET,
+    INPUT_CONFIRM_RESET_CUR_MAP,
+    INPUT_CONFIRM_RESET_CUR_VISITED,
+    INPUT_CONFIRM_RESET_MAP,
+    INPUT_CONFIRM_RESET_VISITED,
     INPUT_CONFIRM_QUIT,
     INPUT_SELECT_SIZE,
     INPUT_CONFIRM_WARP,
     INPUT_CONFIRM_TP,
+    INPUT_CONFIRM_LOCKED,
     INPUT_DUNGEON_MENU,
     INPUT_CHANGE_DIR
 };
@@ -95,6 +100,7 @@ enum {
     WALL_GRATE,
     WALL_BARRED_POS,
     WALL_BARRED_NEG,
+    WALL_LOCKED,
     WALL_MAX
 };
 
@@ -106,6 +112,7 @@ enum {
     PENDING_GRATE,      /* i -> 矢印 */
     PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
     PENDING_BARRED,     /* b -> 矢印 (閂扉) */
+    PENDING_LOCKED,     /* l -> 矢印 (鍵付き扉) */
     PENDING_MAX
 };
 
@@ -308,6 +315,8 @@ static int warp_orig_x = 0;
 static int warp_orig_y = 0;
 static int confirm_warp_x = 0;
 static int confirm_warp_y = 0;
+static int confirm_lock_x = 0;
+static int confirm_lock_y = 0;
 
 /* 矩形コピー・カット・ペースト用ステート */
 enum { CLIP_NONE = 0, CLIP_SELECT = 1, CLIP_PASTE = 2 };
@@ -613,7 +622,8 @@ static const char *PENDING_NAMES_EN[] = {
     "One-Way (o)",
     "Grate (i)",
     "Conveyor (c)",
-    "Barred Door (b)"
+    "Barred Door (b)",
+    "Locked Door (l)"
 };
 
 static const char *PENDING_NAMES_JA[] = {
@@ -622,7 +632,8 @@ static const char *PENDING_NAMES_JA[] = {
     "一方通行 (o)",
     "鉄格子 (i)",
     "コンベア (c)",
-    "閂扉 (b)"
+    "閂扉 (b)",
+    "鍵付き扉 (l)"
 };
 
 static const char *TILE_NAMES_EN[] = {
@@ -1484,12 +1495,14 @@ static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst
             continue;
         }
         if (!in || src_slot < 0) {
-            MapData empty_m;
-            memset(&empty_m, 0, sizeof(MapData));
-            snprintf(empty_m.dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", out_slot + 1);
-            empty_m.size = 20;
-            empty_m.dir = DIR_N;
-            write_single_map_body(out, &empty_m);
+            MapData *empty_m = (MapData *)calloc(1, sizeof(MapData));
+            if (empty_m) {
+                snprintf(empty_m->dungeon_name, DUNGEON_NAME_LEN, "Dungeon %d", out_slot + 1);
+                empty_m->size = 20;
+                empty_m->dir = DIR_N;
+                write_single_map_body(out, empty_m);
+                free(empty_m);
+            }
             continue;
         }
 
@@ -1842,6 +1855,10 @@ static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) 
             placed_ja = "一方通行";
             placed_en = "One-Way";
         }
+    } else if (pend_type == PENDING_LOCKED) {
+        target = WALL_LOCKED;
+        placed_ja = "鍵付き扉";
+        placed_en = "Locked Door";
     } else if (pend_type == PENDING_GRATE) {
         target = WALL_GRATE;
         placed_ja = "鉄格子";
@@ -1913,7 +1930,7 @@ void clear_cell_and_walls(int f, int x, int y) {
 }
 
 static bool can_pass_edge(int f, int x, int y, uint8_t wtype, int move_dir) {
-    if (wtype == WALL_NONE || wtype == WALL_DOOR || wtype == WALL_SECRET) {
+    if (wtype == WALL_NONE || wtype == WALL_DOOR || wtype == WALL_SECRET || wtype == WALL_LOCKED) {
         return true;
     }
     if (wtype == WALL_ONEWAY_POS) {
@@ -1953,6 +1970,16 @@ static void step_in_direction(int move_dir) {
     if (!fp_noclip) {
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         uint8_t wtype = get_cell_wall(c, move_dir);
+        if (wtype == WALL_LOCKED) {
+            int nx = (map.cx + dx[move_dir] + sz) % sz;
+            int ny = (map.cy + dy[move_dir] + sz) % sz;
+            if (!map.grid[map.cur_floor][ny][nx].visited) {
+                confirm_lock_x = nx;
+                confirm_lock_y = ny;
+                input_mode = INPUT_CONFIRM_LOCKED;
+                return;
+            }
+        }
         if (!can_pass_edge(map.cur_floor, map.cx, map.cy, wtype, move_dir)) {
             if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
                 snprintf(status_msg, sizeof(status_msg),
@@ -2327,7 +2354,7 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         SDL_RenderDrawLine(ren, x1, y1, x2, y2);
         if (horiz) SDL_RenderDrawLine(ren, x1, y1 + 1, x2, y2 + 1);
         else       SDL_RenderDrawLine(ren, x1 + 1, y1, x2 + 1, y2);
-    } else if (type == WALL_DOOR) {
+    } else if (type == WALL_DOOR || type == WALL_LOCKED) {
         int d_half = cell_px / 4;
         if (d_half < 4) d_half = 4;
         SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
@@ -2341,6 +2368,21 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         SDL_RenderFillRect(ren, &r);
         SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
         SDL_RenderDrawRect(ren, &r);
+        if (type == WALL_LOCKED) {
+            /* 南京錠: 銀色のU字シャックル */
+            SDL_SetRenderDrawColor(ren, 210, 218, 228, 255);
+            SDL_RenderDrawLine(ren, mx - 2, my - 4, mx + 2, my - 4);
+            SDL_RenderDrawLine(ren, mx - 2, my - 4, mx - 2, my - 1);
+            SDL_RenderDrawLine(ren, mx + 2, my - 4, mx + 2, my - 1);
+            /* 南京錠本体 (黄色) */
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_Rect body = { mx - 3, my - 1, 7, 5 };
+            SDL_RenderFillRect(ren, &body);
+            /* 暗い鍵穴 */
+            SDL_SetRenderDrawColor(ren, 30, 22, 10, 255);
+            SDL_RenderDrawPoint(ren, mx, my + 1);
+            SDL_RenderDrawPoint(ren, mx, my + 2);
+        }
     } else if (type == WALL_SECRET) {
         int d_half = cell_px / 4;
         if (d_half < 4) d_half = 4;
@@ -2395,18 +2437,39 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         SDL_SetRenderDrawColor(ren, th->wall_door.r, th->wall_door.g, th->wall_door.b, 255);
         SDL_RenderDrawRect(ren, &r);
 
-        /* 閂がある側（POS=北/東側, NEG=南/西側）に横木バーを描画 */
-        SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+        /* 閂がある側（POS=北/東側, NEG=南/西側）にドアと同長の横木バーと貫通ベルト2本を描画 */
+        int belt_off = d_half - 2;
+        if (belt_off < 2) belt_off = 2;
         if (horiz) {
-            int by = (type == WALL_BARRED_POS) ? (my - 4) : (my + 4);
-            SDL_RenderDrawLine(ren, mx - d_half + 1, by, mx + d_half - 1, by);
-            SDL_RenderDrawLine(ren, mx - d_half + 1, by + ((type == WALL_BARRED_POS) ? 1 : -1),
-                               mx + d_half - 1, by + ((type == WALL_BARRED_POS) ? 1 : -1));
+            int sgn = (type == WALL_BARRED_POS) ? -1 : 1;
+            int by_in = my + sgn * 5; /* ドア枠端(±2)から2ドット隙間(±3,±4)を空けて±5から開始 */
+            int by_bar = (sgn < 0) ? (by_in - 2) : by_in;
+            /* ベルト2本 (ドア枠端から閂を越えて外側へ2ドット突き抜ける) */
+            SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+            int belt_y = (sgn < 0) ? (my - 9) : (my + 3);
+            SDL_Rect b1 = { mx - belt_off - 1, belt_y, 2, 7 };
+            SDL_Rect b2 = { mx + belt_off,     belt_y, 2, 7 };
+            SDL_RenderFillRect(ren, &b1);
+            SDL_RenderFillRect(ren, &b2);
+            /* 横木バー (ドアと同長・太さ3px) */
+            SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+            SDL_Rect bar_r = { mx - d_half, by_bar, d_half * 2 + 1, 3 };
+            SDL_RenderFillRect(ren, &bar_r);
         } else {
-            int bx = (type == WALL_BARRED_POS) ? (mx + 4) : (mx - 4);
-            SDL_RenderDrawLine(ren, bx, my - d_half + 1, bx, my + d_half - 1);
-            SDL_RenderDrawLine(ren, bx + ((type == WALL_BARRED_POS) ? -1 : 1), my - d_half + 1,
-                               bx + ((type == WALL_BARRED_POS) ? -1 : 1), my + d_half - 1);
+            int sgn = (type == WALL_BARRED_POS) ? 1 : -1;
+            int bx_in = mx + sgn * 5; /* ドア枠端(±2)から2ドット隙間(±3,±4)を空けて±5から開始 */
+            int bx_bar = (sgn < 0) ? (bx_in - 2) : bx_in;
+            /* ベルト2本 (ドア枠端から閂を越えて外側へ2ドット突き抜ける) */
+            SDL_SetRenderDrawColor(ren, th->wall_solid.r, th->wall_solid.g, th->wall_solid.b, 255);
+            int belt_x = (sgn < 0) ? (mx - 9) : (mx + 3);
+            SDL_Rect b1 = { belt_x, my - belt_off - 1, 7, 2 };
+            SDL_Rect b2 = { belt_x, my + belt_off,     7, 2 };
+            SDL_RenderFillRect(ren, &b1);
+            SDL_RenderFillRect(ren, &b2);
+            /* 横木バー (ドアと同長・太さ3px) */
+            SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
+            SDL_Rect bar_r = { bx_bar, my - d_half, 3, d_half * 2 + 1 };
+            SDL_RenderFillRect(ren, &bar_r);
         }
     } else if (type == WALL_GRATE) {
         SDL_SetRenderDrawColor(ren, th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, 255);
@@ -2806,7 +2869,7 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         SDL_RenderDrawLine(ren, r.x + 1, r.y + 1, r.x + 1, r.y + r.h - 2);
     }
 
-    if (wtype == WALL_DOOR || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+    if (wtype == WALL_DOOR || wtype == WALL_LOCKED || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
         int dw = (r.w * 46) / 100;
         int dh = (r.h * 76) / 100;
         if (dw < 4) dw = 4;
@@ -2912,6 +2975,152 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
             SDL_Color knob_mid = shade_color(235, 194, 74, depth, 14);
             SDL_Color knob_hi  = shade_color(255, 248, 210, depth, 24);
             fill_circle_grad(ren, plate_cx, plate_cy, kr, knob_rim, knob_mid, knob_hi);
+        }
+
+        /* 鍵付き扉: ドア中央に立体的な南京錠（丸アーチシャックル＋面取りグラデーション本体＋丸と棒の鍵穴） */
+        if (wtype == WALL_LOCKED && dw >= 10 && dh >= 14) {
+            int pad_w = (dw * 38) / 100;
+            if (pad_w < 8) pad_w = 8;
+            if (pad_w > 34) pad_w = 34;
+            int pad_h = (pad_w * 82) / 100;
+            if (pad_h < 7) pad_h = 7;
+            int px = dx + (dw - pad_w) / 2;
+            int py = dy + (dh * 56) / 100 - pad_h / 2;
+
+            float cx_p = (float)px + (float)pad_w * 0.5f;
+            float sh_rx = (float)pad_w * 0.30f;
+            float sh_ry = (float)pad_h * 0.42f;
+            float sh_thick = (float)pad_w * 0.14f;
+            if (sh_thick < 1.8f) sh_thick = 1.8f;
+            if (sh_thick > 4.2f) sh_thick = 4.2f;
+            float sh_cy = (float)py - sh_ry * 0.25f;
+
+            SDL_Color sh_dark = shade_color(52, 58, 70, depth, -14);
+            SDL_Color sh_mid  = shade_color(178, 188, 204, depth, 6);
+            SDL_Color sh_hi   = shade_color(242, 248, 255, depth, 22);
+            SDL_Color b_dark  = shade_color(84, 56, 14, depth, -14);
+            SDL_Color b_rim   = shade_color(142, 98, 26, depth, -4);
+            SDL_Color b_mid   = shade_color(224, 174, 48, depth, 8);
+            SDL_Color b_hi    = shade_color(255, 232, 138, depth, 20);
+            SDL_Color kh_rim  = shade_color(112, 78, 22, depth, -8);
+            SDL_Color kh_col  = shade_color(24, 16, 8, depth, -18);
+
+            /* 1) 扉面へのドロップシャドウ */
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, 12, 8, 4, 110);
+            SDL_Rect drop_b = { px + 2, py + 2, pad_w, pad_h };
+            SDL_RenderFillRect(ren, &drop_b);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+            /* 2) 丸パイプ状のU字シャックル (半円アーチ＋脚) */
+            float sh_outer = sh_rx + sh_thick * 0.5f;
+            float sh_inner = sh_rx - sh_thick * 0.5f;
+            int sh_steps = 20;
+            for (int i = 0; i < sh_steps; i++) {
+                float a0 = 3.14159265f * ((float)i / (float)sh_steps);
+                float a1 = 3.14159265f * ((float)(i + 1) / (float)sh_steps);
+                float c0 = SDL_cosf(a0), s0 = SDL_sinf(a0);
+                float c1 = SDL_cosf(a1), s1 = SDL_sinf(a1);
+
+                /* 外影 */
+                fill_quad(ren,
+                    cx_p - c0 * (sh_outer + 0.8f), sh_cy - s0 * (sh_ry + sh_thick * 0.5f + 0.8f),
+                    cx_p - c1 * (sh_outer + 0.8f), sh_cy - s1 * (sh_ry + sh_thick * 0.5f + 0.8f),
+                    cx_p - c1 * sh_inner,          sh_cy - s1 * (sh_ry - sh_thick * 0.5f),
+                    cx_p - c0 * sh_inner,          sh_cy - s0 * (sh_ry - sh_thick * 0.5f),
+                    sh_dark);
+                /* 金属ベース */
+                fill_quad(ren,
+                    cx_p - c0 * sh_outer, sh_cy - s0 * (sh_ry + sh_thick * 0.45f),
+                    cx_p - c1 * sh_outer, sh_cy - s1 * (sh_ry + sh_thick * 0.45f),
+                    cx_p - c1 * sh_inner, sh_cy - s1 * (sh_ry - sh_thick * 0.45f),
+                    cx_p - c0 * sh_inner, sh_cy - s0 * (sh_ry - sh_thick * 0.45f),
+                    sh_mid);
+                /* 左上側の光沢ハイライト */
+                if (i >= 2 && i <= sh_steps - 5) {
+                    float r_hi0 = sh_inner + sh_thick * 0.62f;
+                    float r_hi1 = sh_inner + sh_thick * 0.85f;
+                    fill_quad(ren,
+                        cx_p - c0 * r_hi1, sh_cy - s0 * (sh_ry + sh_thick * 0.25f),
+                        cx_p - c1 * r_hi1, sh_cy - s1 * (sh_ry + sh_thick * 0.25f),
+                        cx_p - c1 * r_hi0, sh_cy - s1 * (sh_ry + sh_thick * 0.02f),
+                        cx_p - c0 * r_hi0, sh_cy - s0 * (sh_ry + sh_thick * 0.02f),
+                        sh_hi);
+                }
+            }
+            /* シャックルの縦脚 (左右) */
+            float leg_w = sh_thick;
+            float leg_top = sh_cy;
+            float leg_bot = (float)py + 1.5f;
+            SDL_Rect l_leg = { (int)(cx_p - sh_outer), (int)leg_top, (int)(leg_w + 0.5f), (int)(leg_bot - leg_top + 1) };
+            SDL_Rect r_leg = { (int)(cx_p + sh_inner), (int)leg_top, (int)(leg_w + 0.5f), (int)(leg_bot - leg_top + 1) };
+            SDL_SetRenderDrawColor(ren, sh_dark.r, sh_dark.g, sh_dark.b, 255);
+            SDL_RenderFillRect(ren, &l_leg);
+            SDL_RenderFillRect(ren, &r_leg);
+            l_leg.w = (l_leg.w > 1) ? (l_leg.w - 1) : 1;
+            r_leg.w = (r_leg.w > 1) ? (r_leg.w - 1) : 1;
+            SDL_SetRenderDrawColor(ren, sh_mid.r, sh_mid.g, sh_mid.b, 255);
+            SDL_RenderFillRect(ren, &l_leg);
+            SDL_RenderFillRect(ren, &r_leg);
+            SDL_SetRenderDrawColor(ren, sh_hi.r, sh_hi.g, sh_hi.b, 255);
+            SDL_RenderDrawLine(ren, l_leg.x, l_leg.y, l_leg.x, l_leg.y + l_leg.h - 1);
+            SDL_RenderDrawLine(ren, r_leg.x, r_leg.y, r_leg.x, r_leg.y + r_leg.h - 1);
+
+            /* 3) 面取り＋グラデーション付き真鍮本体 */
+            int ch = (pad_w >= 16) ? 2 : 1;
+            for (int row = 0; row < pad_h; row++) {
+                float t = (pad_h > 1) ? ((float)row / (float)(pad_h - 1)) : 0.0f;
+                int inset = 0;
+                if (row < ch) inset = ch - row;
+                else if (row >= pad_h - ch) inset = row - (pad_h - ch - 1);
+
+                Uint8 cr, cg, cb;
+                if (t < 0.35f) {
+                    float u = t / 0.35f;
+                    cr = (Uint8)(b_hi.r + (b_mid.r - b_hi.r) * u);
+                    cg = (Uint8)(b_hi.g + (b_mid.g - b_hi.g) * u);
+                    cb = (Uint8)(b_hi.b + (b_mid.b - b_hi.b) * u);
+                } else {
+                    float u = (t - 0.35f) / 0.65f;
+                    cr = (Uint8)(b_mid.r + (b_rim.r - b_mid.r) * u);
+                    cg = (Uint8)(b_mid.g + (b_rim.g - b_mid.g) * u);
+                    cb = (Uint8)(b_mid.b + (b_rim.b - b_mid.b) * u);
+                }
+                SDL_SetRenderDrawColor(ren, cr, cg, cb, 255);
+                SDL_RenderDrawLine(ren, px + inset, py + row, px + pad_w - 1 - inset, py + row);
+            }
+            /* 本体の立体エッジ (上・左ハイライト / 下・右シャドウ) */
+            SDL_SetRenderDrawColor(ren, b_dark.r, b_dark.g, b_dark.b, 255);
+            SDL_RenderDrawLine(ren, px + ch, py + pad_h - 1, px + pad_w - 1 - ch, py + pad_h - 1);
+            SDL_RenderDrawLine(ren, px + pad_w - 1, py + ch, px + pad_w - 1, py + pad_h - 1 - ch);
+            SDL_SetRenderDrawColor(ren, b_hi.r, b_hi.g, b_hi.b, 255);
+            SDL_RenderDrawLine(ren, px + ch, py, px + pad_w - 1 - ch, py);
+            SDL_RenderDrawLine(ren, px, py + ch, px, py + pad_h - 1 - ch);
+
+            /* 4) 鍵穴 (丸い穴 ＋ 下へ広がる棒/台形スリット) */
+            float kh_cx = cx_p;
+            float kh_cy = (float)py + (float)pad_h * 0.40f;
+            float kh_r  = (float)pad_w * 0.12f;
+            if (kh_r < 1.5f) kh_r = 1.5f;
+            if (kh_r > 4.2f) kh_r = 4.2f;
+
+            /* 鍵穴の縁取り (凹み感) */
+            fill_circle_grad(ren, kh_cx, kh_cy, kh_r + 0.7f, kh_rim, kh_rim, b_hi);
+            /* 丸い穴本体 */
+            fill_circle_grad(ren, kh_cx, kh_cy, kh_r, kh_col, kh_col, shade_color(48, 36, 20, depth, -12));
+            /* 棒 (下へ少し広がる台形スリット) */
+            float sl_top = kh_cy + kh_r * 0.35f;
+            float sl_bot = (float)py + (float)pad_h * 0.80f;
+            float sl_hw_t = kh_r * 0.45f;
+            float sl_hw_b = kh_r * 0.78f;
+            if (sl_hw_t < 0.8f) sl_hw_t = 0.8f;
+            if (sl_hw_b < 1.1f) sl_hw_b = 1.1f;
+            fill_quad(ren,
+                kh_cx - sl_hw_t, sl_top,
+                kh_cx + sl_hw_t, sl_top,
+                kh_cx + sl_hw_b, sl_bot,
+                kh_cx - sl_hw_b, sl_bot,
+                kh_col);
         }
 
         /* こちら側に閂がある場合は太い木製の閂（かんぬき）と受け金具を描画 */
@@ -3099,7 +3308,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
     SDL_RenderDrawLine(ren, bx, by1, bx, by2);
     SDL_RenderDrawLine(ren, fx, fy1, fx, fy2);
 
-    if (wtype == WALL_DOOR || wtype == WALL_SECRET || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+    if (wtype == WALL_DOOR || wtype == WALL_LOCKED || wtype == WALL_SECRET || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
         int x_a = fx + ((bx - fx) * 26) / 100;
         int x_b = fx + ((bx - fx) * 74) / 100;
         int t_a = fy1 + ((by1 - fy1) * 26) / 100;
@@ -3110,7 +3319,7 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
         int d_top_a = b_a - ((b_a - t_a) * 76) / 100;
         int d_top_b = b_b - ((b_b - t_b) * 76) / 100;
 
-        if (wtype == WALL_DOOR || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
+        if (wtype == WALL_DOOR || wtype == WALL_LOCKED || wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
             SDL_Color frame_c = shade_color(126, 132, 146, depth, 2);
             SDL_Color wood    = shade_color(150, 98, 40, depth, 2);
             SDL_Color wood_hi = shade_color(178, 120, 56, depth, 8);
@@ -3150,6 +3359,127 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
 
             SDL_SetRenderDrawColor(ren, wood_d.r, wood_d.g, wood_d.b, 255);
             SDL_RenderDrawLine(ren, x_b, d_top_b, x_b, b_b);
+
+            /* 鍵付き扉: 側面ドアのパースに合わせた立体的な南京錠を描画 */
+            if (wtype == WALL_LOCKED) {
+                float u_c = 0.50f;
+                float u_hw = 0.16f; /* ドア幅に対する南京錠の半幅 */
+                float u0 = u_c - u_hw;
+                float u1 = u_c + u_hw;
+
+                float dt0 = (float)d_top_a + (float)(d_top_b - d_top_a) * u0;
+                float db0 = (float)b_a     + (float)(b_b     - b_a)     * u0;
+                float dt1 = (float)d_top_a + (float)(d_top_b - d_top_a) * u1;
+                float db1 = (float)b_a     + (float)(b_b     - b_a)     * u1;
+
+                float px0 = (float)x_a + (float)(x_b - x_a) * u0;
+                float px1 = (float)x_a + (float)(x_b - x_a) * u1;
+
+                /* ドア高さの 50%〜66% の位置に配置（正面と高さを揃える） */
+                float y_t0 = dt0 + (db0 - dt0) * 0.50f;
+                float y_b0 = dt0 + (db0 - dt0) * 0.66f;
+                float y_t1 = dt1 + (db1 - dt1) * 0.50f;
+                float y_b1 = dt1 + (db1 - dt1) * 0.66f;
+
+                int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
+                if (door_w_abs >= 10) {
+                    SDL_Color sh_dark = shade_color(52, 58, 70, depth, -14);
+                    SDL_Color sh_mid  = shade_color(178, 188, 204, depth, 6);
+                    SDL_Color sh_hi   = shade_color(242, 248, 255, depth, 22);
+                    SDL_Color b_dark  = shade_color(84, 56, 14, depth, -14);
+                    SDL_Color b_rim   = shade_color(142, 98, 26, depth, -4);
+                    SDL_Color b_mid   = shade_color(224, 174, 48, depth, 8);
+                    SDL_Color b_hi    = shade_color(255, 232, 138, depth, 20);
+                    SDL_Color kh_col  = shade_color(24, 16, 8, depth, -18);
+
+                    /* 1) パースに沿った半透明ドロップシャドウ */
+                    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                    SDL_Color shd_c = { 12, 8, 4, 100 };
+                    float s_dx = (fx < bx) ? 1.5f : -1.5f;
+                    fill_quad(ren,
+                        px0 + s_dx, y_t0 + 1.5f,
+                        px1 + s_dx, y_t1 + 1.5f,
+                        px1 + s_dx, y_b1 + 1.5f,
+                        px0 + s_dx, y_b0 + 1.5f,
+                        shd_c);
+                    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+                    /* 2) パースに沿った半円アーチ型シャックル */
+                    float su_c = 0.50f;
+                    float su_r = u_hw * 0.62f;
+                    float sh_h_frac = 0.08f;
+                    int sh_steps = 12;
+                    for (int i = 0; i < sh_steps; i++) {
+                        float a0 = 3.14159265f * ((float)i / (float)sh_steps);
+                        float a1 = 3.14159265f * ((float)(i + 1) / (float)sh_steps);
+                        float c0 = SDL_cosf(a0), s0 = SDL_sinf(a0);
+                        float c1 = SDL_cosf(a1), s1 = SDL_sinf(a1);
+
+                        float u_o0 = su_c - c0 * su_r * 1.18f;
+                        float u_i0 = su_c - c0 * su_r * 0.72f;
+                        float u_o1 = su_c - c1 * su_r * 1.18f;
+                        float u_i1 = su_c - c1 * su_r * 0.72f;
+
+                        float ox0 = (float)x_a + (float)(x_b - x_a) * u_o0;
+                        float ix0 = (float)x_a + (float)(x_b - x_a) * u_i0;
+                        float ox1 = (float)x_a + (float)(x_b - x_a) * u_o1;
+                        float ix1 = (float)x_a + (float)(x_b - x_a) * u_i1;
+
+                        float d_t_o0 = (float)d_top_a + (float)(d_top_b - d_top_a) * u_o0;
+                        float d_b_o0 = (float)b_a     + (float)(b_b     - b_a)     * u_o0;
+                        float d_t_i0 = (float)d_top_a + (float)(d_top_b - d_top_a) * u_i0;
+                        float d_b_i0 = (float)b_a     + (float)(b_b     - b_a)     * u_i0;
+                        float d_t_o1 = (float)d_top_a + (float)(d_top_b - d_top_a) * u_o1;
+                        float d_b_o1 = (float)b_a     + (float)(b_b     - b_a)     * u_o1;
+                        float d_t_i1 = (float)d_top_a + (float)(d_top_b - d_top_a) * u_i1;
+                        float d_b_i1 = (float)b_a     + (float)(b_b     - b_a)     * u_i1;
+
+                        float oy0 = d_t_o0 + (d_b_o0 - d_t_o0) * (0.50f - s0 * sh_h_frac);
+                        float iy0 = d_t_i0 + (d_b_i0 - d_t_i0) * (0.50f - s0 * sh_h_frac * 0.72f);
+                        float oy1 = d_t_o1 + (d_b_o1 - d_t_o1) * (0.50f - s1 * sh_h_frac);
+                        float iy1 = d_t_i1 + (d_b_i1 - d_t_i1) * (0.50f - s1 * sh_h_frac * 0.72f);
+
+                        fill_quad(ren, ox0, oy0, ox1, oy1, ix1, iy1, ix0, iy0,
+                                  (i >= 2 && i <= sh_steps - 4) ? sh_hi : sh_mid);
+                    }
+
+                    /* 3) パースに沿った真鍮グラデーション本体 (上半分・下半分で明暗) */
+                    float ym0 = (y_t0 + y_b0) * 0.5f;
+                    float ym1 = (y_t1 + y_b1) * 0.5f;
+                    fill_quad(ren, px0, y_t0, px1, y_t1, px1, ym1, px0, ym0, b_hi);
+                    fill_quad(ren, px0, ym0,  px1, ym1,  px1, y_b1, px0, y_b0, b_mid);
+                    /* 下部の暗部バンド */
+                    float yd0 = y_t0 + (y_b0 - y_t0) * 0.78f;
+                    float yd1 = y_t1 + (y_b1 - y_t1) * 0.78f;
+                    fill_quad(ren, px0, yd0, px1, yd1, px1, y_b1, px0, y_b0, b_rim);
+
+                    /* 本体枠線 */
+                    SDL_SetRenderDrawColor(ren, b_dark.r, b_dark.g, b_dark.b, 255);
+                    SDL_RenderDrawLine(ren, (int)px0, (int)y_t0, (int)px1, (int)y_t1);
+                    SDL_RenderDrawLine(ren, (int)px1, (int)y_t1, (int)px1, (int)y_b1);
+                    SDL_RenderDrawLine(ren, (int)px1, (int)y_b1, (int)px0, (int)y_b0);
+                    SDL_RenderDrawLine(ren, (int)px0, (int)y_b0, (int)px0, (int)y_t0);
+
+                    /* 4) 鍵穴 (丸＋台形スリット) */
+                    float kh_x = (px0 + px1) * 0.5f;
+                    float kh_yt = (y_t0 + y_t1) * 0.5f;
+                    float kh_yb = (y_b0 + y_b1) * 0.5f;
+                    float kh_h = kh_yb - kh_yt;
+                    float kh_cy = kh_yt + kh_h * 0.42f;
+                    float kh_r = kh_h * 0.14f;
+                    if (kh_r < 1.2f) kh_r = 1.2f;
+                    if (kh_r > 3.2f) kh_r = 3.2f;
+
+                    fill_circle_grad(ren, kh_x, kh_cy, kh_r, kh_col, kh_col, kh_col);
+                    float sl_bot = kh_yt + kh_h * 0.80f;
+                    fill_quad(ren,
+                        kh_x - kh_r * 0.42f, kh_cy + kh_r * 0.30f,
+                        kh_x + kh_r * 0.42f, kh_cy + kh_r * 0.30f,
+                        kh_x + kh_r * 0.72f, sl_bot,
+                        kh_x - kh_r * 0.72f, sl_bot,
+                        kh_col);
+                }
+            }
 
             /* 側面ドア用の円形金属ノブ＆台座（常にドアに向かって右側に配置） */
             int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
@@ -3976,9 +4306,9 @@ void render(SDL_Renderer *ren) {
     SDL_RenderFillRect(ren, &memo_box);
 
     SDL_Color border_col = th->box_border;
-    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_QUIT) {
+    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
-    } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP) {
+    } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP || input_mode == INPUT_CONFIRM_LOCKED) {
         border_col = th->accent_cyan;
     } else if (input_mode != INPUT_NONE) {
         border_col = th->accent_green;
@@ -3994,7 +4324,16 @@ void render(SDL_Renderer *ren) {
     SDL_SetRenderDrawColor(ren, border_col.r, border_col.g, border_col.b, 255);
     SDL_RenderDrawRect(ren, &memo_box);
 
-    if (input_mode == INPUT_CONFIRM_WARP) {
+    if (input_mode == INPUT_CONFIRM_LOCKED) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "鍵がかかっています。進みますか？"
+            : "This door is locked. Proceed?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y / Enter] 進む   [n / Esc] キャンセル"
+            : "[y / Enter] Go     [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_WARP) {
         if (ui_lang == LANG_JA) {
             snprintf(line, sizeof(line), "ワープ先 (E%02d, N%02d) に移動しますか？",
                      confirm_warp_x, confirm_warp_y);
@@ -4019,6 +4358,42 @@ void render(SDL_Renderer *ren) {
             ? "[y / Enter] 移動する   [n / Esc] キャンセル"
             : "[y / Enter] Move       [n / Esc] Cancel";
         draw_text(ren, font_xs, line, sx + 6, sy + 4, th->accent_cyan);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: 現在の階層のマップ情報を削除しますか？"
+            : "Confirm: Clear current floor map?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: 現在の階層の踏破済み情報を削除しますか？"
+            : "Confirm: Clear current floor visited?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_MAP) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: マップを全消去しますか？"
+            : "Confirm: Clear entire map?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 消去する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_RESET_VISITED) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: 全階層の踏破色を消去しますか？"
+            : "Confirm: Clear all visited colors?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 消去する   [n / Esc] キャンセル"
+            : "[y] Clear      [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
     } else if (input_mode == INPUT_CONFIRM_RESET) {
         const char *prompt = (ui_lang == LANG_JA)
@@ -4260,11 +4635,23 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, hdr, sx, sy, th->accent_red);
         sy += line_sm + 4;
 
-        const char *opts_ja[3] = { "マップ全消去", "踏破色全消去", "キャンセル" };
-        const char *opts_en[3] = { "Clear Entire Map", "Clear All Visited Colors", "Cancel" };
+        const char *opts_ja[5] = {
+            "現在の階層のマップ情報削除",
+            "現在の階層の踏破済み情報削除",
+            "全階層のマップ情報削除",
+            "全階層の踏破済み情報削除",
+            "キャンセル"
+        };
+        const char *opts_en[5] = {
+            "Clear Current Floor Map",
+            "Clear Current Floor Visited",
+            "Clear All Floors Map",
+            "Clear All Floors Visited",
+            "Cancel"
+        };
         const char **opts = (ui_lang == LANG_JA) ? opts_ja : opts_en;
 
-        for (int i = 0; i < 3; i++) {
+        for (int i = 0; i < 5; i++) {
             bool is_sel = (i == reset_menu_sel);
             if (is_sel) {
                 SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
@@ -4272,7 +4659,7 @@ void render(SDL_Renderer *ren) {
                 SDL_RenderFillRect(ren, &sel_r);
             }
             snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
-            SDL_Color col = is_sel ? ((i == 0) ? th->accent_red : th->accent_yellow) : th->text_main;
+            SDL_Color col = is_sel ? ((i == 0 || i == 2) ? th->accent_red : th->accent_yellow) : th->text_main;
             draw_text(ren, font_sm, line, sx + 4, sy, col);
             sy += line_sm + 4;
         }
@@ -4546,7 +4933,7 @@ void render(SDL_Renderer *ren) {
             fp_down_turns ? "Ctrl+Arr,/ \\,x  : Strafe / Back / DnMode"
                           : "Ctrl+Arr,/ \\,x  : Strafe / 180 / DnMode",
             "Shift+Arrows    : Wall ON / Any Wall OFF",
-            "d b o i c->Arr  : Door/Bar/1Way/Grate/Conv",
+            "d b l o i c->Arr: Door/Bar/Lock/1Way/Grate/Conv",
             "PgUp/Dn / < >   : Go Floor Up / Floor Down",
             "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
             "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
@@ -4566,7 +4953,7 @@ void render(SDL_Renderer *ren) {
             fp_down_turns ? "Ctrl+矢,/ \\,x   : 蟹歩き/後退/↓動作切替"
                           : "Ctrl+矢,/ \\,x   : 蟹歩き/反転/↓動作切替",
             "Shift+矢印      : 通常壁ON / 各種壁OFF",
-            "d b o i c->矢印 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "d b l o i c->矢 : 扉/閂扉/鍵扉/一通/鉄格/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
             "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
@@ -4588,7 +4975,7 @@ void render(SDL_Renderer *ren) {
             "[Overview Controls] (Tab: 1st-Person)",
             "Arrows  / \\     : Move Cursor / Turn L,R",
             "Shift+Arrows    : Wall ON / Any Wall OFF",
-            "d b o i c->Arr  : Door/Bar/1Way/Grate/Conv",
+            "d b l o i c->Arr: Door/Bar/Lock/1Way/Grate/Conv",
             "PgUp/Dn / < >   : Go Floor Up / Floor Down",
             "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
             "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
@@ -4605,7 +4992,7 @@ void render(SDL_Renderer *ren) {
             "[俯瞰モード操作] (Tab: 主観モード)",
             "矢印   / \\      : ｶｰｿﾙ移動 / 左・右旋回",
             "Shift+矢印      : 通常壁ON / 各種壁OFF",
-            "d b o i c->矢印 : 扉/閂扉/一通/鉄格子/ｺﾝﾍﾞｱ",
+            "d b l o i c->矢 : 扉/閂扉/鍵扉/一通/鉄格/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
             "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
@@ -4640,6 +5027,138 @@ void render(SDL_Renderer *ren) {
                                               : th->accent_orange));
     } else {
         draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
+    }
+
+    /* y/n 確認ダイアログを画面中央の最前面にモーダル表示 */
+    if (input_mode == INPUT_CONFIRM_LOCKED ||
+        input_mode == INPUT_CONFIRM_WARP ||
+        input_mode == INPUT_CONFIRM_TP ||
+        input_mode == INPUT_CONFIRM_QUIT ||
+        input_mode == INPUT_CONFIRM_RESET_CUR_MAP ||
+        input_mode == INPUT_CONFIRM_RESET_CUR_VISITED ||
+        input_mode == INPUT_CONFIRM_RESET_MAP ||
+        input_mode == INPUT_CONFIRM_RESET_VISITED) {
+        const char *m_title = "";
+        const char *m_keys  = "";
+        char m_title_buf[256] = "";
+        SDL_Color m_col = th->accent_cyan;
+
+        if (input_mode == INPUT_CONFIRM_LOCKED) {
+            m_title = (ui_lang == LANG_JA)
+                ? "鍵がかかっています。進みますか？"
+                : "This door is locked. Proceed?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 進む   [n / Esc] キャンセル"
+                : "[y / Enter] Go     [n / Esc] Cancel";
+            m_col = th->accent_yellow;
+        } else if (input_mode == INPUT_CONFIRM_WARP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "ワープ先 (E%02d, N%02d) に移動しますか？",
+                         confirm_warp_x, confirm_warp_y);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "Warp to (E%02d, N%02d)?",
+                         confirm_warp_x, confirm_warp_y);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+                : "[y / Enter] Warp       [n / Esc] Cancel";
+            m_col = th->accent_cyan;
+        } else if (input_mode == INPUT_CONFIRM_TP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "転送先 (B%dF E%02d, N%02d) に移動しますか？",
+                         map.cur_floor + 1, map.cx, map.cy);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf),
+                         "Move to target (B%dF E%02d, N%02d)?",
+                         map.cur_floor + 1, map.cx, map.cy);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y / Enter] 移動する   [n / Esc] キャンセル"
+                : "[y / Enter] Move       [n / Esc] Cancel";
+            m_col = th->accent_cyan;
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "現在の階層 (B%dF) のマップ情報を削除しますか？", map.cur_floor + 1);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Clear map data on B%dF?", map.cur_floor + 1);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_red;
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "現在の階層 (B%dF) の踏破済み情報を削除しますか？", map.cur_floor + 1);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Clear visited data on B%dF?", map.cur_floor + 1);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_yellow;
+        } else if (input_mode == INPUT_CONFIRM_RESET_MAP) {
+            m_title = (ui_lang == LANG_JA)
+                ? "マップを全消去しますか？"
+                : "Clear entire map?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 消去する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_red;
+        } else if (input_mode == INPUT_CONFIRM_RESET_VISITED) {
+            m_title = (ui_lang == LANG_JA)
+                ? "全階層の踏破色を消去しますか？"
+                : "Clear all visited colors?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 消去する   [n / Esc] キャンセル"
+                : "[y] Clear      [n / Esc] Cancel";
+            m_col = th->accent_yellow;
+        } else if (input_mode == INPUT_CONFIRM_QUIT) {
+            m_title = (ui_lang == LANG_JA)
+                ? "アプリを終了しますか？"
+                : "Quit application?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 終了する   [n / Esc] キャンセル"
+                : "[y] Quit       [n / Esc] Cancel";
+            m_col = th->accent_red;
+        }
+
+        /* 背景を半透明で暗転 */
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 145);
+        SDL_Rect dim = { 0, 0, win_w, win_h };
+        SDL_RenderFillRect(ren, &dim);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+        int tw = 0, kw = 0, th_px = 0;
+        if (font_md) TTF_SizeUTF8(font_md, m_title, &tw, &th_px);
+        if (font_sm) TTF_SizeUTF8(font_sm, m_keys, &kw, NULL);
+        int content_w = (tw > kw) ? tw : kw;
+        int mw = content_w + 48;
+        int min_w = (win_w * 42) / 100;
+        if (mw < min_w) mw = min_w;
+        if (mw > win_w - 24) mw = win_w - 24;
+        int mh = line_md + line_sm + 36;
+        int mx = (win_w - mw) / 2;
+        int my = (win_h - mh) / 2;
+
+        /* ダイアログ本体と二重枠 */
+        SDL_Rect mbox = { mx, my, mw, mh };
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mbox);
+        SDL_SetRenderDrawColor(ren, m_col.r, m_col.g, m_col.b, 255);
+        SDL_RenderDrawRect(ren, &mbox);
+        SDL_Rect mbox_in = { mx + 2, my + 2, mw - 4, mh - 4 };
+        SDL_RenderDrawRect(ren, &mbox_in);
+
+        draw_text_centered(ren, font_md, m_title, mx, my + 12, mw, line_md, m_col);
+        draw_text_centered(ren, font_sm, m_keys,  mx, my + 18 + line_md, mw, line_sm, th->text_main);
     }
 
     SDL_RenderPresent(ren);
@@ -4714,6 +5233,32 @@ static void process_event(SDL_Event *ev_ptr) {
     bool running = g_running;
         if (ev.type == SDL_QUIT) {
             running = false;
+        } else if (input_mode == INPUT_CONFIRM_LOCKED) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    map.cx = confirm_lock_x;
+                    map.cy = confirm_lock_y;
+                    if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+                        history_push();
+                        map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+                    }
+                    input_mode = INPUT_NONE;
+                    if (has_valid_warp_dest(map.cur_floor, map.cx, map.cy)) {
+                        const WarpDest *wd = &map.warps[map.cur_floor][map.cy][map.cx];
+                        confirm_warp_x = wd->dest_x;
+                        confirm_warp_y = wd->dest_y;
+                        input_mode = INPUT_CONFIRM_WARP;
+                    } else {
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "鍵付き扉を通過しました" : "Passed locked door");
+                    }
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "移動をキャンセルしました" : "Canceled");
+                }
+            }
         } else if (input_mode == INPUT_CONFIRM_WARP) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
@@ -4759,33 +5304,100 @@ static void process_event(SDL_Event *ev_ptr) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
                 if (k == SDLK_UP) {
-                    reset_menu_sel = (reset_menu_sel + 2) % 3;
+                    reset_menu_sel = (reset_menu_sel + 4) % 5;
                 } else if (k == SDLK_DOWN) {
-                    reset_menu_sel = (reset_menu_sel + 1) % 3;
+                    reset_menu_sel = (reset_menu_sel + 1) % 5;
                 } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
                     if (reset_menu_sel == 0) {
-                        int keep_sz = map.size;
-                        history_push();
-                        init_map(keep_sz);
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "マップを全消去しました" : "Cleared entire map");
+                        input_mode = INPUT_CONFIRM_RESET_CUR_MAP;
                     } else if (reset_menu_sel == 1) {
-                        history_push();
-                        for (int fl = 0; fl < MAX_FLOORS; fl++) {
-                            for (int yy = 0; yy < MAX_SIZE; yy++) {
-                                for (int xx = 0; xx < MAX_SIZE; xx++) {
-                                    map.grid[fl][yy][xx].visited = 0;
-                                }
-                            }
-                        }
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "全階層の踏破色を消去しました" : "Cleared all visited colors");
+                        input_mode = INPUT_CONFIRM_RESET_CUR_VISITED;
+                    } else if (reset_menu_sel == 2) {
+                        input_mode = INPUT_CONFIRM_RESET_MAP;
+                    } else if (reset_menu_sel == 3) {
+                        input_mode = INPUT_CONFIRM_RESET_VISITED;
                     } else {
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                        input_mode = INPUT_NONE;
+                    }
+                } else if (k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_MAP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int f = map.cur_floor;
+                    history_push();
+                    memset(map.grid[f], 0, sizeof(map.grid[f]));
+                    memset(map.warps[f], 0, sizeof(map.warps[f]));
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "B%dF のマップ情報を削除しました" : "Cleared map on B%dF",
+                             f + 1);
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_CUR_VISITED) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int f = map.cur_floor;
+                    history_push();
+                    for (int yy = 0; yy < MAX_SIZE; yy++) {
+                        for (int xx = 0; xx < MAX_SIZE; xx++) {
+                            map.grid[f][yy][xx].visited = 0;
+                        }
                     }
                     input_mode = INPUT_NONE;
-                } else if (k == SDLK_ESCAPE) {
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "B%dF の踏破済み情報を削除しました" : "Cleared visited on B%dF",
+                             f + 1);
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_MAP) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int keep_sz = map.size;
+                    history_push();
+                    init_map(keep_sz);
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "マップを全消去しました" : "Cleared entire map");
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_VISITED) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    history_push();
+                    for (int fl = 0; fl < MAX_FLOORS; fl++) {
+                        for (int yy = 0; yy < MAX_SIZE; yy++) {
+                            for (int xx = 0; xx < MAX_SIZE; xx++) {
+                                map.grid[fl][yy][xx].visited = 0;
+                            }
+                        }
+                    }
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "全階層の踏破色を消去しました" : "Cleared all visited colors");
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
                              ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
@@ -5514,6 +6126,8 @@ static void process_event(SDL_Event *ev_ptr) {
                 toggle_pending_wall(PENDING_DOOR);
             } else if (!shift && k == SDLK_b) {
                 toggle_pending_wall(PENDING_BARRED);
+            } else if (!shift && k == SDLK_l) {
+                toggle_pending_wall(PENDING_LOCKED);
             } else if (!shift && k == SDLK_o) {
                 toggle_pending_wall(PENDING_ONEWAY);
             } else if (!shift && k == SDLK_i) {
