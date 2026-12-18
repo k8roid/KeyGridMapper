@@ -73,6 +73,7 @@ enum {
     INPUT_SELECT_SIZE,
     INPUT_CONFIRM_WARP,
     INPUT_CONFIRM_TP,
+    INPUT_CONFIRM_LOCKED,
     INPUT_DUNGEON_MENU
 };
 
@@ -305,6 +306,8 @@ static int warp_orig_x = 0;
 static int warp_orig_y = 0;
 static int confirm_warp_x = 0;
 static int confirm_warp_y = 0;
+static int confirm_lock_x = 0;
+static int confirm_lock_y = 0;
 
 /* 矩形コピー・カット・ペースト用ステート */
 enum { CLIP_NONE = 0, CLIP_SELECT = 1, CLIP_PASTE = 2 };
@@ -1838,6 +1841,16 @@ static void step_in_direction(int move_dir) {
     if (!fp_noclip) {
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         uint8_t wtype = get_cell_wall(c, move_dir);
+        if (wtype == WALL_LOCKED) {
+            int nx = (map.cx + dx[move_dir] + sz) % sz;
+            int ny = (map.cy + dy[move_dir] + sz) % sz;
+            if (!map.grid[map.cur_floor][ny][nx].visited) {
+                confirm_lock_x = nx;
+                confirm_lock_y = ny;
+                input_mode = INPUT_CONFIRM_LOCKED;
+                return;
+            }
+        }
         if (!can_pass_edge(map.cur_floor, map.cx, map.cy, wtype, move_dir)) {
             if (wtype == WALL_BARRED_POS || wtype == WALL_BARRED_NEG) {
                 snprintf(status_msg, sizeof(status_msg),
@@ -4165,7 +4178,7 @@ void render(SDL_Renderer *ren) {
     SDL_Color border_col = th->box_border;
     if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
-    } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP) {
+    } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP || input_mode == INPUT_CONFIRM_LOCKED) {
         border_col = th->accent_cyan;
     } else if (input_mode != INPUT_NONE) {
         border_col = th->accent_green;
@@ -4181,7 +4194,16 @@ void render(SDL_Renderer *ren) {
     SDL_SetRenderDrawColor(ren, border_col.r, border_col.g, border_col.b, 255);
     SDL_RenderDrawRect(ren, &memo_box);
 
-    if (input_mode == INPUT_CONFIRM_WARP) {
+    if (input_mode == INPUT_CONFIRM_LOCKED) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "鍵がかかっています。進みますか？"
+            : "This door is locked. Proceed?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y / Enter] 進む   [n / Esc] キャンセル"
+            : "[y / Enter] Go     [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_yellow);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_WARP) {
         if (ui_lang == LANG_JA) {
             snprintf(line, sizeof(line), "ワープ先 (E%02d, N%02d) に移動しますか？",
                      confirm_warp_x, confirm_warp_y);
@@ -4924,6 +4946,32 @@ static void process_event(SDL_Event *ev_ptr) {
     bool running = g_running;
         if (ev.type == SDL_QUIT) {
             running = false;
+        } else if (input_mode == INPUT_CONFIRM_LOCKED) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
+                    map.cx = confirm_lock_x;
+                    map.cy = confirm_lock_y;
+                    if (fp_autovisit && !map.grid[map.cur_floor][map.cy][map.cx].visited) {
+                        history_push();
+                        map.grid[map.cur_floor][map.cy][map.cx].visited = 1;
+                    }
+                    input_mode = INPUT_NONE;
+                    if (has_valid_warp_dest(map.cur_floor, map.cx, map.cy)) {
+                        const WarpDest *wd = &map.warps[map.cur_floor][map.cy][map.cx];
+                        confirm_warp_x = wd->dest_x;
+                        confirm_warp_y = wd->dest_y;
+                        input_mode = INPUT_CONFIRM_WARP;
+                    } else {
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "鍵付き扉を通過しました" : "Passed locked door");
+                    }
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "移動をキャンセルしました" : "Canceled");
+                }
+            }
         } else if (input_mode == INPUT_CONFIRM_WARP) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
