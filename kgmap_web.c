@@ -6396,6 +6396,12 @@ static void main_loop_step(void) {
     }
     if (!g_running) {
 #ifdef __EMSCRIPTEN__
+        save_map(current_file);
+        EM_ASM({
+            if (typeof kgmShowExitScreen === 'function') {
+                kgmShowExitScreen($0);
+            }
+        }, ui_lang);
         emscripten_cancel_main_loop();
 #endif
         return;

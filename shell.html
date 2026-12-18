@@ -290,5 +290,26 @@
     });
   </script>
   {{{ SCRIPT }}}
+
+<div id="kgm-exit-overlay" style="display:none; position:fixed; inset:0; z-index:99999; background:#16181c; color:#ebebeb; align-items:center; justify-content:center; flex-direction:column; gap:16px; font-family:sans-serif; text-align:center; padding:24px;">
+  <div id="kgm-exit-title" style="font-size:20px; font-weight:bold; color:#64e1e1;">KeyGridMapper を終了しました</div>
+  <div id="kgm-exit-sub" style="font-size:14px; color:#9196a0;">現在のマップは自動保存されました。タブを閉じて構いません。</div>
+  <button id="kgm-exit-reload" onclick="location.reload()" style="margin-top:8px; padding:10px 24px; font-size:15px; font-weight:bold; color:#16181c; background:#64e1e1; border:none; border-radius:6px; cursor:pointer;">再開する</button>
+</div>
+<script>
+function kgmShowExitScreen(lang) {
+  var isJa = (lang === 1);
+  var ov = document.getElementById('kgm-exit-overlay');
+  var title = document.getElementById('kgm-exit-title');
+  var sub = document.getElementById('kgm-exit-sub');
+  var btn = document.getElementById('kgm-exit-reload');
+  if (title) title.textContent = isJa ? 'KeyGridMapper を終了しました' : 'KeyGridMapper exited';
+  if (sub) sub.textContent = isJa ? '現在のマップは自動保存されました。タブを閉じて構いません。' : 'Your map has been auto-saved. You may close this tab.';
+  if (btn) btn.textContent = isJa ? '再開する' : 'Restart';
+  var canvas = document.getElementById('canvas');
+  if (canvas) canvas.style.display = 'none';
+  if (ov) ov.style.display = 'flex';
+}
+</script>
 </body>
 </html>
