@@ -148,7 +148,7 @@
       var reader = new FileReader();
       reader.onload = function(ev) {
         var bytes = new Uint8Array(ev.target.result);
-        var safeName = file.name.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_');
+        var safeName = file.name.replace(/[\\/:*?"<>|]/g, '_').replace(/[\u0000-\u001f]/g, '_');
         if (!safeName.toLowerCase().endsWith('.kgm')) safeName += '.kgm';
         var vpath = '/save/' + safeName;
         (Module.FS || FS).writeFile(vpath, bytes);
