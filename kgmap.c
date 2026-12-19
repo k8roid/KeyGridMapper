@@ -549,6 +549,20 @@ static bool wall_longpress_fired = false;
 static Uint32 wall_press_start = 0;
 static int wall_press_x = -1, wall_press_y = -1, wall_press_dir = DIR_N;
 
+/* 壁固定ブラシ & 壁メニュー項目の長押し/ダブルクリック判定用 */
+static uint8_t wall_brush_type = WALL_NONE; /* WALL_NONE: 通常壁ON / 各種壁OFF */
+static bool wmenu_item_press = false;
+static bool wmenu_item_lp_fired = false;
+static Uint32 wmenu_item_press_start = 0;
+static int wmenu_item_main = -1, wmenu_item_sub = -1;
+static Uint32 last_wmenu_click_tick = 0;
+static int last_wmenu_main = -1, last_wmenu_sub = -1;
+static int last_wmenu_mx = -9999, last_wmenu_my = -9999;
+static bool wmenu_last_applied = false;
+static Uint32 wmenu_last_apply_tick = 0;
+static int wmenu_last_apply_main = -1, wmenu_last_apply_sub = -1;
+static int wmenu_last_apply_mx = -9999, wmenu_last_apply_my = -9999;
+
 /* 厳密なダブルクリック判定用 */
 /* 床長押し / ダブルクリック用サブメニュー & 固定ブラシ */
 enum {
@@ -893,6 +907,60 @@ static SDL_Rect get_wall_submenu_rect(int main_idx) {
     return (SDL_Rect){ sx, sy, sw, sh };
 }
 
+static void open_wall_menu(int gx, int gy, int dir, int px, int py);
+
+static bool wall_menu_item_to_type(int main_idx, int sub_idx, uint8_t *out_type) {
+    if (main_idx == WMENU_DOOR)   { *out_type = WALL_DOOR;   return true; }
+    if (main_idx == WMENU_LOCKED) { *out_type = WALL_LOCKED; return true; }
+    if (main_idx == WMENU_SECRET) { *out_type = WALL_SECRET; return true; }
+    if (main_idx == WMENU_GRATE)  { *out_type = WALL_GRATE;  return true; }
+    if (main_idx == WMENU_BARRED) {
+        if (sub_idx == 0) { *out_type = WALL_BARRED_POS; return true; }
+        if (sub_idx == 1) { *out_type = WALL_BARRED_NEG; return true; }
+        return false;
+    }
+    if (main_idx == WMENU_ONEWAY) {
+        if (sub_idx == 0) { *out_type = WALL_ONEWAY_POS; return true; }
+        if (sub_idx == 1) { *out_type = WALL_ONEWAY_NEG; return true; }
+        return false;
+    }
+    return false;
+}
+
+static const char *get_wall_brush_label(uint8_t wtype) {
+    switch (wtype) {
+        case WALL_DOOR:       return (ui_lang == LANG_JA) ? "扉" : "Door";
+        case WALL_LOCKED:     return (ui_lang == LANG_JA) ? "鍵付き扉" : "Locked Door";
+        case WALL_SECRET:     return (ui_lang == LANG_JA) ? "隠し扉" : "Secret Door";
+        case WALL_GRATE:      return (ui_lang == LANG_JA) ? "鉄格子" : "Grate";
+        case WALL_BARRED_POS: return (ui_lang == LANG_JA) ? "閂扉（北/東側）" : "Barred (N/E)";
+        case WALL_BARRED_NEG: return (ui_lang == LANG_JA) ? "閂扉（南/西側）" : "Barred (S/W)";
+        case WALL_ONEWAY_POS: return (ui_lang == LANG_JA) ? "一方通行（北/東）" : "One-Way (N/E)";
+        case WALL_ONEWAY_NEG: return (ui_lang == LANG_JA) ? "一方通行（南/西）" : "One-Way (S/W)";
+        default:              return (ui_lang == LANG_JA) ? "通常壁ON / 各種壁OFF" : "Solid / Clear";
+    }
+}
+
+static void set_wall_brush_pinned(uint8_t wtype) {
+    wall_brush_type = wtype;
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "壁ブラシを「%s」に固定しました"
+                                : "Pinned wall brush: %s",
+             get_wall_brush_label(wtype));
+}
+
+static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py) {
+    if (wall_brush_type != WALL_NONE) {
+        wall_brush_type = WALL_NONE;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "壁ブラシを解除しました（通常壁ON / 各種壁OFF）"
+                                    : "Wall brush cleared (Solid / Clear)");
+        needs_redraw = true;
+    } else {
+        open_wall_menu(gx, gy, dir, px, py);
+    }
+}
+
 static void open_wall_menu(int gx, int gy, int dir, int px, int py) {
     wall_menu_open = true;
     wall_menu_x = gx;
@@ -902,6 +970,8 @@ static void open_wall_menu(int gx, int gy, int dir, int px, int py) {
     wall_menu_py = py;
     wall_menu_hover = -1;
     wall_menu_sub_hover = -1;
+    wmenu_item_press = false;
+    wmenu_item_lp_fired = false;
     needs_redraw = true;
 }
 
@@ -910,8 +980,21 @@ static void close_wall_menu(void) {
         wall_menu_open = false;
         wall_menu_hover = -1;
         wall_menu_sub_hover = -1;
+        wmenu_item_press = false;
+        wmenu_item_lp_fired = false;
         needs_redraw = true;
     }
+}
+
+static void commit_wall_menu_selection(int main_idx, int sub_idx, bool pin_brush) {
+    uint8_t w = WALL_NONE;
+    if (!wall_menu_item_to_type(main_idx, sub_idx, &w)) return;
+    if (pin_brush) {
+        set_wall_brush_pinned(w);
+    }
+    history_push();
+    set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
+    close_wall_menu();
 }
 
 static void update_wall_menu_hover(int mx, int my) {
@@ -7621,7 +7704,33 @@ static void process_event(SDL_Event *ev_ptr) {
                 return;
             }
             if (wall_menu_open) {
-                handle_wall_menu_click(ev.button.x, ev.button.y);
+                update_wall_menu_hover(ev.button.x, ev.button.y);
+                uint8_t w_tmp = WALL_NONE;
+                if (wall_menu_item_to_type(wall_menu_hover, wall_menu_sub_hover, &w_tmp)) {
+                    Uint32 now = SDL_GetTicks();
+                    int dmx = ev.button.x - last_wmenu_mx;
+                    int dmy = ev.button.y - last_wmenu_my;
+                    bool is_dbl = (now - last_wmenu_click_tick <= 350) &&
+                                  (wall_menu_hover == last_wmenu_main && wall_menu_sub_hover == last_wmenu_sub) &&
+                                  (dmx >= -4 && dmx <= 4 && dmy >= -4 && dmy <= 4);
+                    if (is_dbl) {
+                        last_wmenu_click_tick = 0;
+                        commit_wall_menu_selection(wall_menu_hover, wall_menu_sub_hover, true);
+                    } else {
+                        last_wmenu_click_tick = now;
+                        last_wmenu_main = wall_menu_hover;
+                        last_wmenu_sub = wall_menu_sub_hover;
+                        last_wmenu_mx = ev.button.x;
+                        last_wmenu_my = ev.button.y;
+                        wmenu_item_press = true;
+                        wmenu_item_lp_fired = false;
+                        wmenu_item_press_start = now;
+                        wmenu_item_main = wall_menu_hover;
+                        wmenu_item_sub = wall_menu_sub_hover;
+                    }
+                } else if (!(wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY)) {
+                    close_wall_menu();
+                }
                 g_running = running;
                 return;
             }
@@ -7707,6 +7816,29 @@ static void process_event(SDL_Event *ev_ptr) {
                     return;
                 }
                 fmenu_last_applied = false;
+            }
+            if (wmenu_last_applied && input_mode == INPUT_NONE) {
+                Uint32 now = SDL_GetTicks();
+                int wdx = ev.button.x - wmenu_last_apply_mx;
+                int wdy = ev.button.y - wmenu_last_apply_my;
+                if (now - wmenu_last_apply_tick <= 350 &&
+                    wdx >= -4 && wdx <= 4 && wdy >= -4 && wdy <= 4) {
+                    uint8_t w = WALL_NONE;
+                    if (wall_menu_item_to_type(wmenu_last_apply_main, wmenu_last_apply_sub, &w)) {
+                        set_wall_brush_pinned(w);
+                    }
+                    wmenu_last_applied = false;
+                    last_floor_click_tick = 0;
+                    last_wall_click_tick = 0;
+                    floor_press_active = false;
+                    floor_longpress_fired = true;
+                    wall_press_active = false;
+                    wall_longpress_fired = true;
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                wmenu_last_applied = false;
             }
             if (handle_ui_button_click(ev.button.x, ev.button.y)) {
                 return;
@@ -7829,7 +7961,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                     wall_press_active = false;
                     wall_longpress_fired = true;
-                    open_wall_menu(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y);
+                    handle_wall_secondary_action(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y);
                 } else {
                     last_click_modified_wall = false;
                     last_click_modified_floor = false;
@@ -7866,6 +7998,17 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             fmenu_item_press = false;
             fmenu_item_lp_fired = false;
+            if (wmenu_item_press && !wmenu_item_lp_fired) {
+                wmenu_last_applied = true;
+                wmenu_last_apply_tick = SDL_GetTicks();
+                wmenu_last_apply_main = wmenu_item_main;
+                wmenu_last_apply_sub = wmenu_item_sub;
+                wmenu_last_apply_mx = ev.button.x;
+                wmenu_last_apply_my = ev.button.y;
+                commit_wall_menu_selection(wmenu_item_main, wmenu_item_sub, false);
+            }
+            wmenu_item_press = false;
+            wmenu_item_lp_fired = false;
             if (floor_press_active && !floor_longpress_fired) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
@@ -7881,7 +8024,14 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE &&
                     hover_x == wall_press_x && hover_y == wall_press_y && hover_dir == wall_press_dir) {
-                    toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
+                    if (wall_brush_type != WALL_NONE) {
+                        history_push();
+                        uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir);
+                        uint8_t next_w = (cur_w == wall_brush_type) ? (uint8_t)WALL_NONE : wall_brush_type;
+                        set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, next_w);
+                    } else {
+                        toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
+                    }
                     last_click_modified_wall = true;
                     last_click_modified_floor = false;
                     needs_redraw = true;
@@ -9380,7 +9530,7 @@ static void main_loop_step(void) {
             SDL_GetMouseState(&mx, &my);
             wall_longpress_fired = true;
             wall_press_active = false;
-            open_wall_menu(wall_press_x, wall_press_y, wall_press_dir, mx, my);
+            handle_wall_secondary_action(wall_press_x, wall_press_y, wall_press_dir, mx, my);
         }
     }
     if (floor_press_active && !floor_longpress_fired && !floor_menu_open) {
@@ -9397,6 +9547,13 @@ static void main_loop_step(void) {
             fmenu_item_lp_fired = true;
             fmenu_item_press = false;
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
+        }
+    }
+    if (wmenu_item_press && !wmenu_item_lp_fired && wall_menu_open) {
+        if (SDL_GetTicks() - wmenu_item_press_start >= 450) {
+            wmenu_item_lp_fired = true;
+            wmenu_item_press = false;
+            commit_wall_menu_selection(wmenu_item_main, wmenu_item_sub, true);
         }
     }
     if (had_event || needs_redraw) {
@@ -9482,13 +9639,20 @@ int main(int argc, char *argv[]) {
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
         }
     }
+    if (wmenu_item_press && !wmenu_item_lp_fired && wall_menu_open) {
+        if (SDL_GetTicks() - wmenu_item_press_start >= 450) {
+            wmenu_item_lp_fired = true;
+            wmenu_item_press = false;
+            commit_wall_menu_selection(wmenu_item_main, wmenu_item_sub, true);
+        }
+    }
         if (wall_press_active && !wall_longpress_fired && !wall_menu_open) {
             if (SDL_GetTicks() - wall_press_start >= 450) {
                 int mx = 0, my = 0;
                 SDL_GetMouseState(&mx, &my);
                 wall_longpress_fired = true;
                 wall_press_active = false;
-                open_wall_menu(wall_press_x, wall_press_y, wall_press_dir, mx, my);
+                handle_wall_secondary_action(wall_press_x, wall_press_y, wall_press_dir, mx, my);
             }
         }
     }
