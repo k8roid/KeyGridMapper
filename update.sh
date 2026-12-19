@@ -5,7 +5,7 @@ cd /c/kgmap
 source /ucrt64/etc/profile.d/emscripten.sh
 
 echo "=== 1. Building WebAssembly directly to docs/ ==="
-emcc -O1 kgmap_web.c -o /c/kgmap/docs/index.html \
+emcc -O1 kgmap.c -o /c/kgmap/docs/index.html \
   --shell-file shell.html \
   --preload-file webfont.ttf \
   -sUSE_SDL=2 \
@@ -18,7 +18,7 @@ emcc -O1 kgmap_web.c -o /c/kgmap/docs/index.html \
 
 echo "=== 2. Pushing to GitHub ==="
 MSG="${1:-Update KeyGridMapper Web}"
-git add kgmap_web.c shell.html update.sh README.md docs/
+git add kgmap.c shell.html update.sh README.md docs/
 git commit -m "$MSG"
 git push
 
