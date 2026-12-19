@@ -1882,6 +1882,8 @@ void on_web_text_cancel(void) {
         } else {
             input_buf[0] = '\0';
         }
+    } else if (input_mode == INPUT_LOAD_AS) {
+        scan_saved_files();
     } else {
         input_mode = INPUT_NONE;
         input_buf[0] = '\0';
