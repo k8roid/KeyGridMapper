@@ -560,6 +560,7 @@ enum {
     FMENU_SPECIAL,
     FMENU_CONVEYOR,
     FMENU_OTHER,
+    FMENU_MEMO,
     FMENU_COUNT
 };
 enum {
@@ -6451,11 +6452,13 @@ void render(SDL_Renderer *ren) {
     if (floor_menu_open) {
         const char *labels_ja[FMENU_COUNT] = {
             "消去(床のみ)", "踏破色", "玄室", "イベント",
-            "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶"
+            "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶",
+            "メモ入力"
         };
         const char *labels_en[FMENU_COUNT] = {
             "Clear Floor", "Visited", "Enemy Room", "Event",
-            "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶"
+            "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶",
+            "Memo"
         };
         const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
         int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
@@ -6626,6 +6629,34 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             if (floor_menu_open) {
                 update_floor_menu_hover(ev.button.x, ev.button.y);
+                if (floor_menu_hover == FMENU_MEMO) {
+                    int mx = floor_menu_x;
+                    int my = floor_menu_y;
+                    close_floor_menu();
+                    fmenu_last_applied = false;
+                    last_floor_click_tick = 0;
+                    last_wall_click_tick = 0;
+                    floor_press_active = false;
+                    floor_longpress_fired = true;
+                    wall_press_active = false;
+                    wall_longpress_fired = true;
+                    if (mx >= 0 && mx < map.size && my >= 0 && my < map.size) {
+                        map.cx = mx;
+                        map.cy = my;
+                        Cell *mc = &map.grid[map.cur_floor][map.cy][map.cx];
+                        snprintf(input_buf, MEMO_LEN, "%.127s", mc->memo);
+                        composition_buf[0] = ' ';
+                        input_mode = INPUT_MEMO;
+#ifdef __EMSCRIPTEN__
+                        web_open_text_input(ui_lang == LANG_JA ? "メモ入力:" : "Memo:", mc->memo);
+#else
+                        SDL_StartTextInput();
+#endif
+                    }
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
                 int kind_tmp = 0; uint8_t tile_tmp = TILE_NONE;
                 if (floor_menu_item_to_action(floor_menu_hover, floor_menu_sub_hover, &kind_tmp, &tile_tmp)) {
                     Uint32 now = SDL_GetTicks();
