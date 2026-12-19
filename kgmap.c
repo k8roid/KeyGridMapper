@@ -7112,6 +7112,7 @@ void render(SDL_Renderer *ren) {
             "・壁をクリック / タップ",
             "・壁をダブルクリック / 長押し",
             "・ワープ設定中に床をクリック",
+            "・床・壁を右クリック",
             "・マップ外をクリック / タップ",
             NULL
         };
@@ -7122,6 +7123,7 @@ void render(SDL_Renderer *ren) {
             ": 通常壁ON ／ 各種壁OFF",
             ": 特殊壁サブメニュー表示（ブラシ固定中は解除）",
             ": ワープ先座標を確定",
+            ": 対象の床・壁ブラシを固定（空なら解除）",
             ": その他メニュー表示",
             NULL
         };
@@ -7132,6 +7134,7 @@ void render(SDL_Renderer *ren) {
             "- Click / Tap Wall",
             "- Double-click / Hold Wall",
             "- Click Floor in Warp Mode",
+            "- Right-click Floor / Wall",
             "- Click / Tap Outside Map",
             NULL
         };
@@ -7142,6 +7145,7 @@ void render(SDL_Renderer *ren) {
             ": Toggle solid wall / Clear wall",
             ": Special wall submenu (or clear pinned brush)",
             ": Set warp destination",
+            ": Pin target brush (empty clears)",
             ": Open Other Menu",
             NULL
         };
