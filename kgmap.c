@@ -565,6 +565,8 @@ enum {
 enum {
     FBRUSH_VISITED = 0,
     FBRUSH_CLEAR,
+    FBRUSH_CLEAR_ALL,
+    FBRUSH_CLEAR_VISITED,
     FBRUSH_TILE
 };
 static int floor_brush_kind = FBRUSH_VISITED;
@@ -602,6 +604,7 @@ static int last_floor_click_mx = -9999, last_floor_click_my = -9999;
 
 static int get_floor_sub_count(int main_idx) {
     switch (main_idx) {
+        case FMENU_CLEAR:    return 3; /* 床のみ, 床・壁, 踏破色 */
         case FMENU_FLOOR:    return 3; /* 上り, 下り, EV */
         case FMENU_TRAP:     return 4; /* ピット, シュート, 回転, ワープ */
         case FMENU_SPECIAL:  return 2; /* ダーク, 魔法禁止 */
@@ -612,7 +615,12 @@ static int get_floor_sub_count(int main_idx) {
 }
 
 static bool floor_menu_item_to_action(int main_idx, int sub_idx, int *out_kind, uint8_t *out_tile) {
-    if (main_idx == FMENU_CLEAR)   { *out_kind = FBRUSH_CLEAR;   *out_tile = TILE_NONE;  return true; }
+    if (main_idx == FMENU_CLEAR) {
+        if (sub_idx == 0) { *out_kind = FBRUSH_CLEAR;         *out_tile = TILE_NONE; return true; }
+        if (sub_idx == 1) { *out_kind = FBRUSH_CLEAR_ALL;     *out_tile = TILE_NONE; return true; }
+        if (sub_idx == 2) { *out_kind = FBRUSH_CLEAR_VISITED; *out_tile = TILE_NONE; return true; }
+        return false;
+    }
     if (main_idx == FMENU_ENEMY)   { *out_kind = FBRUSH_TILE;    *out_tile = TILE_ENEMY; return true; }
     if (main_idx == FMENU_EVENT)   { *out_kind = FBRUSH_TILE;    *out_tile = TILE_EVENT; return true; }
     if (main_idx == FMENU_FLOOR) {
@@ -637,31 +645,40 @@ static bool floor_menu_item_to_action(int main_idx, int sub_idx, int *out_kind, 
 static SDL_Renderer *g_ren;
 static void clear_warp_dest(int f, int x, int y);
 void clear_floor_only(int f, int x, int y);
+void clear_cell_and_walls(int f, int x, int y);
 
 static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
     if (x < 0 || x >= map.size || y < 0 || y >= map.size) return;
     Cell *cell = &map.grid[f][y][x];
     if (kind == FBRUSH_CLEAR) {
         clear_floor_only(f, x, y);
-    } else if (kind == FBRUSH_VISITED) {
-        history_push();
-        uint8_t next_v = cell->visited ? 0 : 1;
-        cell->visited = next_v;
-        if (next_v == 1) {
-            int dx = x - map.cx;
-            int dy = y - map.cy;
-            if (dx != 0 || dy != 0) {
-                int adx = (dx < 0) ? -dx : dx;
-                int ady = (dy < 0) ? -dy : dy;
-                if (ady >= adx) {
-                    map.dir = (dy > 0) ? DIR_N : DIR_S;
-                } else {
-                    map.dir = (dx > 0) ? DIR_E : DIR_W;
-                }
-            }
-            map.cx = x;
-            map.cy = y;
+    } else if (kind == FBRUSH_CLEAR_ALL) {
+        clear_cell_and_walls(f, x, y);
+    } else if (kind == FBRUSH_CLEAR_VISITED) {
+        if (cell->visited) {
+            history_push();
+            cell->visited = 0;
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "踏破色を消去しました" : "Cleared visited");
         }
+    } else if (kind == FBRUSH_VISITED) {
+        if (!cell->visited) {
+            history_push();
+            cell->visited = 1;
+        }
+        int dx = x - map.cx;
+        int dy = y - map.cy;
+        if (dx != 0 || dy != 0) {
+            int adx = (dx < 0) ? -dx : dx;
+            int ady = (dy < 0) ? -dy : dy;
+            if (ady >= adx) {
+                map.dir = (dy > 0) ? DIR_N : DIR_S;
+            } else {
+                map.dir = (dx > 0) ? DIR_E : DIR_W;
+            }
+        }
+        map.cx = x;
+        map.cy = y;
     } else if (kind == FBRUSH_TILE) {
         history_push();
         if (cell->tile == tile) {
@@ -725,8 +742,8 @@ static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
         floor_brush_kind = FBRUSH_VISITED;
         floor_brush_tile = TILE_NONE;
         snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON/OFF）"
-                                    : "Floor brush cleared (Visited ON/OFF)");
+                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON）"
+                                    : "Floor brush cleared (Visited ON)");
         needs_redraw = true;
     } else {
         open_floor_menu(gx, gy, px, py);
@@ -801,8 +818,10 @@ static const char *TILE_NAMES_JA[];
 static const char *TILE_NAMES_EN[];
 
 static const char *get_floor_brush_label(int kind, uint8_t tile) {
-    if (kind == FBRUSH_CLEAR)   return (ui_lang == LANG_JA) ? "消去(床のみ)" : "Clear Floor";
-    if (kind == FBRUSH_VISITED) return (ui_lang == LANG_JA) ? "踏破色" : "Visited";
+    if (kind == FBRUSH_CLEAR)         return (ui_lang == LANG_JA) ? "消去（床のみ）" : "Clear (Floor)";
+    if (kind == FBRUSH_CLEAR_ALL)     return (ui_lang == LANG_JA) ? "消去（床・壁）" : "Clear (Floor+Walls)";
+    if (kind == FBRUSH_CLEAR_VISITED) return (ui_lang == LANG_JA) ? "消去（踏破色）" : "Clear (Visited)";
+    if (kind == FBRUSH_VISITED)       return (ui_lang == LANG_JA) ? "踏破色ON" : "Visited ON";
     if (tile < TILE_MAX) {
         return (ui_lang == LANG_JA) ? TILE_NAMES_JA[tile] : TILE_NAMES_EN[tile];
     }
@@ -5101,7 +5120,9 @@ void render(SDL_Renderer *ren) {
                     SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 95);
                     SDL_Rect vfill = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
                     SDL_RenderFillRect(ren, &vfill);
-                } else if (floor_brush_kind == FBRUSH_CLEAR) {
+                } else if (floor_brush_kind == FBRUSH_CLEAR ||
+                           floor_brush_kind == FBRUSH_CLEAR_ALL ||
+                           floor_brush_kind == FBRUSH_CLEAR_VISITED) {
                     SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 70);
                     SDL_Rect cfill = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
                     SDL_RenderFillRect(ren, &cfill);
@@ -6480,12 +6501,12 @@ void render(SDL_Renderer *ren) {
     /* 床サブメニュー描画 */
     if (floor_menu_open) {
         const char *labels_ja[FMENU_COUNT] = {
-            "消去(床のみ)", "玄室", "イベント",
+            "消去       ▶", "玄室", "イベント",
             "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶",
             "メモ入力"
         };
         const char *labels_en[FMENU_COUNT] = {
-            "Clear Floor", "Enemy Room", "Event",
+            "Clear      ▶", "Enemy Room", "Event",
             "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶",
             "Memo"
         };
@@ -6516,6 +6537,8 @@ void render(SDL_Renderer *ren) {
             SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
             SDL_RenderDrawRect(ren, &sr);
 
+            static const char *s_ja_cl[3] = { "消去（床のみ）", "消去（床・壁）", "消去（踏破色）" };
+            static const char *s_en_cl[3] = { "Clear (Floor)", "Clear (Floor+Walls)", "Clear (Visited)" };
             static const char *s_ja_fl[3] = { "上り階段", "下り階段", "エレベーター" };
             static const char *s_en_fl[3] = { "Stairs Up", "Stairs Down", "Elevator" };
             static const char *s_ja_tr[4] = { "ピット", "シュート", "回転床", "ワープ" };
@@ -6528,7 +6551,8 @@ void render(SDL_Renderer *ren) {
             static const char *s_en_ot[3] = { "Switch", "Message", "Rock" };
 
             const char **slabels = NULL;
-            if (floor_menu_hover == FMENU_FLOOR)         slabels = (ui_lang == LANG_JA) ? s_ja_fl : s_en_fl;
+            if (floor_menu_hover == FMENU_CLEAR)         slabels = (ui_lang == LANG_JA) ? s_ja_cl : s_en_cl;
+            else if (floor_menu_hover == FMENU_FLOOR)    slabels = (ui_lang == LANG_JA) ? s_ja_fl : s_en_fl;
             else if (floor_menu_hover == FMENU_TRAP)     slabels = (ui_lang == LANG_JA) ? s_ja_tr : s_en_tr;
             else if (floor_menu_hover == FMENU_SPECIAL)  slabels = (ui_lang == LANG_JA) ? s_ja_sp : s_en_sp;
             else if (floor_menu_hover == FMENU_CONVEYOR) slabels = (ui_lang == LANG_JA) ? s_ja_cv : s_en_cv;
