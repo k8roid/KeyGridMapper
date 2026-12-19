@@ -528,6 +528,145 @@ static int hover_x = -1, hover_y = -1;
 static int hover_dir = DIR_N;
 static int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
 
+/* 壁長押し / ダブルクリック用サブメニュー */
+enum {
+    WMENU_LOCKED = 0,
+    WMENU_SECRET,
+    WMENU_GRATE,
+    WMENU_BARRED,
+    WMENU_ONEWAY,
+    WMENU_COUNT
+};
+static bool wall_menu_open = false;
+static int wall_menu_x = 0, wall_menu_y = 0, wall_menu_dir = DIR_N;
+static int wall_menu_px = 0, wall_menu_py = 0;
+static int wall_menu_hover = -1;
+static int wall_menu_sub_hover = -1; /* 0:POS(北/東), 1:NEG(南/西) */
+
+static bool wall_press_active = false;
+static bool wall_longpress_fired = false;
+static Uint32 wall_press_start = 0;
+static int wall_press_x = -1, wall_press_y = -1, wall_press_dir = DIR_N;
+
+static SDL_Renderer *g_ren;
+static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val);
+
+static SDL_Rect get_wall_menu_rect(void) {
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int mw = (ui_lang == LANG_JA) ? 148 : 140;
+    int mh = item_h * WMENU_COUNT + 8;
+    int mx = wall_menu_px;
+    int my = wall_menu_py;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (mx + mw > ww - 8) mx = ww - mw - 8;
+    if (my + mh > wh - 8) my = wh - mh - 8;
+    if (mx < 8) mx = 8;
+    if (my < 8) my = 8;
+    return (SDL_Rect){ mx, my, mw, mh };
+}
+
+static SDL_Rect get_wall_submenu_rect(int main_idx) {
+    SDL_Rect mr = get_wall_menu_rect();
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int sw = (ui_lang == LANG_JA) ? 176 : 168;
+    int sh = item_h * 2 + 8;
+    int sx = mr.x + mr.w + 2;
+    int sy = mr.y + 4 + main_idx * item_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (sx + sw > ww - 8) sx = mr.x - sw - 2;
+    if (sy + sh > wh - 8) sy = wh - sh - 8;
+    if (sx < 8) sx = 8;
+    if (sy < 8) sy = 8;
+    return (SDL_Rect){ sx, sy, sw, sh };
+}
+
+static void open_wall_menu(int gx, int gy, int dir, int px, int py) {
+    wall_menu_open = true;
+    wall_menu_x = gx;
+    wall_menu_y = gy;
+    wall_menu_dir = dir;
+    wall_menu_px = px + 8;
+    wall_menu_py = py + 8;
+    wall_menu_hover = -1;
+    wall_menu_sub_hover = -1;
+    needs_redraw = true;
+}
+
+static void close_wall_menu(void) {
+    if (wall_menu_open) {
+        wall_menu_open = false;
+        wall_menu_hover = -1;
+        wall_menu_sub_hover = -1;
+        needs_redraw = true;
+    }
+}
+
+static void update_wall_menu_hover(int mx, int my) {
+    if (!wall_menu_open) return;
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect mr = get_wall_menu_rect();
+    int old_h = wall_menu_hover;
+    int old_s = wall_menu_sub_hover;
+
+    /* まず開いているサブメニュー内を判定 */
+    if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
+        SDL_Rect sr = get_wall_submenu_rect(wall_menu_hover);
+        if (mx >= sr.x && mx < sr.x + sr.w && my >= sr.y && my < sr.y + sr.h) {
+            int si = (my - (sr.y + 4)) / item_h;
+            if (si >= 0 && si < 2) {
+                wall_menu_sub_hover = si;
+                if (old_s != wall_menu_sub_hover) needs_redraw = true;
+                return;
+            }
+        }
+    }
+
+    wall_menu_sub_hover = -1;
+    if (mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h) {
+        int mi = (my - (mr.y + 4)) / item_h;
+        if (mi >= 0 && mi < WMENU_COUNT) {
+            wall_menu_hover = mi;
+        } else {
+            wall_menu_hover = -1;
+        }
+    } else {
+        wall_menu_hover = -1;
+    }
+    if (old_h != wall_menu_hover || old_s != wall_menu_sub_hover) needs_redraw = true;
+}
+
+static bool handle_wall_menu_click(int mx, int my) {
+    update_wall_menu_hover(mx, my);
+    if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
+        if (wall_menu_sub_hover == 0 || wall_menu_sub_hover == 1) {
+            uint8_t w = WALL_NONE;
+            if (wall_menu_hover == WMENU_BARRED) {
+                w = (wall_menu_sub_hover == 0) ? WALL_BARRED_POS : WALL_BARRED_NEG;
+            } else {
+                w = (wall_menu_sub_hover == 0) ? WALL_ONEWAY_POS : WALL_ONEWAY_NEG;
+            }
+            history_push();
+            set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
+            close_wall_menu();
+            return true;
+        }
+        /* 親項目クリック時はそのまま開いた状態を維持 */
+        return true;
+    }
+    if (wall_menu_hover == WMENU_LOCKED || wall_menu_hover == WMENU_SECRET || wall_menu_hover == WMENU_GRATE) {
+        uint8_t w = (wall_menu_hover == WMENU_LOCKED) ? WALL_LOCKED :
+                    (wall_menu_hover == WMENU_SECRET) ? WALL_SECRET : WALL_GRATE;
+        history_push();
+        set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
+        close_wall_menu();
+        return true;
+    }
+    close_wall_menu();
+    return true;
+}
+
 static void clear_hover(void) {
     if (hover_kind != HOVER_NONE) {
         hover_kind = HOVER_NONE;
@@ -5938,6 +6077,61 @@ void render(SDL_Renderer *ren) {
         draw_text_centered(ren, font_sm, m_keys,  mx, my + 18 + line_md, mw, line_sm, th->text_main);
     }
 
+    /* 特殊壁サブメニュー描画 */
+    if (wall_menu_open) {
+        const char *labels_ja[WMENU_COUNT] = {
+            "鍵付き扉", "隠し扉", "鉄格子", "閂扉  ▶", "一方通行 ▶"
+        };
+        const char *labels_en[WMENU_COUNT] = {
+            "Locked Door", "Secret Door", "Grate", "Barred ▶", "One-Way ▶"
+        };
+        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+        SDL_Rect mr = get_wall_menu_rect();
+
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mr);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &mr);
+
+        for (int i = 0; i < WMENU_COUNT; i++) {
+            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+            if (i == wall_menu_hover) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &ir);
+            }
+            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
+                      (i == wall_menu_hover) ? th->accent_yellow : th->text_main);
+        }
+
+        /* 閂扉 / 一方通行のホバー時サブ選択肢 */
+        if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
+            SDL_Rect sr = get_wall_submenu_rect(wall_menu_hover);
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+            SDL_RenderFillRect(ren, &sr);
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &sr);
+
+            const char *sub_ja_b[2] = { "北(N)/東(E)側に閂", "南(S)/西(W)側に閂" };
+            const char *sub_en_b[2] = { "Bar on N / E side", "Bar on S / W side" };
+            const char *sub_ja_o[2] = { "北(N)/東(E)へ通過可", "南(S)/西(W)へ通過可" };
+            const char *sub_en_o[2] = { "Pass to N / E", "Pass to S / W" };
+            const char **slabels = (wall_menu_hover == WMENU_BARRED)
+                ? ((ui_lang == LANG_JA) ? sub_ja_b : sub_en_b)
+                : ((ui_lang == LANG_JA) ? sub_ja_o : sub_en_o);
+
+            for (int si = 0; si < 2; si++) {
+                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
+                if (si == wall_menu_sub_hover) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sir);
+                }
+                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
+                          (si == wall_menu_sub_hover) ? th->accent_yellow : th->text_main);
+            }
+        }
+    }
+
     SDL_RenderPresent(ren);
 }
 
@@ -6017,15 +6211,56 @@ static void process_event(SDL_Event *ev_ptr) {
         if (ev.type == SDL_QUIT) {
             running = false;
         } else if (ev.type == SDL_MOUSEMOTION) {
-            update_hover_from_mouse(ev.motion.x, ev.motion.y);
+            if (wall_menu_open) {
+                update_wall_menu_hover(ev.motion.x, ev.motion.y);
+            } else {
+                update_hover_from_mouse(ev.motion.x, ev.motion.y);
+                if (wall_press_active &&
+                    (hover_kind != HOVER_WALL || hover_x != wall_press_x ||
+                     hover_y != wall_press_y || hover_dir != wall_press_dir)) {
+                    wall_press_active = false;
+                }
+            }
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            if (wall_menu_open) {
+                handle_wall_menu_click(ev.button.x, ev.button.y);
+                g_running = running;
+                return;
+            }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE) {
-                toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
-                needs_redraw = true;
+                if (ev.button.clicks >= 2) {
+                    wall_press_active = false;
+                    wall_longpress_fired = true;
+                    open_wall_menu(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y);
+                } else {
+                    wall_press_active = true;
+                    wall_longpress_fired = false;
+                    wall_press_start = SDL_GetTicks();
+                    wall_press_x = hover_x;
+                    wall_press_y = hover_y;
+                    wall_press_dir = hover_dir;
+                }
             }
+            g_running = running;
+            return;
+        } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+            if (wall_press_active && !wall_longpress_fired) {
+                update_hover_from_mouse(ev.button.x, ev.button.y);
+                if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE &&
+                    hover_x == wall_press_x && hover_y == wall_press_y && hover_dir == wall_press_dir) {
+                    toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
+                    needs_redraw = true;
+                }
+            }
+            wall_press_active = false;
+            wall_longpress_fired = false;
+            g_running = running;
+            return;
+        } else if (wall_menu_open && ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) {
+            close_wall_menu();
             g_running = running;
             return;
         } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_LEAVE) {
@@ -7478,6 +7713,15 @@ static void main_loop_step(void) {
         }
         return;
     }
+    if (wall_press_active && !wall_longpress_fired && !wall_menu_open) {
+        if (SDL_GetTicks() - wall_press_start >= 450) {
+            int mx = 0, my = 0;
+            SDL_GetMouseState(&mx, &my);
+            wall_longpress_fired = true;
+            wall_press_active = false;
+            open_wall_menu(wall_press_x, wall_press_y, wall_press_dir, mx, my);
+        }
+    }
     if (had_event || needs_redraw) {
         needs_redraw = false;
         render(g_ren);
@@ -7542,8 +7786,17 @@ int main(int argc, char *argv[]) {
     while (g_running) {
         render(g_ren);
         SDL_Event ev;
-        if (SDL_WaitEvent(&ev)) {
+        if (SDL_WaitEventTimeout(&ev, 50)) {
             process_event(&ev);
+        }
+        if (wall_press_active && !wall_longpress_fired && !wall_menu_open) {
+            if (SDL_GetTicks() - wall_press_start >= 450) {
+                int mx = 0, my = 0;
+                SDL_GetMouseState(&mx, &my);
+                wall_longpress_fired = true;
+                wall_press_active = false;
+                open_wall_menu(wall_press_x, wall_press_y, wall_press_dir, mx, my);
+            }
         }
     }
     clear_tile_tex_cache();
