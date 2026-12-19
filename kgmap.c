@@ -5604,7 +5604,7 @@ static void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *
     int pad = 6;
     int title_h = 20;
     int w = pad * 2 + btn * 3 + gap * 2;
-    int h = title_h + pad * 2 + btn * 4 + gap * 3;
+    int h = title_h + pad * 2 + btn * 3 + gap * 2;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (move_pad_x + w > ww - 4) move_pad_x = ww - w - 4;
@@ -5618,13 +5618,13 @@ static void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *
         int gx = move_pad_x + pad;
         int gy = move_pad_y + title_h + pad;
         out_btns[MPAD_FWD]      = (SDL_Rect){ gx + (btn + gap) * 1, gy + (btn + gap) * 0, btn, btn };
+        out_btns[MPAD_TURN_180] = (SDL_Rect){ gx + (btn + gap) * 2, gy + (btn + gap) * 0, btn, btn };
         out_btns[MPAD_TURN_L]   = (SDL_Rect){ gx + (btn + gap) * 0, gy + (btn + gap) * 1, btn, btn };
         out_btns[MPAD_BACK]     = (SDL_Rect){ gx + (btn + gap) * 1, gy + (btn + gap) * 1, btn, btn };
         out_btns[MPAD_TURN_R]   = (SDL_Rect){ gx + (btn + gap) * 2, gy + (btn + gap) * 1, btn, btn };
         out_btns[MPAD_STRAFE_L] = (SDL_Rect){ gx + (btn + gap) * 0, gy + (btn + gap) * 2, btn, btn };
         out_btns[MPAD_STRAFE_B] = (SDL_Rect){ gx + (btn + gap) * 1, gy + (btn + gap) * 2, btn, btn };
         out_btns[MPAD_STRAFE_R] = (SDL_Rect){ gx + (btn + gap) * 2, gy + (btn + gap) * 2, btn, btn };
-        out_btns[MPAD_TURN_180] = (SDL_Rect){ gx + (btn + gap) * 1, gy + (btn + gap) * 3, btn, btn };
     }
 }
 
