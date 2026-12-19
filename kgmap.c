@@ -1042,38 +1042,6 @@ static void update_wall_menu_hover(int mx, int my) {
     if (old_h != wall_menu_hover || old_s != wall_menu_sub_hover) needs_redraw = true;
 }
 
-static bool handle_wall_menu_click(int mx, int my) {
-    update_wall_menu_hover(mx, my);
-    if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
-        if (wall_menu_sub_hover == 0 || wall_menu_sub_hover == 1) {
-            uint8_t w = WALL_NONE;
-            if (wall_menu_hover == WMENU_BARRED) {
-                w = (wall_menu_sub_hover == 0) ? WALL_BARRED_POS : WALL_BARRED_NEG;
-            } else {
-                w = (wall_menu_sub_hover == 0) ? WALL_ONEWAY_POS : WALL_ONEWAY_NEG;
-            }
-            history_push();
-            set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
-            close_wall_menu();
-            return true;
-        }
-        /* 親項目クリック時はそのまま開いた状態を維持 */
-        return true;
-    }
-    if (wall_menu_hover == WMENU_DOOR || wall_menu_hover == WMENU_LOCKED ||
-        wall_menu_hover == WMENU_SECRET || wall_menu_hover == WMENU_GRATE) {
-        uint8_t w = (wall_menu_hover == WMENU_DOOR)   ? WALL_DOOR :
-                    (wall_menu_hover == WMENU_LOCKED) ? WALL_LOCKED :
-                    (wall_menu_hover == WMENU_SECRET) ? WALL_SECRET : WALL_GRATE;
-        history_push();
-        set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
-        close_wall_menu();
-        return true;
-    }
-    close_wall_menu();
-    return true;
-}
-
 static void clear_hover(void) {
     if (hover_kind != HOVER_NONE) {
         hover_kind = HOVER_NONE;
