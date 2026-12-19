@@ -548,6 +548,11 @@ static bool wall_longpress_fired = false;
 static Uint32 wall_press_start = 0;
 static int wall_press_x = -1, wall_press_y = -1, wall_press_dir = DIR_N;
 
+/* 厳密なダブルクリック判定用 */
+static Uint32 last_wall_click_tick = 0;
+static int last_wall_click_x = -1, last_wall_click_y = -1, last_wall_click_dir = DIR_N;
+static int last_wall_click_mx = -9999, last_wall_click_my = -9999;
+
 static SDL_Renderer *g_ren;
 static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val);
 
@@ -6249,14 +6254,29 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE) {
-                if (ev.button.clicks >= 2) {
+                Uint32 now = SDL_GetTicks();
+                int dmx = ev.button.x - last_wall_click_mx;
+                int dmy = ev.button.y - last_wall_click_my;
+                bool is_dbl = (now - last_wall_click_tick <= 350) &&
+                              (hover_x == last_wall_click_x && hover_y == last_wall_click_y && hover_dir == last_wall_click_dir) &&
+                              (dmx >= -4 && dmx <= 4 && dmy >= -4 && dmy <= 4);
+
+                if (is_dbl) {
+                    last_wall_click_tick = 0;
                     wall_press_active = false;
                     wall_longpress_fired = true;
                     open_wall_menu(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y);
                 } else {
+                    last_wall_click_tick = now;
+                    last_wall_click_x = hover_x;
+                    last_wall_click_y = hover_y;
+                    last_wall_click_dir = hover_dir;
+                    last_wall_click_mx = ev.button.x;
+                    last_wall_click_my = ev.button.y;
+
                     wall_press_active = true;
                     wall_longpress_fired = false;
-                    wall_press_start = SDL_GetTicks();
+                    wall_press_start = now;
                     wall_press_x = hover_x;
                     wall_press_y = hover_y;
                     wall_press_dir = hover_dir;
