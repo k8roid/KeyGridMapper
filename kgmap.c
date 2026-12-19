@@ -6645,7 +6645,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         map.cy = my;
                         Cell *mc = &map.grid[map.cur_floor][map.cy][map.cx];
                         snprintf(input_buf, MEMO_LEN, "%.127s", mc->memo);
-                        composition_buf[0] = ' ';
+                        composition_buf[0] = '\0';
                         input_mode = INPUT_MEMO;
 #ifdef __EMSCRIPTEN__
                         web_open_text_input(ui_lang == LANG_JA ? "メモ入力:" : "Memo:", mc->memo);
