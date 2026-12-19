@@ -552,7 +552,6 @@ static int wall_press_x = -1, wall_press_y = -1, wall_press_dir = DIR_N;
 /* 床長押し / ダブルクリック用サブメニュー & 固定ブラシ */
 enum {
     FMENU_CLEAR = 0,
-    FMENU_VISITED,
     FMENU_ENEMY,
     FMENU_EVENT,
     FMENU_FLOOR,
@@ -614,7 +613,6 @@ static int get_floor_sub_count(int main_idx) {
 
 static bool floor_menu_item_to_action(int main_idx, int sub_idx, int *out_kind, uint8_t *out_tile) {
     if (main_idx == FMENU_CLEAR)   { *out_kind = FBRUSH_CLEAR;   *out_tile = TILE_NONE;  return true; }
-    if (main_idx == FMENU_VISITED) { *out_kind = FBRUSH_VISITED; *out_tile = TILE_NONE;  return true; }
     if (main_idx == FMENU_ENEMY)   { *out_kind = FBRUSH_TILE;    *out_tile = TILE_ENEMY; return true; }
     if (main_idx == FMENU_EVENT)   { *out_kind = FBRUSH_TILE;    *out_tile = TILE_EVENT; return true; }
     if (main_idx == FMENU_FLOOR) {
@@ -647,7 +645,23 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
         clear_floor_only(f, x, y);
     } else if (kind == FBRUSH_VISITED) {
         history_push();
-        cell->visited = cell->visited ? 0 : 1;
+        uint8_t next_v = cell->visited ? 0 : 1;
+        cell->visited = next_v;
+        if (next_v == 1) {
+            int dx = x - map.cx;
+            int dy = y - map.cy;
+            if (dx != 0 || dy != 0) {
+                int adx = (dx < 0) ? -dx : dx;
+                int ady = (dy < 0) ? -dy : dy;
+                if (ady >= adx) {
+                    map.dir = (dy > 0) ? DIR_N : DIR_S;
+                } else {
+                    map.dir = (dx > 0) ? DIR_E : DIR_W;
+                }
+            }
+            map.cx = x;
+            map.cy = y;
+        }
     } else if (kind == FBRUSH_TILE) {
         history_push();
         if (cell->tile == tile) {
@@ -705,6 +719,8 @@ static SDL_Rect get_floor_submenu_rect(int main_idx) {
 }
 
 static void open_floor_menu(int gx, int gy, int px, int py) {
+    floor_brush_kind = FBRUSH_VISITED;
+    floor_brush_tile = TILE_NONE;
     floor_menu_open = true;
     floor_menu_x = gx;
     floor_menu_y = gy;
@@ -6451,12 +6467,12 @@ void render(SDL_Renderer *ren) {
     /* 床サブメニュー描画 */
     if (floor_menu_open) {
         const char *labels_ja[FMENU_COUNT] = {
-            "消去(床のみ)", "踏破色", "玄室", "イベント",
+            "消去(床のみ)", "玄室", "イベント",
             "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶",
             "メモ入力"
         };
         const char *labels_en[FMENU_COUNT] = {
-            "Clear Floor", "Visited", "Enemy Room", "Event",
+            "Clear Floor", "Enemy Room", "Event",
             "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶",
             "Memo"
         };
