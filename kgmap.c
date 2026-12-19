@@ -8321,7 +8321,10 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (is_dbl) {
                     last_floor_click_tick = 0;
                     if (last_click_modified_floor) {
+                        char saved_msg[sizeof(status_msg)];
+                        snprintf(saved_msg, sizeof(saved_msg), "%s", status_msg);
                         perform_undo();
+                        snprintf(status_msg, sizeof(status_msg), "%s", saved_msg);
                         last_click_modified_floor = false;
                     }
                     floor_press_active = false;
@@ -8355,7 +8358,10 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (is_dbl) {
                     last_wall_click_tick = 0;
                     if (last_click_modified_wall) {
+                        char saved_msg[sizeof(status_msg)];
+                        snprintf(saved_msg, sizeof(saved_msg), "%s", status_msg);
                         perform_undo();
+                        snprintf(status_msg, sizeof(status_msg), "%s", saved_msg);
                         last_click_modified_wall = false;
                     }
                     wall_press_active = false;
@@ -8419,8 +8425,9 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
+                    int prev_undo_pos = undo_pos;
                     apply_floor_action_at(map.cur_floor, hover_x, hover_y, floor_brush_kind, floor_brush_tile);
-                    last_click_modified_floor = true;
+                    last_click_modified_floor = (undo_pos != prev_undo_pos);
                     last_click_modified_wall = false;
                 }
             }
@@ -8430,6 +8437,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE &&
                     hover_x == wall_press_x && hover_y == wall_press_y && hover_dir == wall_press_dir) {
+                    int prev_undo_pos = undo_pos;
                     if (wall_brush_type != WALL_NONE) {
                         history_push();
                         uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir);
@@ -8438,7 +8446,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     } else {
                         toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
                     }
-                    last_click_modified_wall = true;
+                    last_click_modified_wall = (undo_pos != prev_undo_pos);
                     last_click_modified_floor = false;
                     needs_redraw = true;
                 }
