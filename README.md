@@ -23,7 +23,7 @@ KeyGridMapper/
 ├── kgmap.c          # 共通ソースコード (ローカル版: Linux / Windows、Web版: Emscripten)
 ├── tile_icons.h     # 2D/3D床タイル用ドット絵アイコン定義
 ├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM/PNG入出力・終了画面）
-├── font.ttf         # ローカル版／Web版 共通デフォルトフォント
+├── font.ttf         # デフォルトフォント
 ├── update.sh        # Web版ビルド＆GitHub Pagesデプロイ用スクリプト
 └── docs/            # GitHub Pages 公開用ビルド成果物 (index.html, .js, .wasm, .data)
 ```
