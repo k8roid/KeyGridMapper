@@ -589,9 +589,11 @@ static int fmenu_item_main = -1, fmenu_item_sub = -1;
 static Uint32 last_fmenu_click_tick = 0;
 static int last_fmenu_main = -1, last_fmenu_sub = -1;
 static int last_fmenu_mx = -9999, last_fmenu_my = -9999;
-static bool fmenu_pending_single = false;
-static Uint32 fmenu_pending_single_tick = 0;
-static int fmenu_pending_main = -1, fmenu_pending_sub = -1;
+/* 床メニュー項目のシングルクリック即適用後のダブルクリック固定化用 */
+static bool fmenu_last_applied = false;
+static Uint32 fmenu_last_apply_tick = 0;
+static int fmenu_last_apply_main = -1, fmenu_last_apply_sub = -1;
+static int fmenu_last_apply_mx = -9999, fmenu_last_apply_my = -9999;
 
 /* 厳密な床ダブルクリック判定用 */
 static Uint32 last_floor_click_tick = 0;
@@ -710,7 +712,6 @@ static void close_floor_menu(void) {
         floor_menu_sub_hover = -1;
         fmenu_item_press = false;
         fmenu_item_lp_fired = false;
-        fmenu_pending_single = false;
         needs_redraw = true;
     }
 }
@@ -6561,7 +6562,6 @@ static void process_event(SDL_Event *ev_ptr) {
                                   (dmx >= -4 && dmx <= 4 && dmy >= -4 && dmy <= 4);
                     if (is_dbl) {
                         last_fmenu_click_tick = 0;
-                        fmenu_pending_single = false;
                         commit_floor_menu_selection(floor_menu_hover, floor_menu_sub_hover, true);
                     } else {
                         last_fmenu_click_tick = now;
@@ -6584,6 +6584,27 @@ static void process_event(SDL_Event *ev_ptr) {
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE) {
                 Uint32 now = SDL_GetTicks();
+                if (fmenu_last_applied) {
+                    int fdx = ev.button.x - fmenu_last_apply_mx;
+                    int fdy = ev.button.y - fmenu_last_apply_my;
+                    if (now - fmenu_last_apply_tick <= 350 &&
+                        fdx >= -4 && fdx <= 4 && fdy >= -4 && fdy <= 4) {
+                        int kind = FBRUSH_VISITED;
+                        uint8_t tile = TILE_NONE;
+                        if (floor_menu_item_to_action(fmenu_last_apply_main, fmenu_last_apply_sub, &kind, &tile)) {
+                            floor_brush_kind = kind;
+                            floor_brush_tile = tile;
+                        }
+                        fmenu_last_applied = false;
+                        last_floor_click_tick = 0;
+                        floor_press_active = false;
+                        floor_longpress_fired = true;
+                        needs_redraw = true;
+                        g_running = running;
+                        return;
+                    }
+                    fmenu_last_applied = false;
+                }
                 int dmx = ev.button.x - last_floor_click_mx;
                 int dmy = ev.button.y - last_floor_click_my;
                 bool is_dbl = (now - last_floor_click_tick <= 350) &&
@@ -6654,10 +6675,13 @@ static void process_event(SDL_Event *ev_ptr) {
             return;
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
             if (fmenu_item_press && !fmenu_item_lp_fired) {
-                fmenu_pending_single = true;
-                fmenu_pending_single_tick = SDL_GetTicks();
-                fmenu_pending_main = fmenu_item_main;
-                fmenu_pending_sub = fmenu_item_sub;
+                fmenu_last_applied = true;
+                fmenu_last_apply_tick = SDL_GetTicks();
+                fmenu_last_apply_main = fmenu_item_main;
+                fmenu_last_apply_sub = fmenu_item_sub;
+                fmenu_last_apply_mx = ev.button.x;
+                fmenu_last_apply_my = ev.button.y;
+                commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, false);
             }
             fmenu_item_press = false;
             fmenu_item_lp_fired = false;
@@ -8166,14 +8190,7 @@ static void main_loop_step(void) {
         if (SDL_GetTicks() - fmenu_item_press_start >= 450) {
             fmenu_item_lp_fired = true;
             fmenu_item_press = false;
-            fmenu_pending_single = false;
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
-        }
-    }
-    if (fmenu_pending_single && !fmenu_item_press && floor_menu_open) {
-        if (SDL_GetTicks() - fmenu_pending_single_tick >= 350) {
-            fmenu_pending_single = false;
-            commit_floor_menu_selection(fmenu_pending_main, fmenu_pending_sub, false);
         }
     }
     if (had_event || needs_redraw) {
@@ -8256,14 +8273,7 @@ int main(int argc, char *argv[]) {
         if (SDL_GetTicks() - fmenu_item_press_start >= 450) {
             fmenu_item_lp_fired = true;
             fmenu_item_press = false;
-            fmenu_pending_single = false;
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
-        }
-    }
-    if (fmenu_pending_single && !fmenu_item_press && floor_menu_open) {
-        if (SDL_GetTicks() - fmenu_pending_single_tick >= 350) {
-            fmenu_pending_single = false;
-            commit_floor_menu_selection(fmenu_pending_main, fmenu_pending_sub, false);
         }
     }
         if (wall_press_active && !wall_longpress_fired && !wall_menu_open) {
