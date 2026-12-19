@@ -2,7 +2,7 @@
 
 キーボード操作のみで高速にマッピングできる、3DダンジョンRPG向けの2D/3Dグリッドマッパーです。
 
-俯瞰（2D）と主観（3Dワイヤーフレーム／ポリゴン）の即時切り替え、2タッチでの特殊壁配置、テレポーテーション相対座標・階差計測、矩形コピー／カット＆90度回転貼り付け、日本語メモ入力に対応しています。
+俯瞰（2D）と主観（3Dワイヤーフレーム／ポリゴン）の即時切り替え、2タッチでの特殊壁配置、テレポーテーション相対座標・階差計測、矩形コピー／カット＆90度回転貼り付け、PNG画像出力、日本語メモ入力に対応しています。
 
 ## 🎯 開発目的
 
@@ -12,7 +12,7 @@ Linux化したポメラ（Pomera DM250）やスマートフォンなど、画面
 
 ## 🌐 Web版（ブラウザで今すぐ使う）
 
-インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、画面上部のボタンから `.kgm` ファイルのインポート／エクスポートにも対応しています。また、`0` キーで **通常表示 ↔ 全画面表示** を切り替えでき、`h` キーから上部ヘッダーの高さ・上部余白（`-60px`〜`+160px`）を端末のカメラホールやノッチに合わせて微調整できます（調整したヘッダー余白・カラーテーマ・表示言語はブラウザの `localStorage` に自動保存されます）。スマートフォンの縦画面では上下分割レイアウトへ自動で切り替わります。
+インストール不要でブラウザ上から直接動作します。マップデータはブラウザ内（IndexedDB）に自動保存されるほか、画面上部のボタンから `.kgm` ファイルのインポート／エクスポート、および現在階層の PNG 画像出力に対応しています。また、`0` キーで **通常表示 ↔ 全画面表示** を切り替えでき、`h` キーから上部ヘッダーの高さ・上部余白（`-60px`〜`+160px`）を端末のカメラホールやノッチに合わせて微調整できます（調整したヘッダー余白・カラーテーマ・表示言語はブラウザの `localStorage` に自動保存されます）。スマートフォンの縦画面では上下分割レイアウトへ自動で切り替わります。
 
 - **公開URL:** [https://k8roid.github.io/KeyGridMapper/](https://k8roid.github.io/KeyGridMapper/)
 
@@ -20,11 +20,10 @@ Linux化したポメラ（Pomera DM250）やスマートフォンなど、画面
 
 ```
 KeyGridMapper/
-├── kgmap.c          # ローカル版ソースコード (Pomera DM250 / Linux / Windows)
-├── kgmap_web.c      # WebAssembly版ソースコード (Emscripten)
-├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM入出力UI）
-├── localfont.ttf    # ローカル版（kgmap.c）用デフォルトフォント
-├── webfont.ttf      # WebAssembly版ビルド用（--preload-file）デフォルトフォント
+├── kgmap.c          # 共通ソースコード (ローカル版: Linux / Windows、Web版: Emscripten)
+├── tile_icons.h     # 2D/3D床タイル用ドット絵アイコン定義
+├── shell.html       # Web版用HTMLシェル（日本語IMEオーバーレイ・KGM/PNG入出力・終了画面）
+├── font.ttf         # ローカル版／Web版 共通デフォルトフォント
 ├── update.sh        # Web版ビルド＆GitHub Pagesデプロイ用スクリプト
 └── docs/            # GitHub Pages 公開用ビルド成果物 (index.html, .js, .wasm, .data)
 ```
@@ -33,14 +32,14 @@ KeyGridMapper/
 
 ### フォントの変更・カスタマイズ
 
-ローカル版用の **`localfont.ttf`** と Web版用の **`webfont.ttf`** があらかじめ同梱されています。お好みの TrueType フォントを使いたい場合は、それぞれのファイル名で上書き差し替えを行ってください。
+ローカル版・Web版共通の **`font.ttf`** があらかじめ同梱されています。お好みの TrueType フォントを使いたい場合は、`font.ttf` を上書き差し替えしてください。
 
-- **ローカル版（`kgmap.c`）**: 実行ファイルと同じディレクトリ（またはカレントディレクトリ）の **`localfont.ttf`** を最優先で読み込みます。差し替えるだけで好みのフォントに変更でき、`localfont.ttf` を削除した場合は OS 標準の日本語フォント（Noto Sans CJK / Takao / IPA / メイリオ等）を自動検出して使用します。
-- **Web版（`kgmap_web.c`）**: プロジェクトルートの **`webfont.ttf`** を差し替えてからビルド（`--preload-file webfont.ttf`）すると、ブラウザ版の表示フォントとして仮想ファイルシステムに同梱されます。
+- **ローカル版**: 実行ファイルと同じディレクトリ（またはカレントディレクトリ）の **`font.ttf`** を最優先で読み込みます。`font.ttf` を削除した場合は OS 標準の日本語フォント（Noto Sans CJK / メイリオ等）を自動検出して使用します。
+- **Web版**: プロジェクトルートの **`font.ttf`** を差し替えてからビルド（`--preload-file font.ttf`）すると、ブラウザ版の表示フォントとして仮想ファイルシステムに同梱されます。
 
 ### 1. Pomera DM250 / Debian・Ubuntu 系 Linux
 
-`libsdl2-dev` および `libsdl2-ttf-dev` が導入された環境でコンパイルします（日本語フォント `localfont.ttf` はリポジトリに同梱されています）。
+`libsdl2-dev` および `libsdl2-ttf-dev` が導入された環境でコンパイルします（日本語フォント `font.ttf` はリポジトリに同梱されています）。
 
 ```bash
 git clone --depth 1 -c http.version=HTTP/1.1 https://github.com/k8roid/KeyGridMapper.git
@@ -56,7 +55,7 @@ gcc -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 kgmap.c -o kgmap $(sdl2-confi
 ```
 
 **X11（Xfce 等）のアプリケーションメニューへ登録する場合:**
-メニューから直接起動する場合でも同梱の `localfont.ttf` や保存データを正しく参照できるよう、`Path` にビルドしたディレクトリを指定した `.desktop` ファイルを作成します（以下は `~/src/KeyGridMapper` に配置した例です）。
+メニューから直接起動する場合でも同梱の `font.ttf` や保存データを正しく参照できるよう、`Path` にビルドしたディレクトリを指定した `.desktop` ファイルを作成します（以下は `~/src/KeyGridMapper` に配置した例です）。
 
 ```bash
 mkdir -p ~/.local/share/applications
@@ -90,19 +89,19 @@ MSYS2 UCRT64 等の Emscripten 環境で `update.sh` を実行すると、ビル
 ./update.sh "コミットメッセージ"
 ```
 
-手動でコンパイルする場合は以下のコマンドを使用します（Web版ではブラウザ内で完結させるため `webfont.ttf` を仮想ファイルシステムへ同梱します）。
+手動でコンパイルする場合は以下のコマンドを使用します（Web版ではブラウザ内で完結させるため `font.ttf` を仮想ファイルシステムへ同梱します）。
 
 ```bash
 source /ucrt64/etc/profile.d/emscripten.sh
-emcc -O1 kgmap_web.c -o index.html \
+emcc -O1 kgmap.c -o index.html \
   --shell-file shell.html \
-  --preload-file webfont.ttf \
+  --preload-file font.ttf \
   -sUSE_SDL=2 \
   -sUSE_SDL_TTF=2 \
   -sALLOW_MEMORY_GROWTH=1 \
   -sFORCE_FILESYSTEM=1 \
   -lidbfs.js \
-  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel","_on_web_fullscreen_exited"]' \
+  -sEXPORTED_FUNCTIONS='["_main","_on_web_import_complete","_on_web_export_request","_on_web_export_png_request","_on_web_idbfs_ready","_on_web_text_submit","_on_web_text_cancel","_on_web_fullscreen_exited"]' \
   -sEXPORTED_RUNTIME_METHODS='["ccall","UTF8ToString","FS","IDBFS"]'
 ```
 
@@ -159,14 +158,15 @@ emcc -O1 kgmap_web.c -o index.html \
 | `Ctrl` + `z` / `Ctrl` + `y` | 元に戻す (Undo) / やり直す (Redo) |
 | `Ctrl` + `c` / `Ctrl` + `x` | *(俯瞰モードのみ)* 矩形範囲選択（コピー / カット）→ `矢印` で範囲選択（マップ端ループ対応）、`Enter` で確定後に貼り付け位置選択へ自動遷移（貼付中は `l`/`r` で90度回転・壁方位および範囲内ワープ先の相対再計算対応、`Enter` で貼付実行） |
 | `Ctrl` + `v` | *(俯瞰モードのみ)* 保持中のコピー／カットデータを再度貼り付け（貼付位置移動・`l`/`r` で90度回転・`Enter` で確定） |
+| `Ctrl` + `p` | 現在階層の2Dマップを PNG 画像（`<ファイル名>_B<階層>F.png`）として出力（Web版はヘッダーの「PNG出力」ボタンでも実行可能） |
 | `1` | 表示言語の切替（日本語 / English） |
 | `2` | ダンジョン管理メニュー（1ファイル最大20ダンジョン：切替 / 名前変更 / 新規追加 / 削除 / 1〜最後まで順番指定で並替 / 別ファイルへコピー・移動［ローカル版のみ］。次回起動時は前回のファイル＆ダンジョンを優先読込） |
 | `3` | 3D画面と操作キーヘルプの表示切替（俯瞰モードでは直前のカーソル移動方向・初期北向きを表示） |
 | `4` / `Ctrl` + `Shift` + `s` | 名前を付けて保存 (Save As) |
 | `5` / `Ctrl` + `s` | 上書き保存 (Save) |
-| `6` / `Ctrl` + `l` | 保存済みマップの読み込み (`↑`/`↓` で選択) |
+| `6` / `Ctrl` + `l` | 保存済みマップの読み込み（`↑`/`↓` で選択、`Delete` で確認付き削除、`F2` でファイル名変更、Web版は `Tab` で日本語IME入力バーを起動） |
 | `7` | カラーテーマ切替（Dark / Light / Sepia / Green CRT / High Contrast。選択したテーマ・言語は自動保存） |
-| `8` | 初期化メニュー（サブウィンドウで「マップ全消去 / 踏破色全消去 / キャンセル」を `↑`/`↓` ループ選択して `Enter` で決定） |
+| `8` | 初期化メニュー（「現在階層のマップ削除 / 現在階層の踏破済み削除 / 全階層のマップ削除 / 全階層の踏破済み削除 / キャンセル」を選択し、確認モーダルで `y` で実行） |
 | `9` | マップサイズの変更（サブウィンドウで `16x16` / `20x20` / `24x24` を `↑`/`↓` ループ選択して `Enter` で決定） |
 | `0` | フルスクリーン表示切替 |
 | `g` | *(ローカル版のみ)* `.kgm` ファイルの保存・読込先フォルダを変更（設定は `kgmap_dir.cfg` に永続化され、起動時に読込不可の場合はデフォルトフォルダへ自動復帰） |
@@ -175,5 +175,5 @@ emcc -O1 kgmap_web.c -o index.html \
 
 ## License
 
-- **Source Code (`kgmap.c`, `kgmap_web.c`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
-- **Bundled Fonts (`localfont.ttf`, `webfont.ttf`)**: Custom versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with small-size hinting adjustments applied to `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt).
+- **Source Code (`kgmap.c`, `tile_icons.h`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
+- **Bundled Font (`font.ttf`)**: Custom versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with small-size hinting adjustments applied to `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt).

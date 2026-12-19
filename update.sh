@@ -7,8 +7,7 @@ source /ucrt64/etc/profile.d/emscripten.sh
 echo "=== 1. Building WebAssembly directly to docs/ ==="
 emcc -O1 kgmap.c -o /c/kgmap/docs/index.html \
   --shell-file shell.html \
-  --preload-file webfont.ttf \
-  --preload-file localfont.ttf \
+  --preload-file font.ttf \
   -sUSE_SDL=2 \
   -sUSE_SDL_TTF=2 \
   -sALLOW_MEMORY_GROWTH=1 \
