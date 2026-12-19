@@ -6581,30 +6581,34 @@ static void process_event(SDL_Event *ev_ptr) {
                 g_running = running;
                 return;
             }
+            if (fmenu_last_applied && input_mode == INPUT_NONE) {
+                Uint32 now = SDL_GetTicks();
+                int fdx = ev.button.x - fmenu_last_apply_mx;
+                int fdy = ev.button.y - fmenu_last_apply_my;
+                if (now - fmenu_last_apply_tick <= 350 &&
+                    fdx >= -4 && fdx <= 4 && fdy >= -4 && fdy <= 4) {
+                    int kind = FBRUSH_VISITED;
+                    uint8_t tile = TILE_NONE;
+                    if (floor_menu_item_to_action(fmenu_last_apply_main, fmenu_last_apply_sub, &kind, &tile)) {
+                        floor_brush_kind = kind;
+                        floor_brush_tile = tile;
+                    }
+                    fmenu_last_applied = false;
+                    last_floor_click_tick = 0;
+                    last_wall_click_tick = 0;
+                    floor_press_active = false;
+                    floor_longpress_fired = true;
+                    wall_press_active = false;
+                    wall_longpress_fired = true;
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                fmenu_last_applied = false;
+            }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE) {
                 Uint32 now = SDL_GetTicks();
-                if (fmenu_last_applied) {
-                    int fdx = ev.button.x - fmenu_last_apply_mx;
-                    int fdy = ev.button.y - fmenu_last_apply_my;
-                    if (now - fmenu_last_apply_tick <= 350 &&
-                        fdx >= -4 && fdx <= 4 && fdy >= -4 && fdy <= 4) {
-                        int kind = FBRUSH_VISITED;
-                        uint8_t tile = TILE_NONE;
-                        if (floor_menu_item_to_action(fmenu_last_apply_main, fmenu_last_apply_sub, &kind, &tile)) {
-                            floor_brush_kind = kind;
-                            floor_brush_tile = tile;
-                        }
-                        fmenu_last_applied = false;
-                        last_floor_click_tick = 0;
-                        floor_press_active = false;
-                        floor_longpress_fired = true;
-                        needs_redraw = true;
-                        g_running = running;
-                        return;
-                    }
-                    fmenu_last_applied = false;
-                }
                 int dmx = ev.button.x - last_floor_click_mx;
                 int dmy = ev.button.y - last_floor_click_my;
                 bool is_dbl = (now - last_floor_click_tick <= 350) &&
