@@ -756,13 +756,33 @@ static void update_floor_menu_hover(int mx, int my) {
     if (old_h != floor_menu_hover || old_s != floor_menu_sub_hover) needs_redraw = true;
 }
 
+static const char *TILE_NAMES_JA[];
+static const char *TILE_NAMES_EN[];
+
+static const char *get_floor_brush_label(int kind, uint8_t tile) {
+    if (kind == FBRUSH_CLEAR)   return (ui_lang == LANG_JA) ? "消去(床のみ)" : "Clear Floor";
+    if (kind == FBRUSH_VISITED) return (ui_lang == LANG_JA) ? "踏破色" : "Visited";
+    if (tile < TILE_MAX) {
+        return (ui_lang == LANG_JA) ? TILE_NAMES_JA[tile] : TILE_NAMES_EN[tile];
+    }
+    return (ui_lang == LANG_JA) ? "なし" : "None";
+}
+
+static void set_floor_brush_pinned(int kind, uint8_t tile) {
+    floor_brush_kind = kind;
+    floor_brush_tile = tile;
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA ? "床ブラシを「%s」に固定しました"
+                                : "Pinned floor brush: %s",
+             get_floor_brush_label(kind, tile));
+}
+
 static void commit_floor_menu_selection(int main_idx, int sub_idx, bool pin_brush) {
     int kind = FBRUSH_VISITED;
     uint8_t tile = TILE_NONE;
     if (!floor_menu_item_to_action(main_idx, sub_idx, &kind, &tile)) return;
     if (pin_brush) {
-        floor_brush_kind = kind;
-        floor_brush_tile = tile;
+        set_floor_brush_pinned(kind, tile);
     }
     apply_floor_action_at(map.cur_floor, floor_menu_x, floor_menu_y, kind, tile);
     close_floor_menu();
@@ -1399,6 +1419,29 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
         SDL_RenderCopy(ren, tex, NULL, &dst);
     } else {
         draw_tile_sprite_direct(ren, cell_x, cell_y, cell_px, tile);
+    }
+}
+
+static void draw_tile_sprite_alpha(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile, Uint8 alpha) {
+    if (tile <= TILE_NONE || tile >= TILE_MAX) return;
+    int rot = get_conveyor_dir(tile);
+    if (rot < 0) rot = 0;
+    int inner = cell_px - 1;
+    if (inner < 6) inner = 6;
+    if (tile_tex_cache_px != inner || !tile_tex_cache[tile][rot]) {
+        /* キャッシュ未生成の場合に生成させるため一度通常描画ではなくテクスチャ生成経路を通す */
+        SDL_Texture *dummy = tile_tex_cache[tile][rot];
+        if (!dummy && ren == g_ren) {
+            draw_tile_sprite(ren, cell_x, cell_y, cell_px, tile);
+            return;
+        }
+    }
+    SDL_Texture *tex = tile_tex_cache[tile][rot];
+    if (tex) {
+        SDL_SetTextureAlphaMod(tex, alpha);
+        SDL_Rect dst = { cell_x + 1, cell_y + 1, inner, inner };
+        SDL_RenderCopy(ren, tex, NULL, &dst);
+        SDL_SetTextureAlphaMod(tex, 255);
     }
 }
 
@@ -5010,7 +5053,20 @@ void render(SDL_Renderer *ren) {
         int hpy = oy + (sz - 1 - hover_y) * cell_px;
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
         if (hover_kind == HOVER_CELL) {
-            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 55);
+            if (!floor_menu_open && !wall_menu_open) {
+                if (floor_brush_kind == FBRUSH_TILE && floor_brush_tile > TILE_NONE && floor_brush_tile < TILE_MAX) {
+                    draw_tile_sprite_alpha(ren, hpx, hpy, cell_px, floor_brush_tile, 110);
+                } else if (floor_brush_kind == FBRUSH_VISITED) {
+                    SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 95);
+                    SDL_Rect vfill = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
+                    SDL_RenderFillRect(ren, &vfill);
+                } else if (floor_brush_kind == FBRUSH_CLEAR) {
+                    SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 70);
+                    SDL_Rect cfill = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
+                    SDL_RenderFillRect(ren, &cfill);
+                }
+            }
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 40);
             SDL_Rect fill_r = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
             SDL_RenderFillRect(ren, &fill_r);
             SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 200);
@@ -6590,8 +6646,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     int kind = FBRUSH_VISITED;
                     uint8_t tile = TILE_NONE;
                     if (floor_menu_item_to_action(fmenu_last_apply_main, fmenu_last_apply_sub, &kind, &tile)) {
-                        floor_brush_kind = kind;
-                        floor_brush_tile = tile;
+                        set_floor_brush_pinned(kind, tile);
                     }
                     fmenu_last_applied = false;
                     last_floor_click_tick = 0;
