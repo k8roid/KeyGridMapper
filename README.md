@@ -176,4 +176,4 @@ emcc -O1 kgmap.c -o index.html \
 ## License
 
 - **Source Code (`kgmap.c`, `tile_icons.h`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
-- **Bundled Font (`font.ttf`)**: Custom versions based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with small-size hinting adjustments applied to `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt).
+- **Bundled Font (`font.ttf`)**: Custom version based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with vertical/position adjustments to prevent descender clipping such as `g`, plus small-size hinting adjustments on `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt). / SOROEMONO（JetBrains Mono と BIZ UDGothic を組み合わせたフォント）をベースに、`g` などの下部が切れないよう表示位置を調整し、`U+5143` に小サイズ向けヒンティング調整を加えたカスタム版（SIL Open Font License 1.1）。
