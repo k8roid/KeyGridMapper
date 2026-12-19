@@ -661,6 +661,7 @@ static SDL_Renderer *g_ren;
 static void clear_warp_dest(int f, int x, int y);
 void clear_floor_only(int f, int x, int y);
 void clear_cell_and_walls(int f, int x, int y);
+static const char *get_floor_brush_label(int kind, uint8_t tile);
 
 static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
     if (x < 0 || x >= map.size || y < 0 || y >= map.size) return;
@@ -695,23 +696,39 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
         map.cx = x;
         map.cy = y;
     } else if (kind == FBRUSH_TILE) {
-        history_push();
+        uint8_t next_t = tile;
+        bool cycled_brush = false;
         if (cell->tile == tile) {
-            if (cell->tile == TILE_WARP) clear_warp_dest(f, x, y);
-            cell->tile = TILE_NONE;
+            if (tile == TILE_STAIR_UP)      { next_t = TILE_STAIR_DN; cycled_brush = true; }
+            else if (tile == TILE_STAIR_DN) { next_t = TILE_ELEVATOR; cycled_brush = true; }
+            else if (tile == TILE_ELEVATOR) { next_t = TILE_NONE; }
+            else if (tile == TILE_PIT)      { next_t = TILE_CHUTE;    cycled_brush = true; }
+            else if (tile == TILE_CHUTE)    { next_t = TILE_NONE; }
+            else if (tile == TILE_ENEMY)    { next_t = TILE_EVENT;    cycled_brush = true; }
+            else if (tile == TILE_EVENT)    { next_t = TILE_NONE; }
+            else if (tile == TILE_SPINNER)  { next_t = TILE_SWITCH;   cycled_brush = true; }
+            else if (tile == TILE_SWITCH)   { next_t = TILE_NONE; }
+            else                            { next_t = TILE_NONE; }
+        }
+        history_push();
+        if (cell->tile == TILE_WARP && next_t != TILE_WARP) clear_warp_dest(f, x, y);
+        if (next_t == TILE_WARP && cell->tile != TILE_WARP) {
+            map.cx = x;
+            map.cy = y;
+            warp_select_mode = true;
+            warp_orig_x = x;
+            warp_orig_y = y;
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "ワープ先を選択してください (クリック/Enter:確定 / Esc,w:取消)"
+                                        : "Select warp target (Click/Enter:OK / Esc,w:Cancel)");
         } else {
-            if (cell->tile == TILE_WARP && tile != TILE_WARP) clear_warp_dest(f, x, y);
-            if (tile == TILE_WARP) {
-                map.cx = x;
-                map.cy = y;
-                warp_select_mode = true;
-                warp_orig_x = x;
-                warp_orig_y = y;
+            cell->tile = next_t;
+            if (cycled_brush && floor_brush_kind == FBRUSH_TILE && floor_brush_tile == tile) {
+                floor_brush_tile = next_t;
                 snprintf(status_msg, sizeof(status_msg),
-                         ui_lang == LANG_JA ? "ワープ先を選択してください (クリック/Enter:確定 / Esc,w:取消)"
-                                            : "Select warp target (Click/Enter:OK / Esc,w:Cancel)");
-            } else {
-                cell->tile = tile;
+                         ui_lang == LANG_JA ? "床ブラシを「%s」に切替しました"
+                                            : "Cycled floor brush: %s",
+                         get_floor_brush_label(FBRUSH_TILE, next_t));
             }
         }
     }
@@ -8441,8 +8458,25 @@ static void process_event(SDL_Event *ev_ptr) {
                     if (wall_brush_type != WALL_NONE) {
                         history_push();
                         uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir);
-                        uint8_t next_w = (cur_w == wall_brush_type) ? (uint8_t)WALL_NONE : wall_brush_type;
+                        uint8_t next_w = wall_brush_type;
+                        bool cycled_brush = false;
+                        if (cur_w == wall_brush_type) {
+                            if (wall_brush_type == WALL_DOOR)             { next_w = WALL_SECRET;     cycled_brush = true; }
+                            else if (wall_brush_type == WALL_SECRET)      { next_w = WALL_DOOR;       cycled_brush = true; }
+                            else if (wall_brush_type == WALL_ONEWAY_POS)  { next_w = WALL_ONEWAY_NEG; cycled_brush = true; }
+                            else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
+                            else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
+                            else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
+                            else                                          { next_w = WALL_NONE; }
+                        }
                         set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, next_w);
+                        if (cycled_brush) {
+                            wall_brush_type = next_w;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "壁ブラシを「%s」に切替しました"
+                                                        : "Cycled wall brush: %s",
+                                     get_wall_brush_label(next_w));
+                        }
                     } else {
                         toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
                     }
