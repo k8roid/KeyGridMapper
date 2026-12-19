@@ -582,6 +582,7 @@ enum {
     FBRUSH_CLEAR,
     FBRUSH_CLEAR_ALL,
     FBRUSH_CLEAR_VISITED,
+    FBRUSH_MEMO,
     FBRUSH_TILE
 };
 static int floor_brush_kind = FBRUSH_VISITED;
@@ -663,6 +664,12 @@ void clear_floor_only(int f, int x, int y);
 void clear_cell_and_walls(int f, int x, int y);
 static const char *get_floor_brush_label(int kind, uint8_t tile);
 
+static char input_buf[256] = "";
+static char composition_buf[MEMO_LEN] = "";
+#ifdef __EMSCRIPTEN__
+static void web_open_text_input(const char *label, const char *initial);
+#endif
+
 static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
     if (x < 0 || x >= map.size || y < 0 || y >= map.size) return;
     Cell *cell = &map.grid[f][y][x];
@@ -670,6 +677,18 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
         clear_floor_only(f, x, y);
     } else if (kind == FBRUSH_CLEAR_ALL) {
         clear_cell_and_walls(f, x, y);
+    } else if (kind == FBRUSH_MEMO) {
+        map.cx = x;
+        map.cy = y;
+        snprintf(input_buf, MEMO_LEN, "%.127s", cell->memo);
+        composition_buf[0] = '\0';
+        input_mode = INPUT_MEMO;
+#ifdef __EMSCRIPTEN__
+        web_open_text_input(ui_lang == LANG_JA ? "メモ入力:" : "Memo:", cell->memo);
+#else
+        SDL_StartTextInput();
+#endif
+        needs_redraw = true;
     } else if (kind == FBRUSH_CLEAR_VISITED) {
         if (cell->visited) {
             history_push();
@@ -833,6 +852,7 @@ static const char *TILE_NAMES_JA[];
 static const char *TILE_NAMES_EN[];
 
 static const char *get_floor_brush_label(int kind, uint8_t tile) {
+    if (kind == FBRUSH_MEMO)          return (ui_lang == LANG_JA) ? "メモ入力" : "Edit Memo";
     if (kind == FBRUSH_CLEAR)         return (ui_lang == LANG_JA) ? "消去（床のみ）" : "Clear (Floor)";
     if (kind == FBRUSH_CLEAR_ALL)     return (ui_lang == LANG_JA) ? "消去（床・壁）" : "Clear (Floor+Walls)";
     if (kind == FBRUSH_CLEAR_VISITED) return (ui_lang == LANG_JA) ? "消去（踏破色）" : "Clear (Visited)";
@@ -1087,8 +1107,7 @@ static void update_hover_from_mouse(int mx, int my) {
     }
 }
 
-static char input_buf[256] = "";
-static char composition_buf[MEMO_LEN] = "";
+
 static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
 #ifdef __EMSCRIPTEN__
 static bool header_adjust_mode = false; /* hキー: ヘッダー上部余白調整モード */
@@ -5024,7 +5043,8 @@ static void draw_ui_button(SDL_Renderer *ren, SDL_Rect r, const char *label,
 enum {
     OMENU_UNDO = 0,
     OMENU_REDO,
-    OMENU_PALETTE,
+    OMENU_FLOOR_PAL,
+    OMENU_WALL_PAL,
     OMENU_VIEW,
     OMENU_FLOOR,
     OMENU_EDIT,
@@ -5039,7 +5059,6 @@ static int other_menu_sub_hover = -1;
 
 static int get_other_sub_count(int main_idx) {
     switch (main_idx) {
-        case OMENU_PALETTE: return 2;
         case OMENU_VIEW:    return 5;
         case OMENU_FLOOR: return 3;
         case OMENU_EDIT:  return 3;
@@ -5052,7 +5071,8 @@ static const char **get_other_menu_labels(void) {
     static const char *labels_ja[OMENU_COUNT] = {
         "元に戻す",
         "やり直す",
-        "パレット",
+        "床パレット",
+        "壁パレット",
         "表示・視点",
         "階層・移動",
         "編集",
@@ -5062,7 +5082,8 @@ static const char **get_other_menu_labels(void) {
     static const char *labels_en[OMENU_COUNT] = {
         "Undo",
         "Redo",
-        "Palette",
+        "Floor Palette",
+        "Wall Palette",
         "View",
         "Floor & Move",
         "Edit",
@@ -5119,9 +5140,6 @@ static const char **get_other_submenu_labels(int main_idx) {
         "Change Save Folder"
 #endif
     };
-    static const char *sp_ja[2] = { "床パレット", "壁パレット" };
-    static const char *sp_en[2] = { "Floor Palette", "Wall Palette" };
-    if (main_idx == OMENU_PALETTE) return (ui_lang == LANG_JA) ? sp_ja : sp_en;
     if (main_idx == OMENU_VIEW)  return (ui_lang == LANG_JA) ? sv_ja  : sv_en;
     if (main_idx == OMENU_FLOOR) return (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
     if (main_idx == OMENU_EDIT)  return (ui_lang == LANG_JA) ? sed_ja : sed_en;
@@ -5283,15 +5301,16 @@ static const FloorPalItem FLOOR_PAL_ITEMS[] = {
     { FBRUSH_TILE,          TILE_CONV_N },
     { FBRUSH_TILE,          TILE_CONV_E },
     { FBRUSH_TILE,          TILE_CONV_S },
-    { FBRUSH_TILE,          TILE_CONV_W }
+    { FBRUSH_TILE,          TILE_CONV_W },
+    { FBRUSH_MEMO,          TILE_NONE }
 };
 #define FLOOR_PAL_COUNT ((int)(sizeof(FLOOR_PAL_ITEMS) / sizeof(FLOOR_PAL_ITEMS[0])))
 
 static const uint8_t WALL_PAL_ITEMS[] = {
     WALL_SOLID,
     WALL_DOOR,
-    WALL_LOCKED,
     WALL_SECRET,
+    WALL_LOCKED,
     WALL_GRATE,
     WALL_BARRED_POS,
     WALL_BARRED_NEG,
@@ -5431,6 +5450,8 @@ static void draw_floor_palette(SDL_Renderer *ren) {
             const char *tag = (it.kind == FBRUSH_CLEAR) ? "F" :
                               (it.kind == FBRUSH_CLEAR_ALL) ? "A" : "V";
             draw_text_centered(ren, font_xs, tag, ix, iy, cell, cell, th->accent_yellow);
+        } else if (it.kind == FBRUSH_MEMO) {
+            draw_text_centered(ren, font_sm, "M", ix, iy, cell, cell, th->accent_cyan);
         } else if (it.kind == FBRUSH_TILE && it.tile != TILE_NONE) {
             draw_tile_sprite(ren, ix + 2, iy + 2, cell - 4, it.tile);
         }
@@ -7575,14 +7596,12 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
         perform_redo();
     } else if (main_idx == OMENU_MOUSE_HELP) {
         mouse_help_open = true;
-    } else if (main_idx == OMENU_PALETTE) {
-        if (sub_idx == 0) {
-            floor_palette_open = !floor_palette_open;
-            floor_pal_hover = -1;
-        } else if (sub_idx == 1) {
-            wall_palette_open = !wall_palette_open;
-            wall_pal_hover = -1;
-        }
+    } else if (main_idx == OMENU_FLOOR_PAL) {
+        floor_palette_open = !floor_palette_open;
+        floor_pal_hover = -1;
+    } else if (main_idx == OMENU_WALL_PAL) {
+        wall_palette_open = !wall_palette_open;
+        wall_pal_hover = -1;
     } else if (main_idx == OMENU_VIEW) {
         if (sub_idx == 0) {
             view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
