@@ -5002,9 +5002,95 @@ static int get_other_sub_count(int main_idx) {
     }
 }
 
+static const char **get_other_menu_labels(void) {
+    static const char *labels_ja[OMENU_COUNT] = {
+        "元に戻す",
+        "やり直す",
+        "表示・視点",
+        "階層・移動",
+        "編集",
+        "ファイル・データ",
+        "マウス操作方法一覧"
+    };
+    static const char *labels_en[OMENU_COUNT] = {
+        "Undo",
+        "Redo",
+        "View",
+        "Floor & Move",
+        "Edit",
+        "File & Data",
+        "Mouse Controls"
+    };
+    return (ui_lang == LANG_JA) ? labels_ja : labels_en;
+}
+
+static const char **get_other_submenu_labels(int main_idx) {
+    static const char *sv_ja[5] = {
+        "俯瞰 / 主観モード切替",
+        "3Dビュー / ヘルプ表示切替",
+        "全画面 / 通常表示切替",
+        "カラーテーマ切替",
+        "言語切替 (JA / EN)"
+    };
+    static const char *sv_en[5] = {
+        "Overview / 1st-Person",
+        "3D View / Help",
+        "Fullscreen / Normal",
+        "Switch Theme",
+        "Language (JA / EN)"
+    };
+    static const char *sfl_ja[3] = { "上の階層へ", "下の階層へ", "テレポート座標計測" };
+    static const char *sfl_en[3] = { "Floor Up", "Floor Down", "Teleport Calc" };
+    static const char *sed_ja[3] = { "矩形コピー範囲選択", "矩形カット範囲選択", "貼り付け" };
+    static const char *sed_en[3] = { "Copy Area", "Cut Area", "Paste" };
+    static const char *sfi_ja[8] = {
+        "上書き保存",
+        "別名で保存",
+        "ファイル読込",
+        "PNG出力",
+        "ダンジョン管理",
+        "マップサイズ変更",
+        "初期化メニュー",
+#ifdef __EMSCRIPTEN__
+        "ヘッダー上余白調整"
+#else
+        "保存フォルダ変更"
+#endif
+    };
+    static const char *sfi_en[8] = {
+        "Save",
+        "Save As",
+        "Load File",
+        "Export PNG",
+        "Dungeon Menu",
+        "Map Size",
+        "Reset Menu",
+#ifdef __EMSCRIPTEN__
+        "Header Top Padding"
+#else
+        "Change Save Folder"
+#endif
+    };
+    if (main_idx == OMENU_VIEW)  return (ui_lang == LANG_JA) ? sv_ja  : sv_en;
+    if (main_idx == OMENU_FLOOR) return (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
+    if (main_idx == OMENU_EDIT)  return (ui_lang == LANG_JA) ? sed_ja : sed_en;
+    return (ui_lang == LANG_JA) ? sfi_ja : sfi_en;
+}
+
 static SDL_Rect get_other_menu_rect(void) {
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int mw = (ui_lang == LANG_JA) ? 184 : 168;
+    const char **labels = get_other_menu_labels();
+    int max_w = 0, arrow_w = 0;
+    if (font_sm) {
+        TTF_SizeUTF8(font_sm, "▶", &arrow_w, NULL);
+        for (int i = 0; i < OMENU_COUNT; i++) {
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, labels[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+    }
+    int mw = max_w + arrow_w + 36;
+    if (mw < 168) mw = 168;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (mw > ww - 16) mw = ww - 16;
@@ -5022,7 +5108,17 @@ static SDL_Rect get_other_submenu_rect(int main_idx) {
     SDL_Rect mr = get_other_menu_rect();
     int cnt = get_other_sub_count(main_idx);
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int sw = (ui_lang == LANG_JA) ? 206 : 194;
+    const char **slabels = get_other_submenu_labels(main_idx);
+    int max_w = 0;
+    if (font_sm) {
+        for (int i = 0; i < cnt; i++) {
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, slabels[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+    }
+    int sw = max_w + 24;
+    if (sw < 168) sw = 168;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (sw > ww - 16) sw = ww - 16;
@@ -6891,29 +6987,13 @@ void render(SDL_Renderer *ren) {
         }
     }
 
-    /* その他メニュー描画 (キー表記なし) */
+    /* その他メニュー描画 (キー表記なし・▶右揃え・幅自動調整) */
     if (other_menu_open) {
-        const char *labels_ja[OMENU_COUNT] = {
-            "元に戻す",
-            "やり直す",
-            "表示・視点       ▶",
-            "階層・移動       ▶",
-            "編集             ▶",
-            "ファイル・データ ▶",
-            "マウス操作方法一覧"
-        };
-        const char *labels_en[OMENU_COUNT] = {
-            "Undo",
-            "Redo",
-            "View         ▶",
-            "Floor & Move ▶",
-            "Edit         ▶",
-            "File & Data  ▶",
-            "Mouse Controls"
-        };
-        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+        const char **labels = get_other_menu_labels();
         int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
         SDL_Rect mr = get_other_menu_rect();
+        int arrow_w = 0;
+        if (font_sm) TTF_SizeUTF8(font_sm, "▶", &arrow_w, NULL);
 
         SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
         SDL_RenderFillRect(ren, &mr);
@@ -6922,74 +7002,25 @@ void render(SDL_Renderer *ren) {
 
         for (int i = 0; i < OMENU_COUNT; i++) {
             SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+            SDL_Color col = (i == other_menu_hover) ? th->accent_yellow : th->text_main;
             if (i == other_menu_hover) {
                 SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                 SDL_RenderFillRect(ren, &ir);
             }
-            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
-                      (i == other_menu_hover) ? th->accent_yellow : th->text_main);
+            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4, col);
+            if (get_other_sub_count(i) > 0) {
+                draw_text(ren, font_sm, "▶", ir.x + ir.w - arrow_w - 8, ir.y + 4, col);
+            }
         }
 
         int sub_cnt = get_other_sub_count(other_menu_hover);
         if (sub_cnt > 0) {
             SDL_Rect sr = get_other_submenu_rect(other_menu_hover);
+            const char **slabels = get_other_submenu_labels(other_menu_hover);
             SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
             SDL_RenderFillRect(ren, &sr);
             SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
             SDL_RenderDrawRect(ren, &sr);
-
-            static const char *sv_ja[5] = {
-                "俯瞰 / 主観モード切替",
-                "3Dビュー / ヘルプ表示切替",
-                "全画面 / 通常表示切替",
-                "カラーテーマ切替",
-                "言語切替 (JA / EN)"
-            };
-            static const char *sv_en[5] = {
-                "Overview / 1st-Person",
-                "3D View / Help",
-                "Fullscreen / Normal",
-                "Switch Theme",
-                "Language (JA / EN)"
-            };
-            static const char *sfl_ja[3] = { "上の階層へ", "下の階層へ", "テレポート座標計測" };
-            static const char *sfl_en[3] = { "Floor Up", "Floor Down", "Teleport Calc" };
-            static const char *sed_ja[3] = { "矩形コピー範囲選択", "矩形カット範囲選択", "貼り付け" };
-            static const char *sed_en[3] = { "Copy Area", "Cut Area", "Paste" };
-            static const char *sfi_ja[8] = {
-                "上書き保存",
-                "別名で保存",
-                "ファイル読込",
-                "PNG出力",
-                "ダンジョン管理",
-                "マップサイズ変更",
-                "初期化メニュー",
-#ifdef __EMSCRIPTEN__
-                "ヘッダー上余白調整"
-#else
-                "保存フォルダ変更"
-#endif
-            };
-            static const char *sfi_en[8] = {
-                "Save",
-                "Save As",
-                "Load File",
-                "Export PNG",
-                "Dungeon Menu",
-                "Map Size",
-                "Reset Menu",
-#ifdef __EMSCRIPTEN__
-                "Header Top Padding"
-#else
-                "Change Save Folder"
-#endif
-            };
-
-            const char **slabels = NULL;
-            if (other_menu_hover == OMENU_VIEW)       slabels = (ui_lang == LANG_JA) ? sv_ja : sv_en;
-            else if (other_menu_hover == OMENU_FLOOR) slabels = (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
-            else if (other_menu_hover == OMENU_EDIT)  slabels = (ui_lang == LANG_JA) ? sed_ja : sed_en;
-            else                                      slabels = (ui_lang == LANG_JA) ? sfi_ja : sfi_en;
 
             for (int si = 0; si < sub_cnt; si++) {
                 SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
@@ -7003,7 +7034,7 @@ void render(SDL_Renderer *ren) {
         }
     }
 
-    /* マウス・タッチ操作方法一覧モーダル */
+    /* マウス・タッチ操作方法一覧モーダル (幅自動計算・: 縦揃え) */
     if (mouse_help_open) {
         ui_btns_clear();
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
@@ -7015,34 +7046,68 @@ void render(SDL_Renderer *ren) {
         const char *m_title = (ui_lang == LANG_JA)
             ? "マウス・タッチ操作方法一覧"
             : "Mouse & Touch Controls";
-        static const char *m_lines_ja[] = {
-            "・床をクリック / タップ       : 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
-            "・床をダブルクリック / 長押し : 床サブメニュー表示（ブラシ固定中は解除）",
-            "・床メニュー項目をダブル/長押し: 選択した床ブラシを固定",
-            "・壁をクリック / タップ       : 通常壁ON ／ 各種壁OFF",
-            "・壁をダブルクリック / 長押し : 特殊壁サブメニュー表示",
-            "・ワープ設定中に床をクリック  : ワープ先座標を確定",
-            "・マップ外をクリック / タップ : その他メニュー表示",
+        static const char *m_keys_ja[] = {
+            "・床をクリック / タップ",
+            "・床をダブルクリック / 長押し",
+            "・床メニュー項目をダブル / 長押し",
+            "・壁をクリック / タップ",
+            "・壁をダブルクリック / 長押し",
+            "・ワープ設定中に床をクリック",
+            "・マップ外をクリック / タップ",
             NULL
         };
-        static const char *m_lines_en[] = {
-            "- Click / Tap Floor        : Mark Visited (move & face) / Apply pinned brush",
-            "- Double-click / Hold Floor: Floor submenu (or clear pinned brush)",
-            "- Double / Hold Menu Item  : Pin selected floor brush",
-            "- Click / Tap Wall         : Toggle solid wall / Clear wall",
-            "- Double-click / Hold Wall : Special wall submenu",
-            "- Click Floor in Warp Mode : Set warp destination",
-            "- Click / Tap Outside Map  : Open Other Menu",
+        static const char *m_desc_ja[] = {
+            ": 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
+            ": 床サブメニュー表示（ブラシ固定中は解除）",
+            ": 選択した床ブラシを固定",
+            ": 通常壁ON ／ 各種壁OFF",
+            ": 特殊壁サブメニュー表示",
+            ": ワープ先座標を確定",
+            ": その他メニュー表示",
             NULL
         };
-        const char **mlines = (ui_lang == LANG_JA) ? m_lines_ja : m_lines_en;
+        static const char *m_keys_en[] = {
+            "- Click / Tap Floor",
+            "- Double-click / Hold Floor",
+            "- Double / Hold Menu Item",
+            "- Click / Tap Wall",
+            "- Double-click / Hold Wall",
+            "- Click Floor in Warp Mode",
+            "- Click / Tap Outside Map",
+            NULL
+        };
+        static const char *m_desc_en[] = {
+            ": Mark Visited (move & face) / Apply pinned brush",
+            ": Floor submenu (or clear pinned brush)",
+            ": Pin selected floor brush",
+            ": Toggle solid wall / Clear wall",
+            ": Special wall submenu",
+            ": Set warp destination",
+            ": Open Other Menu",
+            NULL
+        };
+        const char **mkeys = (ui_lang == LANG_JA) ? m_keys_ja : m_keys_en;
+        const char **mdesc = (ui_lang == LANG_JA) ? m_desc_ja : m_desc_en;
         int nlines = 0;
-        while (mlines[nlines]) nlines++;
+        while (mkeys[nlines] && mdesc[nlines]) nlines++;
 
         int row_h = line_sm + 4;
         int btn_h = line_sm + 10;
-        int mw = win_w - 32;
-        if (mw > 640) mw = 640;
+        int col_gap = 10;
+        int max_kw = 0, max_dw = 0, title_w = 0;
+        if (font_md) TTF_SizeUTF8(font_md, m_title, &title_w, NULL);
+        if (font_sm) {
+            for (int i = 0; i < nlines; i++) {
+                int kw = 0, dw = 0;
+                TTF_SizeUTF8(font_sm, mkeys[i], &kw, NULL);
+                TTF_SizeUTF8(font_sm, mdesc[i], &dw, NULL);
+                if (kw > max_kw) max_kw = kw;
+                if (dw > max_dw) max_dw = dw;
+            }
+        }
+        int mw = max_kw + col_gap + max_dw + 36;
+        if (mw < title_w + 48) mw = title_w + 48;
+        if (mw > win_w - 24) mw = win_w - 24;
         int mh = line_md + nlines * row_h + btn_h + 44;
         if (mh > win_h - 24) mh = win_h - 24;
         int mx = (win_w - mw) / 2;
@@ -7060,9 +7125,11 @@ void render(SDL_Renderer *ren) {
 
         int ly = my + 14 + line_md;
         int btn_y = my + mh - btn_h - 12;
+        int desc_x = mx + 16 + max_kw + col_gap;
         for (int i = 0; i < nlines; i++) {
             if (ly + row_h > btn_y - 4) break;
-            draw_text(ren, font_sm, mlines[i], mx + 14, ly, th->text_main);
+            draw_text(ren, font_sm, mkeys[i], mx + 16, ly, th->text_main);
+            draw_text(ren, font_sm, mdesc[i], desc_x, ly, th->text_sub);
             ly += row_h;
         }
 
