@@ -774,16 +774,10 @@ static SDL_Rect get_floor_submenu_rect(int main_idx) {
 static void open_floor_menu(int gx, int gy, int px, int py);
 
 static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
-    if (floor_brush_kind != FBRUSH_VISITED) {
-        floor_brush_kind = FBRUSH_VISITED;
-        floor_brush_tile = TILE_NONE;
-        snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON）"
-                                    : "Floor brush cleared (Visited ON)");
-        needs_redraw = true;
-    } else {
-        open_floor_menu(gx, gy, px, py);
-    }
+    (void)px;
+    (void)py;
+    clear_floor_only(map.cur_floor, gx, gy);
+    needs_redraw = true;
 }
 
 static void open_floor_menu(int gx, int gy, int px, int py) {
@@ -901,6 +895,7 @@ static int last_wall_click_mx = -9999, last_wall_click_my = -9999;
 
 static SDL_Renderer *g_ren;
 static void set_wall_edge(int f, int x, int y, int abs_dir, uint8_t new_val);
+static uint8_t get_cell_wall(const Cell *c, int abs_dir);
 
 static SDL_Rect get_wall_menu_rect(void) {
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
@@ -976,14 +971,14 @@ static void set_wall_brush_pinned(uint8_t wtype) {
 }
 
 static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py) {
-    if (wall_brush_type != WALL_NONE) {
-        wall_brush_type = WALL_NONE;
+    (void)px;
+    (void)py;
+    if (get_cell_wall(&map.grid[map.cur_floor][gy][gx], dir) != WALL_NONE) {
+        history_push();
+        set_wall_edge(map.cur_floor, gx, gy, dir, WALL_NONE);
         snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "壁ブラシを解除しました（通常壁ON / 各種壁OFF）"
-                                    : "Wall brush cleared (Solid / Clear)");
+                 ui_lang == LANG_JA ? "壁を削除しました" : "Wall deleted");
         needs_redraw = true;
-    } else {
-        open_wall_menu(gx, gy, dir, px, py);
     }
 }
 
@@ -7427,46 +7422,38 @@ void render(SDL_Renderer *ren) {
             : "Mouse & Touch Controls";
         static const char *m_keys_ja[] = {
             "・床をクリック / タップ",
-            "・床をダブルクリック / 長押し",
-            "・床・壁メニュー項目をダブル / 長押し",
+            "・床をダブルクリック / 長押し / 右クリック",
             "・壁をクリック / タップ",
-            "・壁をダブルクリック / 長押し",
+            "・壁をダブルクリック / 長押し / 右クリック",
             "・ワープ設定中に床をクリック",
-            "・床・壁を右クリック",
             "・マップ外をクリック / タップ",
             NULL
         };
         static const char *m_desc_ja[] = {
             ": 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
-            ": 床サブメニュー表示（ブラシ固定中は解除）",
-            ": 選択した床・壁ブラシを固定",
-            ": 通常壁ON ／ 各種壁OFF",
-            ": 特殊壁サブメニュー表示（ブラシ固定中は解除）",
+            ": 床情報を削除（壁は保持）",
+            ": 通常壁ON ／ 各種壁OFF ／ 固定ブラシ適用",
+            ": 壁を削除",
             ": ワープ先座標を確定",
-            ": 対象の床・壁ブラシを固定（空なら解除）",
-            ": その他メニュー表示",
+            ": その他メニュー（パレット表示など）",
             NULL
         };
         static const char *m_keys_en[] = {
             "- Click / Tap Floor",
-            "- Double-click / Hold Floor",
-            "- Double / Hold Floor or Wall Item",
+            "- Double-click / Hold / Right-click Floor",
             "- Click / Tap Wall",
-            "- Double-click / Hold Wall",
+            "- Double-click / Hold / Right-click Wall",
             "- Click Floor in Warp Mode",
-            "- Right-click Floor / Wall",
             "- Click / Tap Outside Map",
             NULL
         };
         static const char *m_desc_en[] = {
             ": Mark Visited (move & face) / Apply pinned brush",
-            ": Floor submenu (or clear pinned brush)",
-            ": Pin selected floor or wall brush",
-            ": Toggle solid wall / Clear wall",
-            ": Special wall submenu (or clear pinned brush)",
+            ": Delete floor data (keep walls)",
+            ": Toggle solid wall / Clear / Apply pinned brush",
+            ": Delete wall",
             ": Set warp destination",
-            ": Pin target brush (empty clears)",
-            ": Open Other Menu",
+            ": Open Other Menu (Palettes, etc.)",
             NULL
         };
         const char **mkeys = (ui_lang == LANG_JA) ? m_keys_ja : m_keys_en;
@@ -8032,30 +8019,16 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                uint8_t tile = map.grid[map.cur_floor][hover_y][hover_x].tile;
-                if (tile != TILE_NONE && tile < TILE_MAX) {
-                    set_floor_brush_pinned(FBRUSH_TILE, tile);
-                } else {
-                    floor_brush_kind = FBRUSH_VISITED;
-                    floor_brush_tile = TILE_NONE;
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON）"
-                                                : "Floor brush cleared (Visited ON)");
-                }
+                clear_floor_only(map.cur_floor, hover_x, hover_y);
                 needs_redraw = true;
             } else if (hover_kind == HOVER_WALL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                uint8_t wtype = get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir);
-                if (wtype != WALL_NONE && wtype != WALL_SOLID && wtype < WALL_MAX) {
-                    set_wall_brush_pinned(wtype);
-                } else if (wtype == WALL_SOLID) {
-                    set_wall_brush_pinned(WALL_SOLID);
-                } else {
-                    wall_brush_type = WALL_NONE;
+                if (get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir) != WALL_NONE) {
+                    history_push();
+                    set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, WALL_NONE);
                     snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "壁ブラシを解除しました（通常壁ON / 各種壁OFF）"
-                                                : "Wall brush cleared (Solid / Clear)");
+                             ui_lang == LANG_JA ? "壁を削除しました" : "Wall deleted");
+                    needs_redraw = true;
                 }
-                needs_redraw = true;
             }
             g_running = running;
             return;
