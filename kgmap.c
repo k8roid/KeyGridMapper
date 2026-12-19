@@ -718,9 +718,22 @@ static SDL_Rect get_floor_submenu_rect(int main_idx) {
     return (SDL_Rect){ sx, sy, sw, sh };
 }
 
+static void open_floor_menu(int gx, int gy, int px, int py);
+
+static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
+    if (floor_brush_kind != FBRUSH_VISITED) {
+        floor_brush_kind = FBRUSH_VISITED;
+        floor_brush_tile = TILE_NONE;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON/OFF）"
+                                    : "Floor brush cleared (Visited ON/OFF)");
+        needs_redraw = true;
+    } else {
+        open_floor_menu(gx, gy, px, py);
+    }
+}
+
 static void open_floor_menu(int gx, int gy, int px, int py) {
-    floor_brush_kind = FBRUSH_VISITED;
-    floor_brush_tile = TILE_NONE;
     floor_menu_open = true;
     floor_menu_x = gx;
     floor_menu_y = gy;
@@ -6763,16 +6776,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                     floor_press_active = false;
                     floor_longpress_fired = true;
-                    if (floor_brush_kind != FBRUSH_VISITED) {
-                        floor_brush_kind = FBRUSH_VISITED;
-                        floor_brush_tile = TILE_NONE;
-                        snprintf(status_msg, sizeof(status_msg),
-                                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON/OFF）"
-                                                    : "Floor brush cleared (Visited ON/OFF)");
-                        needs_redraw = true;
-                    } else {
-                        open_floor_menu(hover_x, hover_y, ev.button.x, ev.button.y);
-                    }
+                    handle_floor_secondary_action(hover_x, hover_y, ev.button.x, ev.button.y);
                 } else {
                     last_click_modified_floor = false;
                     last_click_modified_wall = false;
@@ -8351,7 +8355,7 @@ static void main_loop_step(void) {
             SDL_GetMouseState(&mx, &my);
             floor_longpress_fired = true;
             floor_press_active = false;
-            open_floor_menu(floor_press_x, floor_press_y, mx, my);
+            handle_floor_secondary_action(floor_press_x, floor_press_y, mx, my);
         }
     }
     if (fmenu_item_press && !fmenu_item_lp_fired && floor_menu_open) {
@@ -8434,7 +8438,7 @@ int main(int argc, char *argv[]) {
             SDL_GetMouseState(&mx, &my);
             floor_longpress_fired = true;
             floor_press_active = false;
-            open_floor_menu(floor_press_x, floor_press_y, mx, my);
+            handle_floor_secondary_action(floor_press_x, floor_press_y, mx, my);
         }
     }
     if (fmenu_item_press && !fmenu_item_lp_fired && floor_menu_open) {
