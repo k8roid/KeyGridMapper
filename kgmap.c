@@ -838,7 +838,12 @@ static const char *get_floor_brush_label(int kind, uint8_t tile) {
     if (kind == FBRUSH_CLEAR_VISITED) return (ui_lang == LANG_JA) ? "消去（踏破色）" : "Clear (Visited)";
     if (kind == FBRUSH_VISITED)       return (ui_lang == LANG_JA) ? "踏破色ON" : "Visited ON";
     if (tile < TILE_MAX) {
-        return (ui_lang == LANG_JA) ? TILE_NAMES_JA[tile] : TILE_NAMES_EN[tile];
+        static char buf[64];
+        const char *raw = (ui_lang == LANG_JA) ? TILE_NAMES_JA[tile] : TILE_NAMES_EN[tile];
+        snprintf(buf, sizeof(buf), "%s", raw);
+        char *p = strstr(buf, " (");
+        if (p) *p = '\0';
+        return buf;
     }
     return (ui_lang == LANG_JA) ? "なし" : "None";
 }
