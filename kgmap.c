@@ -7661,6 +7661,40 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             g_running = running;
             return;
+        } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) {
+            if (mouse_help_open || other_menu_open || wall_menu_open || floor_menu_open || input_mode != INPUT_NONE) {
+                g_running = running;
+                return;
+            }
+            update_hover_from_mouse(ev.button.x, ev.button.y);
+            if (hover_kind == HOVER_CELL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
+                uint8_t tile = map.grid[map.cur_floor][hover_y][hover_x].tile;
+                if (tile != TILE_NONE && tile < TILE_MAX) {
+                    set_floor_brush_pinned(FBRUSH_TILE, tile);
+                } else {
+                    floor_brush_kind = FBRUSH_VISITED;
+                    floor_brush_tile = TILE_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON）"
+                                                : "Floor brush cleared (Visited ON)");
+                }
+                needs_redraw = true;
+            } else if (hover_kind == HOVER_WALL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
+                uint8_t wtype = get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir);
+                if (wtype != WALL_NONE && wtype != WALL_SOLID && wtype < WALL_MAX) {
+                    set_wall_brush_pinned(wtype);
+                } else if (wtype == WALL_SOLID) {
+                    set_wall_brush_pinned(WALL_SOLID);
+                } else {
+                    wall_brush_type = WALL_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "壁ブラシを解除しました（通常壁ON / 各種壁OFF）"
+                                                : "Wall brush cleared (Solid / Clear)");
+                }
+                needs_redraw = true;
+            }
+            g_running = running;
+            return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
             if (mouse_help_open) {
                 mouse_help_open = false;
