@@ -5589,6 +5589,7 @@ enum {
     MPAD_STRAFE_B,
     MPAD_STRAFE_R,
     MPAD_TURN_180,
+    MPAD_AUTOVISIT,
     MPAD_COUNT
 };
 
@@ -5617,6 +5618,7 @@ static void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *
     if (out_btns) {
         int gx = move_pad_x + pad;
         int gy = move_pad_y + title_h + pad;
+        out_btns[MPAD_AUTOVISIT] = (SDL_Rect){ gx + (btn + gap) * 0, gy + (btn + gap) * 0, btn, btn };
         out_btns[MPAD_FWD]      = (SDL_Rect){ gx + (btn + gap) * 1, gy + (btn + gap) * 0, btn, btn };
         out_btns[MPAD_TURN_180] = (SDL_Rect){ gx + (btn + gap) * 2, gy + (btn + gap) * 0, btn, btn };
         out_btns[MPAD_TURN_L]   = (SDL_Rect){ gx + (btn + gap) * 0, gy + (btn + gap) * 1, btn, btn };
@@ -5653,6 +5655,12 @@ static void execute_move_pad_btn(int id) {
         step_in_direction((map.dir + 1) % 4);
     } else if (id == MPAD_TURN_180) {
         map.dir = (map.dir + 2) % 4;
+    } else if (id == MPAD_AUTOVISIT) {
+        fp_autovisit = !fp_autovisit;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA
+                     ? (fp_autovisit ? "自動踏破: ON" : "自動踏破: OFF")
+                     : (fp_autovisit ? "AutoVisit: ON" : "AutoVisit: OFF"));
     }
     needs_redraw = true;
 }
@@ -5766,6 +5774,16 @@ static void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color 
         float by = cy + SDL_sinf(3.14159f * 0.82f) * rad;
         draw_thick_line(ren, bx, by, bx + 5, by);
         draw_thick_line(ren, bx, by, bx, by + 5);
+    } else if (id == MPAD_AUTOVISIT) {
+        /* 自動踏破アイコン（枠＋チェック風線画） */
+        SDL_Rect box_i = { (int)(cx - 8), (int)(cy - 8), 16, 16 };
+        SDL_RenderDrawRect(ren, &box_i);
+        if (fp_autovisit) {
+            draw_thick_line(ren, cx - 5, cy, cx - 1, cy + 4);
+            draw_thick_line(ren, cx - 1, cy + 4, cx + 6, cy - 4);
+        } else {
+            SDL_RenderDrawLine(ren, (int)(cx - 5), (int)(cy - 5), (int)(cx + 5), (int)(cy + 5));
+        }
     }
 }
 
@@ -5793,45 +5811,20 @@ static void draw_move_pad(SDL_Renderer *ren) {
     for (int i = 0; i < MPAD_COUNT; i++) {
         SDL_Rect r = btns[i];
         bool is_hov = (i == move_pad_hover);
-        SDL_Color bg = is_hov ? th->list_sel_bg : th->bg;
-        SDL_Color bd = is_hov ? th->accent_yellow : th->box_border;
+        bool av_on = (i == MPAD_AUTOVISIT && fp_autovisit);
+        SDL_Color bg = is_hov ? th->list_sel_bg : (av_on ? th->list_sel_bg : th->bg);
+        SDL_Color bd = is_hov ? th->accent_yellow : (av_on ? th->accent_cyan : th->box_border);
         SDL_Color fg = is_hov ? th->accent_yellow :
+                       (i == MPAD_AUTOVISIT ? (av_on ? th->accent_cyan : th->text_dim) :
                        (i == MPAD_FWD ? th->accent_cyan :
                        (i == MPAD_BACK ? th->accent_orange :
-                       (i == MPAD_TURN_180 ? th->accent_green : th->text_main)));
+                       (i == MPAD_TURN_180 ? th->accent_green : th->text_main))));
         SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
         SDL_RenderFillRect(ren, &r);
         SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
         SDL_RenderDrawRect(ren, &r);
         draw_move_pad_icon(ren, i, r, fg);
     }
-}
-
-static SDL_Rect get_autovisit_btn_rect(void) {
-    int h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int w = (ui_lang == LANG_JA) ? 92 : 98;
-    if (h < 22) h = 22;
-    return (SDL_Rect){ 8, 8, w, h };
-}
-
-static void draw_autovisit_toggle_btn(SDL_Renderer *ren) {
-    const ThemePalette *th = cur_theme();
-    SDL_Rect r = get_autovisit_btn_rect();
-    bool on = fp_autovisit;
-    SDL_Color bg = on ? th->list_sel_bg : th->box_bg;
-    SDL_Color bd = on ? th->accent_cyan : th->box_border;
-    SDL_Color fg = on ? th->accent_cyan : th->text_sub;
-    const char *lbl = on
-        ? (ui_lang == LANG_JA ? "踏破:ON" : "AUTO:ON")
-        : (ui_lang == LANG_JA ? "踏破:OFF" : "AUTO:OFF");
-
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
-    SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 235);
-    SDL_RenderFillRect(ren, &r);
-    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
-    SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
-    SDL_RenderDrawRect(ren, &r);
-    draw_text_centered(ren, font_xs, lbl, r.x, r.y, r.w, r.h, fg);
 }
 
 void render(SDL_Renderer *ren) {
@@ -7784,7 +7777,6 @@ void render(SDL_Renderer *ren) {
     draw_floor_palette(ren);
     draw_wall_palette(ren);
     draw_move_pad(ren);
-    draw_autovisit_toggle_btn(ren);
 
     SDL_RenderPresent(ren);
 }
@@ -8315,19 +8307,6 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-            if (!mouse_help_open && !other_menu_open && !wall_menu_open && !floor_menu_open && input_mode == INPUT_NONE) {
-                SDL_Rect av_r = get_autovisit_btn_rect();
-                if (point_in_rect(ev.button.x, ev.button.y, av_r)) {
-                    fp_autovisit = !fp_autovisit;
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA
-                                 ? (fp_autovisit ? "自動踏破: ON" : "自動踏破: OFF")
-                                 : (fp_autovisit ? "AutoVisit: ON" : "AutoVisit: OFF"));
-                    needs_redraw = true;
-                    g_running = running;
-                    return;
-                }
-            }
             if (mouse_help_open) {
                 mouse_help_open = false;
                 needs_redraw = true;
