@@ -60,14 +60,13 @@
       }
       :fullscreen header #btn-import,
       :fullscreen header #btn-export,
+      :fullscreen header #btn-export-png,
       :-webkit-full-screen header #btn-import,
-      :-webkit-full-screen header #btn-export {
+      :-webkit-full-screen header #btn-export,
+      :-webkit-full-screen header #btn-export-png {
         flex: 1;
         white-space: nowrap;
       }
-    }
-    body {
-      height: 100dvh;
     }
     
     canvas {
@@ -95,6 +94,7 @@
     <strong>KeyGridMapper</strong>
     <button type="button" id="btn-import">KGMインポート</button>
     <button type="button" id="btn-export">KGMエクスポート</button>
+    <button type="button" id="btn-export-png">PNG出力</button>
     <span class="kgm-header-note" style="color:#9196a0; margin-left:auto;">※マップデータはブラウザに保存されます</span>
     <input type="file" id="kgm-import-input" accept=".kgm,.txt" style="display:none">
   </header>
@@ -131,6 +131,11 @@
       document.getElementById('canvas').focus();
     });
 
+    document.getElementById('btn-export-png').addEventListener('click', function() {
+      Module.ccall('on_web_export_png_request', null, [], []);
+      document.getElementById('canvas').focus();
+    });
+
     document.getElementById('btn-import').addEventListener('click', function() {
       var inp = document.getElementById('kgm-import-input');
       inp.value = '';
@@ -143,7 +148,7 @@
       var reader = new FileReader();
       reader.onload = function(ev) {
         var bytes = new Uint8Array(ev.target.result);
-        var safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
+        var safeName = file.name.replace(/[\/\\:*?"<>|\x00-\x1f]/g, '_');
         if (!safeName.toLowerCase().endsWith('.kgm')) safeName += '.kgm';
         var vpath = '/save/' + safeName;
         (Module.FS || FS).writeFile(vpath, bytes);
@@ -228,9 +233,13 @@
     window.addEventListener('keydown', function(e) {
       var ae = document.activeElement;
       if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA')) return;
+      if (!e.altKey && !e.metaKey && e.key === 'Tab') {
+        e.preventDefault();
+        return;
+      }
       if (e.ctrlKey && !e.altKey && !e.metaKey) {
         var lk = (e.key || '').toLowerCase();
-        if (lk === 'c' || lk === 'x') {
+        if (lk === 'c' || lk === 'x' || lk === 'v' || lk === 's' || lk === 'l' || lk === 'z' || lk === 'y' || lk === 'p') {
           e.preventDefault();
         }
       }
@@ -251,10 +260,9 @@
     function kgmSyncCanvasSize() {
       var wrap = document.getElementById('canvas-wrap');
       if (!wrap) return;
-      var isFs = !!(document.fullscreenElement || document.webkitFullscreenElement);
       var rect = wrap.getBoundingClientRect();
-      var w = Math.floor(isFs ? (window.innerWidth || rect.width) : rect.width);
-      var h = Math.floor(isFs ? (window.innerHeight || rect.height) : rect.height);
+      var w = Math.floor(rect.width);
+      var h = Math.floor(rect.height);
       var c = document.getElementById('canvas');
       if (w > 0 && h > 0 && typeof Module !== 'undefined') {
         if (Module.setCanvasSize) Module.setCanvasSize(w, h);
@@ -297,18 +305,39 @@
   <button id="kgm-exit-reload" onclick="location.reload()" style="margin-top:8px; padding:10px 24px; font-size:15px; font-weight:bold; color:#16181c; background:#64e1e1; border:none; border-radius:6px; cursor:pointer;">再開する</button>
 </div>
 <script>
-function kgmShowExitScreen(lang) {
+function kgmShowExitScreen(lang, bg, acc, txt, subCol) {
   var isJa = (lang === 1);
   var ov = document.getElementById('kgm-exit-overlay');
   var title = document.getElementById('kgm-exit-title');
   var sub = document.getElementById('kgm-exit-sub');
   var btn = document.getElementById('kgm-exit-reload');
-  if (title) title.textContent = isJa ? 'KeyGridMapper を終了しました' : 'KeyGridMapper exited';
-  if (sub) sub.textContent = isJa ? '現在のマップは自動保存されました。タブを閉じて構いません。' : 'Your map has been auto-saved. You may close this tab.';
-  if (btn) btn.textContent = isJa ? '再開する' : 'Restart';
+  if (ov && bg) ov.style.background = bg;
+  if (ov && txt) ov.style.color = txt;
+  if (title) {
+    title.textContent = isJa ? 'KeyGridMapper を終了しました' : 'KeyGridMapper exited';
+    if (acc) title.style.color = acc;
+  }
+  if (sub) {
+    sub.textContent = isJa
+      ? '現在のマップは自動保存されました。タブを閉じて構いません。（Enter / r で再開）'
+      : 'Your map has been auto-saved. You may close this tab. (Enter / r to restart)';
+    if (subCol) sub.style.color = subCol;
+  }
+  if (btn) {
+    btn.textContent = isJa ? '再開する (Enter / r)' : 'Restart (Enter / r)';
+    if (acc) btn.style.background = acc;
+    if (bg) btn.style.color = bg;
+  }
   var canvas = document.getElementById('canvas');
   if (canvas) canvas.style.display = 'none';
   if (ov) ov.style.display = 'flex';
+  if (btn) btn.focus();
+  window.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter' || e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      location.reload();
+    }
+  });
 }
 </script>
 </body>
