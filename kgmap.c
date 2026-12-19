@@ -5039,6 +5039,7 @@ static void draw_ui_button(SDL_Renderer *ren, SDL_Rect r, const char *label,
 enum {
     OMENU_UNDO = 0,
     OMENU_REDO,
+    OMENU_PALETTE,
     OMENU_VIEW,
     OMENU_FLOOR,
     OMENU_EDIT,
@@ -5053,7 +5054,8 @@ static int other_menu_sub_hover = -1;
 
 static int get_other_sub_count(int main_idx) {
     switch (main_idx) {
-        case OMENU_VIEW:  return 5;
+        case OMENU_PALETTE: return 2;
+        case OMENU_VIEW:    return 5;
         case OMENU_FLOOR: return 3;
         case OMENU_EDIT:  return 3;
         case OMENU_FILE:  return 8;
@@ -5065,6 +5067,7 @@ static const char **get_other_menu_labels(void) {
     static const char *labels_ja[OMENU_COUNT] = {
         "元に戻す",
         "やり直す",
+        "パレット",
         "表示・視点",
         "階層・移動",
         "編集",
@@ -5074,6 +5077,7 @@ static const char **get_other_menu_labels(void) {
     static const char *labels_en[OMENU_COUNT] = {
         "Undo",
         "Redo",
+        "Palette",
         "View",
         "Floor & Move",
         "Edit",
@@ -5130,6 +5134,9 @@ static const char **get_other_submenu_labels(int main_idx) {
         "Change Save Folder"
 #endif
     };
+    static const char *sp_ja[2] = { "床パレット", "壁パレット" };
+    static const char *sp_en[2] = { "Floor Palette", "Wall Palette" };
+    if (main_idx == OMENU_PALETTE) return (ui_lang == LANG_JA) ? sp_ja : sp_en;
     if (main_idx == OMENU_VIEW)  return (ui_lang == LANG_JA) ? sv_ja  : sv_en;
     if (main_idx == OMENU_FLOOR) return (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
     if (main_idx == OMENU_EDIT)  return (ui_lang == LANG_JA) ? sed_ja : sed_en;
@@ -5247,6 +5254,298 @@ static void update_other_menu_hover(int mx, int my) {
         other_menu_hover = -1;
     }
     if (old_h != other_menu_hover || old_s != other_menu_sub_hover) needs_redraw = true;
+}
+
+/* =========================================================================
+ * フローティング床パレット・壁パレット
+ * ========================================================================= */
+static bool floor_palette_open = false;
+static int floor_pal_x = 40, floor_pal_y = 60;
+static int floor_pal_hover = -1;
+static bool floor_pal_dragging = false;
+static int floor_pal_drag_ox = 0, floor_pal_drag_oy = 0;
+
+static bool wall_palette_open = false;
+static int wall_pal_x = 300, wall_pal_y = 60;
+static int wall_pal_hover = -1;
+static bool wall_pal_dragging = false;
+static int wall_pal_drag_ox = 0, wall_pal_drag_oy = 0;
+
+typedef struct {
+    int kind;
+    uint8_t tile;
+} FloorPalItem;
+
+static const FloorPalItem FLOOR_PAL_ITEMS[] = {
+    { FBRUSH_VISITED,       TILE_NONE },
+    { FBRUSH_CLEAR,         TILE_NONE },
+    { FBRUSH_CLEAR_ALL,     TILE_NONE },
+    { FBRUSH_CLEAR_VISITED, TILE_NONE },
+    { FBRUSH_TILE,          TILE_STAIR_UP },
+    { FBRUSH_TILE,          TILE_STAIR_DN },
+    { FBRUSH_TILE,          TILE_ELEVATOR },
+    { FBRUSH_TILE,          TILE_WARP },
+    { FBRUSH_TILE,          TILE_DARK },
+    { FBRUSH_TILE,          TILE_SPINNER },
+    { FBRUSH_TILE,          TILE_PIT },
+    { FBRUSH_TILE,          TILE_CHUTE },
+    { FBRUSH_TILE,          TILE_ANTIMAGIC },
+    { FBRUSH_TILE,          TILE_SWITCH },
+    { FBRUSH_TILE,          TILE_EVENT },
+    { FBRUSH_TILE,          TILE_ENEMY },
+    { FBRUSH_TILE,          TILE_MSG },
+    { FBRUSH_TILE,          TILE_ROCK },
+    { FBRUSH_TILE,          TILE_CONV_N },
+    { FBRUSH_TILE,          TILE_CONV_E },
+    { FBRUSH_TILE,          TILE_CONV_S },
+    { FBRUSH_TILE,          TILE_CONV_W }
+};
+#define FLOOR_PAL_COUNT ((int)(sizeof(FLOOR_PAL_ITEMS) / sizeof(FLOOR_PAL_ITEMS[0])))
+
+static const uint8_t WALL_PAL_ITEMS[] = {
+    WALL_SOLID,
+    WALL_DOOR,
+    WALL_LOCKED,
+    WALL_SECRET,
+    WALL_GRATE,
+    WALL_BARRED_POS,
+    WALL_BARRED_NEG,
+    WALL_ONEWAY_POS,
+    WALL_ONEWAY_NEG
+};
+#define WALL_PAL_COUNT ((int)(sizeof(WALL_PAL_ITEMS) / sizeof(WALL_PAL_ITEMS[0])))
+
+static void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                               int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
+    int cols = 6;
+    int cell = 36;
+    int pad = 8;
+    int title_h = 24;
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int rows = (FLOOR_PAL_COUNT + cols - 1) / cols;
+    int w = pad * 2 + cols * cell;
+    int h = title_h + pad + rows * cell + pad + info_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (floor_pal_x + w > ww - 4) floor_pal_x = ww - w - 4;
+    if (floor_pal_y + h > wh - 4) floor_pal_y = wh - h - 4;
+    if (floor_pal_x < 4) floor_pal_x = 4;
+    if (floor_pal_y < 4) floor_pal_y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ floor_pal_x, floor_pal_y, w, h };
+    if (out_title) *out_title = (SDL_Rect){ floor_pal_x, floor_pal_y, w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ floor_pal_x + w - title_h, floor_pal_y, title_h, title_h };
+    if (out_cell)  *out_cell  = cell;
+    if (out_cols)  *out_cols  = cols;
+    if (out_gx)    *out_gx    = floor_pal_x + pad;
+    if (out_gy)    *out_gy    = floor_pal_y + title_h + pad;
+}
+
+static void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                              int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
+    int cols = 5;
+    int cell = 44;
+    int pad = 8;
+    int title_h = 24;
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int rows = (WALL_PAL_COUNT + cols - 1) / cols;
+    int w = pad * 2 + cols * cell;
+    int h = title_h + pad + rows * cell + pad + info_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (wall_pal_x + w > ww - 4) wall_pal_x = ww - w - 4;
+    if (wall_pal_y + h > wh - 4) wall_pal_y = wh - h - 4;
+    if (wall_pal_x < 4) wall_pal_x = 4;
+    if (wall_pal_y < 4) wall_pal_y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ wall_pal_x, wall_pal_y, w, h };
+    if (out_title) *out_title = (SDL_Rect){ wall_pal_x, wall_pal_y, w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ wall_pal_x + w - title_h, wall_pal_y, title_h, title_h };
+    if (out_cell)  *out_cell  = cell;
+    if (out_cols)  *out_cols  = cols;
+    if (out_gx)    *out_gx    = wall_pal_x + pad;
+    if (out_gy)    *out_gy    = wall_pal_y + title_h + pad;
+}
+
+static bool point_in_rect(int px, int py, SDL_Rect r) {
+    return (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+}
+
+static int hit_floor_palette_item(int mx, int my) {
+    if (!floor_palette_open) return -1;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(NULL, NULL, NULL, &cell, &cols, &gx, &gy);
+    int rx = mx - gx;
+    int ry = my - gy;
+    if (rx < 0 || ry < 0) return -1;
+    int col = rx / cell;
+    int row = ry / cell;
+    if (col >= cols) return -1;
+    int idx = row * cols + col;
+    return (idx >= 0 && idx < FLOOR_PAL_COUNT) ? idx : -1;
+}
+
+static int hit_wall_palette_item(int mx, int my) {
+    if (!wall_palette_open) return -1;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(NULL, NULL, NULL, &cell, &cols, &gx, &gy);
+    int rx = mx - gx;
+    int ry = my - gy;
+    if (rx < 0 || ry < 0) return -1;
+    int col = rx / cell;
+    int row = ry / cell;
+    if (col >= cols) return -1;
+    int idx = row * cols + col;
+    return (idx >= 0 && idx < WALL_PAL_COUNT) ? idx : -1;
+}
+
+static void draw_floor_palette(SDL_Renderer *ren) {
+    if (!floor_palette_open) return;
+    const ThemePalette *th = cur_theme();
+    SDL_Rect box, title_r, close_r;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
+
+    /* 背景・枠 */
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &box);
+
+    /* タイトルバー & 閉じるボタン */
+    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+    SDL_RenderFillRect(ren, &title_r);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
+    SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "床パレット" : "Floor Palette",
+                       title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
+    draw_text_centered(ren, font_sm, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
+
+    /* アイコン群 */
+    for (int i = 0; i < FLOOR_PAL_COUNT; i++) {
+        int col = i % cols;
+        int row = i / cols;
+        int ix = gx + col * cell;
+        int iy = gy + row * cell;
+        SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
+        FloorPalItem it = FLOOR_PAL_ITEMS[i];
+        bool is_sel = (floor_brush_kind == it.kind && (it.kind != FBRUSH_TILE || floor_brush_tile == it.tile));
+        bool is_hov = (i == floor_pal_hover);
+
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &ir);
+
+        if (it.kind == FBRUSH_VISITED) {
+            SDL_Rect vr = { ix + 5, iy + 5, cell - 10, cell - 10 };
+            SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
+            SDL_RenderFillRect(ren, &vr);
+        } else if (it.kind == FBRUSH_CLEAR || it.kind == FBRUSH_CLEAR_ALL || it.kind == FBRUSH_CLEAR_VISITED) {
+            SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 255);
+            SDL_RenderDrawLine(ren, ix + 8, iy + 8, ix + cell - 9, iy + cell - 9);
+            SDL_RenderDrawLine(ren, ix + cell - 9, iy + 8, ix + 8, iy + cell - 9);
+            const char *tag = (it.kind == FBRUSH_CLEAR) ? "F" :
+                              (it.kind == FBRUSH_CLEAR_ALL) ? "A" : "V";
+            draw_text_centered(ren, font_xs, tag, ix, iy, cell, cell, th->accent_yellow);
+        } else if (it.kind == FBRUSH_TILE && it.tile != TILE_NONE) {
+            draw_tile_sprite(ren, ix + 2, iy + 2, cell - 4, it.tile);
+        }
+
+        if (is_sel) {
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+            SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
+            SDL_RenderDrawRect(ren, &ir2);
+        } else if (is_hov) {
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        } else {
+            SDL_SetRenderDrawColor(ren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        }
+    }
+
+    /* 下部ホバー説明バー */
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderFillRect(ren, &info_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
+
+    const char *lbl = (floor_pal_hover >= 0 && floor_pal_hover < FLOOR_PAL_COUNT)
+        ? get_floor_brush_label(FLOOR_PAL_ITEMS[floor_pal_hover].kind, FLOOR_PAL_ITEMS[floor_pal_hover].tile)
+        : get_floor_brush_label(floor_brush_kind, floor_brush_tile);
+    draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
+                       (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
+}
+
+static void draw_wall_palette(SDL_Renderer *ren) {
+    if (!wall_palette_open) return;
+    const ThemePalette *th = cur_theme();
+    SDL_Rect box, title_r, close_r;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
+
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &box);
+
+    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+    SDL_RenderFillRect(ren, &title_r);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
+    SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "壁パレット" : "Wall Palette",
+                       title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
+    draw_text_centered(ren, font_sm, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
+
+    for (int i = 0; i < WALL_PAL_COUNT; i++) {
+        int col = i % cols;
+        int row = i / cols;
+        int ix = gx + col * cell;
+        int iy = gy + row * cell;
+        SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
+        uint8_t wt = WALL_PAL_ITEMS[i];
+        bool is_sel = (wall_brush_type == wt);
+        bool is_hov = (i == wall_pal_hover);
+
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &ir);
+
+        /* 北向きに設置した壁を切り取ったイメージを描画 */
+        int wx1 = ix + 6;
+        int wx2 = ix + cell - 6;
+        int wy = iy + cell / 2;
+        draw_wall_segment(ren, wx1, wy, wx2, wy, wt, true, cell - 8);
+
+        if (is_sel) {
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+            SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
+            SDL_RenderDrawRect(ren, &ir2);
+        } else if (is_hov) {
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        } else {
+            SDL_SetRenderDrawColor(ren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        }
+    }
+
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderFillRect(ren, &info_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
+
+    const char *lbl = (wall_pal_hover >= 0 && wall_pal_hover < WALL_PAL_COUNT)
+        ? get_wall_brush_label(WALL_PAL_ITEMS[wall_pal_hover])
+        : get_wall_brush_label(wall_brush_type);
+    draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
+                       (wall_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
 }
 
 void render(SDL_Renderer *ren) {
@@ -7204,6 +7503,9 @@ void render(SDL_Renderer *ren) {
                        UIBTN_MOUSE_HELP_CLOSE, 0);
     }
 
+    draw_floor_palette(ren);
+    draw_wall_palette(ren);
+
     SDL_RenderPresent(ren);
 }
 
@@ -7296,6 +7598,14 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
         perform_redo();
     } else if (main_idx == OMENU_MOUSE_HELP) {
         mouse_help_open = true;
+    } else if (main_idx == OMENU_PALETTE) {
+        if (sub_idx == 0) {
+            floor_palette_open = !floor_palette_open;
+            floor_pal_hover = -1;
+        } else if (sub_idx == 1) {
+            wall_palette_open = !wall_palette_open;
+            wall_pal_hover = -1;
+        }
     } else if (main_idx == OMENU_VIEW) {
         if (sub_idx == 0) {
             view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
@@ -7633,7 +7943,17 @@ static void process_event(SDL_Event *ev_ptr) {
         if (ev.type == SDL_QUIT) {
             running = false;
         } else if (ev.type == SDL_MOUSEMOTION) {
-            if (mouse_help_open) {
+            if (floor_pal_dragging) {
+                floor_pal_x = ev.motion.x - floor_pal_drag_ox;
+                floor_pal_y = ev.motion.y - floor_pal_drag_oy;
+                needs_redraw = true;
+                return;
+            } else if (wall_pal_dragging) {
+                wall_pal_x = ev.motion.x - wall_pal_drag_ox;
+                wall_pal_y = ev.motion.y - wall_pal_drag_oy;
+                needs_redraw = true;
+                return;
+            } else if (mouse_help_open) {
                 return;
             } else if (other_menu_open) {
                 update_other_menu_hover(ev.motion.x, ev.motion.y);
@@ -7656,6 +7976,14 @@ static void process_event(SDL_Event *ev_ptr) {
                     needs_redraw = true;
                 }
             } else {
+                if (floor_palette_open) {
+                    int nh = hit_floor_palette_item(ev.motion.x, ev.motion.y);
+                    if (nh != floor_pal_hover) { floor_pal_hover = nh; needs_redraw = true; }
+                }
+                if (wall_palette_open) {
+                    int nh = hit_wall_palette_item(ev.motion.x, ev.motion.y);
+                    if (nh != wall_pal_hover) { wall_pal_hover = nh; needs_redraw = true; }
+                }
                 update_hover_from_mouse(ev.motion.x, ev.motion.y);
                 if (wall_press_active &&
                     (hover_kind != HOVER_WALL || hover_x != wall_press_x ||
@@ -7719,6 +8047,60 @@ static void process_event(SDL_Event *ev_ptr) {
             if (other_menu_open) {
                 handle_other_menu_click(ev.button.x, ev.button.y);
                 return;
+            }
+            if (wall_palette_open && !wall_menu_open && !floor_menu_open) {
+                SDL_Rect wbox, wtitle, wclose;
+                get_wall_pal_rect(&wbox, &wtitle, &wclose, NULL, NULL, NULL, NULL);
+                if (point_in_rect(ev.button.x, ev.button.y, wclose)) {
+                    wall_palette_open = false;
+                    wall_pal_hover = -1;
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, wtitle)) {
+                    wall_pal_dragging = true;
+                    wall_pal_drag_ox = ev.button.x - wall_pal_x;
+                    wall_pal_drag_oy = ev.button.y - wall_pal_y;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, wbox)) {
+                    int wi = hit_wall_palette_item(ev.button.x, ev.button.y);
+                    if (wi >= 0) {
+                        set_wall_brush_pinned(WALL_PAL_ITEMS[wi]);
+                        needs_redraw = true;
+                    }
+                    g_running = running;
+                    return;
+                }
+            }
+            if (floor_palette_open && !wall_menu_open && !floor_menu_open) {
+                SDL_Rect fbox, ftitle, fclose_r;
+                get_floor_pal_rect(&fbox, &ftitle, &fclose_r, NULL, NULL, NULL, NULL);
+                if (point_in_rect(ev.button.x, ev.button.y, fclose_r)) {
+                    floor_palette_open = false;
+                    floor_pal_hover = -1;
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, ftitle)) {
+                    floor_pal_dragging = true;
+                    floor_pal_drag_ox = ev.button.x - floor_pal_x;
+                    floor_pal_drag_oy = ev.button.y - floor_pal_y;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, fbox)) {
+                    int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
+                    if (fi >= 0) {
+                        set_floor_brush_pinned(FLOOR_PAL_ITEMS[fi].kind, FLOOR_PAL_ITEMS[fi].tile);
+                        needs_redraw = true;
+                    }
+                    g_running = running;
+                    return;
+                }
             }
             if (wall_menu_open) {
                 update_wall_menu_hover(ev.button.x, ev.button.y);
@@ -8000,6 +8382,13 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+            if (floor_pal_dragging || wall_pal_dragging) {
+                floor_pal_dragging = false;
+                wall_pal_dragging = false;
+                needs_redraw = true;
+                g_running = running;
+                return;
+            }
             if (clip_dragging) {
                 clip_dragging = false;
                 needs_redraw = true;
