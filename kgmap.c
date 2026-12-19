@@ -7103,7 +7103,7 @@ void render(SDL_Renderer *ren) {
         static const char *m_keys_ja[] = {
             "・床をクリック / タップ",
             "・床をダブルクリック / 長押し",
-            "・床メニュー項目をダブル / 長押し",
+            "・床・壁メニュー項目をダブル / 長押し",
             "・壁をクリック / タップ",
             "・壁をダブルクリック / 長押し",
             "・ワープ設定中に床をクリック",
@@ -7113,9 +7113,9 @@ void render(SDL_Renderer *ren) {
         static const char *m_desc_ja[] = {
             ": 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
             ": 床サブメニュー表示（ブラシ固定中は解除）",
-            ": 選択した床ブラシを固定",
+            ": 選択した床・壁ブラシを固定",
             ": 通常壁ON ／ 各種壁OFF",
-            ": 特殊壁サブメニュー表示",
+            ": 特殊壁サブメニュー表示（ブラシ固定中は解除）",
             ": ワープ先座標を確定",
             ": その他メニュー表示",
             NULL
@@ -7123,7 +7123,7 @@ void render(SDL_Renderer *ren) {
         static const char *m_keys_en[] = {
             "- Click / Tap Floor",
             "- Double-click / Hold Floor",
-            "- Double / Hold Menu Item",
+            "- Double / Hold Floor or Wall Item",
             "- Click / Tap Wall",
             "- Double-click / Hold Wall",
             "- Click Floor in Warp Mode",
@@ -7133,9 +7133,9 @@ void render(SDL_Renderer *ren) {
         static const char *m_desc_en[] = {
             ": Mark Visited (move & face) / Apply pinned brush",
             ": Floor submenu (or clear pinned brush)",
-            ": Pin selected floor brush",
+            ": Pin selected floor or wall brush",
             ": Toggle solid wall / Clear wall",
-            ": Special wall submenu",
+            ": Special wall submenu (or clear pinned brush)",
             ": Set warp destination",
             ": Open Other Menu",
             NULL
