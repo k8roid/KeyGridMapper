@@ -319,7 +319,11 @@
 
     document.addEventListener('fullscreenchange', function() {
       kgmUpdateFullscreenButton();
-      if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        if (typeof Module !== 'undefined' && Module.ccall) {
+          try { Module.ccall('on_web_fullscreen_entered', null, [], []); } catch (e) {}
+        }
+      } else {
         if (typeof Module !== 'undefined' && Module.ccall) {
           try { Module.ccall('on_web_fullscreen_exited', null, [], []); } catch (e) {}
         }

@@ -8218,6 +8218,20 @@ static void process_event(SDL_Event *ev_ptr) {
 
 #ifdef __EMSCRIPTEN__
 EMSCRIPTEN_KEEPALIVE
+void on_web_fullscreen_entered(void) {
+    fullscreen_stage = 1;
+    if (g_win) {
+        int cur_w = EM_ASM_INT({ return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); });
+        int cur_h = EM_ASM_INT({ return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); });
+        if (cur_w > 0 && cur_h > 0) {
+            SDL_SetWindowSize(g_win, cur_w, cur_h);
+        }
+        update_fullscreen_cursor(g_win, true);
+    }
+    needs_redraw = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
 void on_web_fullscreen_exited(void) {
     fullscreen_stage = 0;
     load_web_prefs();
