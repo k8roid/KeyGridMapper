@@ -583,6 +583,7 @@ enum {
     FBRUSH_CLEAR_ALL,
     FBRUSH_CLEAR_VISITED,
     FBRUSH_MEMO,
+    FBRUSH_MOVE,
     FBRUSH_TILE
 };
 static int floor_brush_kind = FBRUSH_VISITED;
@@ -696,6 +697,20 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
             snprintf(status_msg, sizeof(status_msg),
                      ui_lang == LANG_JA ? "踏破色を消去しました" : "Cleared visited");
         }
+    } else if (kind == FBRUSH_MOVE) {
+        int dx = x - map.cx;
+        int dy = y - map.cy;
+        if (dx != 0 || dy != 0) {
+            int adx = (dx < 0) ? -dx : dx;
+            int ady = (dy < 0) ? -dy : dy;
+            if (ady >= adx) {
+                map.dir = (dy > 0) ? DIR_N : DIR_S;
+            } else {
+                map.dir = (dx > 0) ? DIR_E : DIR_W;
+            }
+        }
+        map.cx = x;
+        map.cy = y;
     } else if (kind == FBRUSH_VISITED) {
         if (!cell->visited) {
             history_push();
@@ -853,10 +868,11 @@ static const char *TILE_NAMES_EN[];
 
 static const char *get_floor_brush_label(int kind, uint8_t tile) {
     if (kind == FBRUSH_MEMO)          return (ui_lang == LANG_JA) ? "メモ入力" : "Edit Memo";
+    if (kind == FBRUSH_MOVE)          return (ui_lang == LANG_JA) ? "現在地移動" : "Move Cursor";
     if (kind == FBRUSH_CLEAR)         return (ui_lang == LANG_JA) ? "消去（床のみ）" : "Clear (Floor)";
     if (kind == FBRUSH_CLEAR_ALL)     return (ui_lang == LANG_JA) ? "消去（床・壁）" : "Clear (Floor+Walls)";
     if (kind == FBRUSH_CLEAR_VISITED) return (ui_lang == LANG_JA) ? "消去（踏破色）" : "Clear (Visited)";
-    if (kind == FBRUSH_VISITED)       return (ui_lang == LANG_JA) ? "踏破色ON" : "Visited ON";
+    if (kind == FBRUSH_VISITED)       return (ui_lang == LANG_JA) ? "踏破色ON・現在地移動" : "Visited ON & Move";
     if (tile < TILE_MAX) {
         static char buf[64];
         const char *raw = (ui_lang == LANG_JA) ? TILE_NAMES_JA[tile] : TILE_NAMES_EN[tile];
@@ -5302,7 +5318,8 @@ static const FloorPalItem FLOOR_PAL_ITEMS[] = {
     { FBRUSH_TILE,          TILE_CONV_E },
     { FBRUSH_TILE,          TILE_CONV_S },
     { FBRUSH_TILE,          TILE_CONV_W },
-    { FBRUSH_MEMO,          TILE_NONE }
+    { FBRUSH_MEMO,          TILE_NONE },
+    { FBRUSH_MOVE,          TILE_NONE }
 };
 #define FLOOR_PAL_COUNT ((int)(sizeof(FLOOR_PAL_ITEMS) / sizeof(FLOOR_PAL_ITEMS[0])))
 
@@ -5452,6 +5469,9 @@ static void draw_floor_palette(SDL_Renderer *ren) {
             draw_text_centered(ren, font_xs, tag, ix, iy, cell, cell, th->accent_yellow);
         } else if (it.kind == FBRUSH_MEMO) {
             draw_text_centered(ren, font_sm, "M", ix, iy, cell, cell, th->accent_cyan);
+        } else if (it.kind == FBRUSH_MOVE) {
+            SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+            draw_equilateral_triangle(ren, ix + cell / 2, iy + cell / 2, 'U', cell / 4);
         } else if (it.kind == FBRUSH_TILE && it.tile != TILE_NONE) {
             draw_tile_sprite(ren, ix + 2, iy + 2, cell - 4, it.tile);
         }
@@ -7420,7 +7440,7 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         static const char *m_desc_ja[] = {
-            ": 踏破色ON（移動・向き設定）／ 選択中のパレットを適用",
+            ": 踏破色ON・現在地移動 ／ 選択中のパレットを適用",
             ": 床情報を削除（壁は保持）",
             ": 通常壁ON ／ 各種壁OFF ／ 選択中のパレットを適用",
             ": 壁を削除",
@@ -7438,7 +7458,7 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         static const char *m_desc_en[] = {
-            ": Mark Visited (move & face) / Apply selected palette",
+            ": Visited ON & Move / Apply selected palette",
             ": Delete floor data (keep walls)",
             ": Toggle solid wall / Clear / Apply selected palette",
             ": Delete wall",
