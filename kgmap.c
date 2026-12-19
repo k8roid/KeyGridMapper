@@ -654,7 +654,18 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
             cell->tile = TILE_NONE;
         } else {
             if (cell->tile == TILE_WARP && tile != TILE_WARP) clear_warp_dest(f, x, y);
-            cell->tile = tile;
+            if (tile == TILE_WARP) {
+                map.cx = x;
+                map.cy = y;
+                warp_select_mode = true;
+                warp_orig_x = x;
+                warp_orig_y = y;
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "ワープ先を選択してください (クリック/Enter:確定 / Esc,w:取消)"
+                                            : "Select warp target (Click/Enter:OK / Esc,w:Cancel)");
+            } else {
+                cell->tile = tile;
+            }
         }
     }
     needs_redraw = true;
@@ -6597,6 +6608,13 @@ static void process_event(SDL_Event *ev_ptr) {
                     (hover_kind != HOVER_CELL || hover_x != floor_press_x || hover_y != floor_press_y)) {
                     floor_press_active = false;
                 }
+                if (warp_select_mode && hover_kind == HOVER_CELL) {
+                    if (map.cx != hover_x || map.cy != hover_y) {
+                        map.cx = hover_x;
+                        map.cy = hover_y;
+                        needs_redraw = true;
+                    }
+                }
             }
             g_running = running;
             return;
@@ -6662,6 +6680,27 @@ static void process_event(SDL_Event *ev_ptr) {
                 fmenu_last_applied = false;
             }
             update_hover_from_mouse(ev.button.x, ev.button.y);
+            if (warp_select_mode && input_mode == INPUT_NONE) {
+                if (hover_kind == HOVER_CELL) {
+                    int dest_x = hover_x;
+                    int dest_y = hover_y;
+                    map.cx = warp_orig_x;
+                    map.cy = warp_orig_y;
+                    history_push();
+                    map.grid[map.cur_floor][warp_orig_y][warp_orig_x].tile = TILE_WARP;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].active = 1;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_x = (uint8_t)dest_x;
+                    map.warps[map.cur_floor][warp_orig_y][warp_orig_x].dest_y = (uint8_t)dest_y;
+                    warp_select_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ワープ設定: (E%02d, N%02d) -> (E%02d, N%02d)"
+                                                : "Warp set: (E%02d, N%02d) -> (E%02d, N%02d)",
+                             warp_orig_x, warp_orig_y, dest_x, dest_y);
+                    needs_redraw = true;
+                }
+                g_running = running;
+                return;
+            }
             if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE) {
                 Uint32 now = SDL_GetTicks();
                 int dmx = ev.button.x - last_floor_click_mx;
