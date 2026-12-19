@@ -5657,6 +5657,118 @@ static void execute_move_pad_btn(int id) {
     needs_redraw = true;
 }
 
+static void draw_thick_line(SDL_Renderer *ren, float x1, float y1, float x2, float y2) {
+    int ix1 = (int)(x1 + 0.5f), iy1 = (int)(y1 + 0.5f);
+    int ix2 = (int)(x2 + 0.5f), iy2 = (int)(y2 + 0.5f);
+    SDL_RenderDrawLine(ren, ix1, iy1, ix2, iy2);
+    SDL_RenderDrawLine(ren, ix1 + 1, iy1, ix2 + 1, iy2);
+    SDL_RenderDrawLine(ren, ix1, iy1 + 1, ix2, iy2 + 1);
+}
+
+static void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col) {
+    float cx = r.x + r.w * 0.5f - 0.5f;
+    float cy = r.y + r.h * 0.5f - 0.5f;
+    SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, 255);
+
+    if (id == MPAD_FWD) {
+        /* 上向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx, cy - 10, cx - 8, cy - 2);
+        draw_thick_line(ren, cx, cy - 10, cx + 8, cy - 2);
+        draw_thick_line(ren, cx - 8, cy - 2, cx - 3, cy - 2);
+        draw_thick_line(ren, cx + 8, cy - 2, cx + 3, cy - 2);
+        draw_thick_line(ren, cx - 3, cy - 2, cx - 3, cy + 9);
+        draw_thick_line(ren, cx + 3, cy - 2, cx + 3, cy + 9);
+        draw_thick_line(ren, cx - 3, cy + 9, cx + 3, cy + 9);
+    } else if (id == MPAD_BACK) {
+        /* 下向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx, cy + 10, cx - 8, cy + 2);
+        draw_thick_line(ren, cx, cy + 10, cx + 8, cy + 2);
+        draw_thick_line(ren, cx - 8, cy + 2, cx - 3, cy + 2);
+        draw_thick_line(ren, cx + 8, cy + 2, cx + 3, cy + 2);
+        draw_thick_line(ren, cx - 3, cy + 2, cx - 3, cy - 9);
+        draw_thick_line(ren, cx + 3, cy + 2, cx + 3, cy - 9);
+        draw_thick_line(ren, cx - 3, cy - 9, cx + 3, cy - 9);
+    } else if (id == MPAD_STRAFE_L) {
+        /* 左向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx - 10, cy, cx - 2, cy - 8);
+        draw_thick_line(ren, cx - 10, cy, cx - 2, cy + 8);
+        draw_thick_line(ren, cx - 2, cy - 8, cx - 2, cy - 3);
+        draw_thick_line(ren, cx - 2, cy + 8, cx - 2, cy + 3);
+        draw_thick_line(ren, cx - 2, cy - 3, cx + 9, cy - 3);
+        draw_thick_line(ren, cx - 2, cy + 3, cx + 9, cy + 3);
+        draw_thick_line(ren, cx + 9, cy - 3, cx + 9, cy + 3);
+    } else if (id == MPAD_STRAFE_R) {
+        /* 右向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx + 10, cy, cx + 2, cy - 8);
+        draw_thick_line(ren, cx + 10, cy, cx + 2, cy + 8);
+        draw_thick_line(ren, cx + 2, cy - 8, cx + 2, cy - 3);
+        draw_thick_line(ren, cx + 2, cy + 8, cx + 2, cy + 3);
+        draw_thick_line(ren, cx + 2, cy - 3, cx - 9, cy - 3);
+        draw_thick_line(ren, cx + 2, cy + 3, cx - 9, cy + 3);
+        draw_thick_line(ren, cx - 9, cy - 3, cx - 9, cy + 3);
+    } else if (id == MPAD_STRAFE_B) {
+        /* 二重の下向き中抜き三角形（あとずさり） */
+        draw_thick_line(ren, cx - 9, cy - 7, cx + 9, cy - 7);
+        draw_thick_line(ren, cx - 9, cy - 7, cx, cy + 9);
+        draw_thick_line(ren, cx + 9, cy - 7, cx, cy + 9);
+        SDL_RenderDrawLine(ren, (int)(cx - 4), (int)(cy - 4), (int)(cx + 4), (int)(cy - 4));
+        SDL_RenderDrawLine(ren, (int)(cx - 4), (int)(cy - 4), (int)cx, (int)(cy + 3));
+        SDL_RenderDrawLine(ren, (int)(cx + 4), (int)(cy - 4), (int)cx, (int)(cy + 3));
+    } else if (id == MPAD_TURN_L) {
+        /* 左旋回（Uターン左） */
+        float arc_cx = cx + 1.0f, arc_cy = cy + 1.5f, rad = 6.5f;
+        int steps = 10;
+        for (int i = 0; i < steps; i++) {
+            float a0 = -3.14159f * 0.5f + 3.14159f * (float)i / steps;
+            float a1 = -3.14159f * 0.5f + 3.14159f * (float)(i + 1) / steps;
+            draw_thick_line(ren, arc_cx + SDL_cosf(a0) * rad, arc_cy + SDL_sinf(a0) * rad,
+                                 arc_cx + SDL_cosf(a1) * rad, arc_cy + SDL_sinf(a1) * rad);
+        }
+        draw_thick_line(ren, arc_cx, arc_cy - rad, cx - 7, arc_cy - rad);
+        draw_thick_line(ren, cx - 8, arc_cy - rad, cx - 3, arc_cy - rad - 5);
+        draw_thick_line(ren, cx - 8, arc_cy - rad, cx - 3, arc_cy - rad + 5);
+    } else if (id == MPAD_TURN_R) {
+        /* 右旋回（Uターン右） */
+        float arc_cx = cx - 1.0f, arc_cy = cy + 1.5f, rad = 6.5f;
+        int steps = 10;
+        for (int i = 0; i < steps; i++) {
+            float a0 = 3.14159f * 0.5f + 3.14159f * (float)i / steps;
+            float a1 = 3.14159f * 0.5f + 3.14159f * (float)(i + 1) / steps;
+            draw_thick_line(ren, arc_cx + SDL_cosf(a0) * rad, arc_cy + SDL_sinf(a0) * rad,
+                                 arc_cx + SDL_cosf(a1) * rad, arc_cy + SDL_sinf(a1) * rad);
+        }
+        draw_thick_line(ren, arc_cx, arc_cy - rad, cx + 7, arc_cy - rad);
+        draw_thick_line(ren, cx + 8, arc_cy - rad, cx + 3, arc_cy - rad - 5);
+        draw_thick_line(ren, cx + 8, arc_cy - rad, cx + 3, arc_cy - rad + 5);
+    } else if (id == MPAD_TURN_180) {
+        /* 後ろ振り向き（循環アーク2本） */
+        float rad = 7.5f;
+        int steps = 10;
+        /* 上側アーク -> 右端で右向き矢じり */
+        for (int i = 0; i < steps; i++) {
+            float a0 = -3.14159f * 0.90f + 3.14159f * 0.72f * (float)i / steps;
+            float a1 = -3.14159f * 0.90f + 3.14159f * 0.72f * (float)(i + 1) / steps;
+            draw_thick_line(ren, cx + SDL_cosf(a0) * rad, cy + SDL_sinf(a0) * rad,
+                                 cx + SDL_cosf(a1) * rad, cy + SDL_sinf(a1) * rad);
+        }
+        float tx = cx + SDL_cosf(-3.14159f * 0.18f) * rad;
+        float ty = cy + SDL_sinf(-3.14159f * 0.18f) * rad;
+        draw_thick_line(ren, tx, ty, tx - 5, ty);
+        draw_thick_line(ren, tx, ty, tx, ty - 5);
+        /* 下側アーク -> 左端で左向き矢じり */
+        for (int i = 0; i < steps; i++) {
+            float a0 = 3.14159f * 0.10f + 3.14159f * 0.72f * (float)i / steps;
+            float a1 = 3.14159f * 0.10f + 3.14159f * 0.72f * (float)(i + 1) / steps;
+            draw_thick_line(ren, cx + SDL_cosf(a0) * rad, cy + SDL_sinf(a0) * rad,
+                                 cx + SDL_cosf(a1) * rad, cy + SDL_sinf(a1) * rad);
+        }
+        float bx = cx + SDL_cosf(3.14159f * 0.82f) * rad;
+        float by = cy + SDL_sinf(3.14159f * 0.82f) * rad;
+        draw_thick_line(ren, bx, by, bx + 5, by);
+        draw_thick_line(ren, bx, by, bx, by + 5);
+    }
+}
+
 static void draw_move_pad(SDL_Renderer *ren) {
     if (!move_pad_open) return;
     const ThemePalette *th = cur_theme();
@@ -5668,18 +5780,16 @@ static void draw_move_pad(SDL_Renderer *ren) {
     SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
     SDL_RenderDrawRect(ren, &box);
 
-    /* ドラッグ用タイトルバー（コンパクト） & 閉じるボタン */
+    /* ドラッグ用タイトルバー & 閉じるボタン */
     SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
     SDL_RenderFillRect(ren, &title_r);
     SDL_RenderFillRect(ren, &close_r);
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
     SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, "3D MOVE", title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
     draw_text_centered(ren, font_xs, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
 
-    static const char *icons[MPAD_COUNT] = {
-        "↑", "↶", "↓", "↷", "◀", "▽", "▶", "↻"
-    };
     for (int i = 0; i < MPAD_COUNT; i++) {
         SDL_Rect r = btns[i];
         bool is_hov = (i == move_pad_hover);
@@ -5693,7 +5803,7 @@ static void draw_move_pad(SDL_Renderer *ren) {
         SDL_RenderFillRect(ren, &r);
         SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
         SDL_RenderDrawRect(ren, &r);
-        draw_text_centered(ren, font_md, icons[i], r.x, r.y, r.w, r.h, fg);
+        draw_move_pad_icon(ren, i, r, fg);
     }
 }
 
