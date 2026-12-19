@@ -300,6 +300,7 @@ static TTF_Font *font_xs = NULL;
 static TTF_Font *font_sm = NULL;
 static TTF_Font *font_md = NULL;
 static int loaded_font_base = 0;
+static int debug_font_mode = 0; /* 0:default, 1:localfont.ttf, 2:webfont.ttf */
 
 static int ui_lang = LANG_JA;
 static int ui_theme = THEME_DARK;
@@ -959,6 +960,21 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
 }
 
 static TTF_Font *open_best_font(int ptsize) {
+    if (debug_font_mode == 1 || debug_font_mode == 2) {
+        const char *target = (debug_font_mode == 1) ? "localfont.ttf" : "webfont.ttf";
+#ifndef __EMSCRIPTEN__
+        char *base_path = SDL_GetBasePath();
+        if (base_path) {
+            char full_path[1024];
+            snprintf(full_path, sizeof(full_path), "%s%s", base_path, target);
+            SDL_free(base_path);
+            TTF_Font *f = TTF_OpenFont(full_path, ptsize);
+            if (f) return f;
+        }
+#endif
+        TTF_Font *f = TTF_OpenFont(target, ptsize);
+        if (f) return f;
+    }
 #ifdef __EMSCRIPTEN__
     return TTF_OpenFont("webfont.ttf", ptsize);
 #else
@@ -2304,6 +2320,17 @@ static void step_forward(int delta) {
 #define SHRUNK_FONT_MIN_PT 8
 #define SHRUNK_FONT_MAX_PT 32
 static TTF_Font *shrunk_font_cache[SHRUNK_FONT_MAX_PT + 1] = { NULL };
+
+static void free_shrunk_font_cache(void);
+
+static void reload_all_fonts(void) {
+    if (font_xs) { TTF_CloseFont(font_xs); font_xs = NULL; }
+    if (font_sm) { TTF_CloseFont(font_sm); font_sm = NULL; }
+    if (font_md) { TTF_CloseFont(font_md); font_md = NULL; }
+    free_shrunk_font_cache();
+    loaded_font_base = 0;
+    needs_redraw = true;
+}
 
 static void free_shrunk_font_cache(void) {
     for (int pt = SHRUNK_FONT_MIN_PT; pt <= SHRUNK_FONT_MAX_PT; pt++) {
@@ -6982,6 +7009,17 @@ static void process_event(SDL_Event *ev_ptr) {
                                 input_mode = INPUT_CONFIRM_QUIT;
                             }
                         }
+                        break;
+                    case SDLK_F9:
+#ifdef __EMSCRIPTEN__
+                        debug_font_mode = (debug_font_mode == 1) ? 2 : 1;
+#else
+                        debug_font_mode = (debug_font_mode == 2) ? 1 : 2;
+#endif
+                        reload_all_fonts();
+                        snprintf(status_msg, sizeof(status_msg),
+                                 "[DEBUG] Font: %s",
+                                 (debug_font_mode == 1) ? "localfont.ttf" : "webfont.ttf");
                         break;
                     case SDLK_3:
                     case SDLK_KP_3:
