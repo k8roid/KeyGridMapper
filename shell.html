@@ -148,22 +148,27 @@
 
     document.getElementById('btn-fullscreen').addEventListener('click', function() {
       var doc = document;
-      var el = doc.documentElement;
+      var el = doc.body;
       var isFull = !!(doc.fullscreenElement || doc.webkitFullscreenElement);
       if (!isFull) {
-        if (el.requestFullscreen) {
-          el.requestFullscreen().catch(function() {});
-        } else if (el.webkitRequestFullscreen) {
-          el.webkitRequestFullscreen();
+        var req = el.requestFullscreen
+          ? el.requestFullscreen()
+          : (el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null);
+        if (req && req.then) {
+          req.then(function() {
+            if (window.kgmResetOrientationAndSync) window.kgmResetOrientationAndSync();
+          }).catch(function() {});
         }
       } else {
-        if (doc.exitFullscreen) {
-          doc.exitFullscreen().catch(function() {});
-        } else if (doc.webkitExitFullscreen) {
-          doc.webkitExitFullscreen();
+        var ex = doc.exitFullscreen
+          ? doc.exitFullscreen()
+          : (doc.webkitExitFullscreen ? doc.webkitExitFullscreen() : null);
+        if (ex && ex.then) {
+          ex.then(function() {
+            if (window.kgmResetOrientationAndSync) window.kgmResetOrientationAndSync();
+          }).catch(function() {});
         }
       }
-      document.getElementById('canvas').focus();
     });
 
     document.getElementById('btn-import').addEventListener('click', function() {
