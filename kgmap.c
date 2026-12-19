@@ -328,6 +328,7 @@ static char rename_src_disp[128] = "";
 static bool map_dirty = false;
 static int saved_undo_pos = 0;
 static bool needs_redraw = true;
+
 #ifdef __EMSCRIPTEN__
 static bool g_exiting_web = false;
 static bool web_ime_active = false;
@@ -519,6 +520,68 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
 static char current_file[512] = DEFAULT_FILENAME;
 static char status_msg[256] = "Ready";
 static int input_mode = INPUT_NONE;
+
+/* マウスホバー判定用ステート (2Dグリッドのみ) */
+enum { HOVER_NONE = 0, HOVER_CELL = 1, HOVER_WALL = 2 };
+static int hover_kind = HOVER_NONE;
+static int hover_x = -1, hover_y = -1;
+static int hover_dir = DIR_N;
+static int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
+
+static void clear_hover(void) {
+    if (hover_kind != HOVER_NONE) {
+        hover_kind = HOVER_NONE;
+        hover_x = -1;
+        hover_y = -1;
+        needs_redraw = true;
+    }
+}
+
+static void update_hover_from_mouse(int mx, int my) {
+    if (last_grid_cell_px <= 0 || input_mode != INPUT_NONE) {
+        clear_hover();
+        return;
+    }
+    int sz = map.size;
+    int cell_px = last_grid_cell_px;
+    int grid_px = sz * cell_px;
+    int rx = mx - last_grid_ox;
+    int ry = my - last_grid_oy;
+
+    if (rx < 0 || ry < 0 || rx >= grid_px || ry >= grid_px) {
+        clear_hover();
+        return;
+    }
+
+    int gx = rx / cell_px;
+    int gy = sz - 1 - (ry / cell_px);
+    int lx = rx % cell_px;
+    int ly = ry % cell_px;
+
+    int edge = cell_px * 22 / 100;
+    if (edge < 4) edge = 4;
+
+    int d_n = ly;
+    int d_s = (cell_px - 1) - ly;
+    int d_w = lx;
+    int d_e = (cell_px - 1) - lx;
+
+    int min_d = d_n;
+    int dir = DIR_N;
+    if (d_s < min_d) { min_d = d_s; dir = DIR_S; }
+    if (d_w < min_d) { min_d = d_w; dir = DIR_W; }
+    if (d_e < min_d) { min_d = d_e; dir = DIR_E; }
+
+    int new_kind = (min_d < edge) ? HOVER_WALL : HOVER_CELL;
+    if (new_kind != hover_kind || gx != hover_x || gy != hover_y ||
+        (new_kind == HOVER_WALL && dir != hover_dir)) {
+        hover_kind = new_kind;
+        hover_x = gx;
+        hover_y = gy;
+        hover_dir = dir;
+        needs_redraw = true;
+    }
+}
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
 static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
@@ -4395,6 +4458,9 @@ void render(SDL_Renderer *ren) {
         ox = margin_left;
         oy = margin_top + (max_grid_h - grid_px) / 2;
     }
+    last_grid_ox = ox;
+    last_grid_oy = oy;
+    last_grid_cell_px = cell_px;
 
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
@@ -4554,6 +4620,34 @@ void render(SDL_Renderer *ren) {
                 SDL_RenderDrawRect(ren, &outline_r);
             }
         }
+    }
+
+    /* マウスホバーハイライト (床 / 壁) */
+    if (hover_kind != HOVER_NONE && input_mode == INPUT_NONE &&
+        hover_x >= 0 && hover_x < sz && hover_y >= 0 && hover_y < sz) {
+        int hpx = ox + hover_x * cell_px;
+        int hpy = oy + (sz - 1 - hover_y) * cell_px;
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        if (hover_kind == HOVER_CELL) {
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 55);
+            SDL_Rect fill_r = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
+            SDL_RenderFillRect(ren, &fill_r);
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 200);
+            SDL_Rect rim_r = { hpx + 1, hpy + 1, cell_px - 2, cell_px - 2 };
+            SDL_RenderDrawRect(ren, &rim_r);
+        } else if (hover_kind == HOVER_WALL) {
+            int thick = cell_px / 6;
+            if (thick < 4) thick = 4;
+            int half_t = thick / 2;
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 195);
+            SDL_Rect wr = { 0, 0, 0, 0 };
+            if (hover_dir == DIR_N)      wr = (SDL_Rect){ hpx, hpy - half_t, cell_px, thick };
+            else if (hover_dir == DIR_S) wr = (SDL_Rect){ hpx, hpy + cell_px - half_t, cell_px, thick };
+            else if (hover_dir == DIR_W) wr = (SDL_Rect){ hpx - half_t, hpy, thick, cell_px };
+            else                         wr = (SDL_Rect){ hpx + cell_px - half_t, hpy, thick, cell_px };
+            SDL_RenderFillRect(ren, &wr);
+        }
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     }
 
     /* カーソル描画 */
@@ -5921,6 +6015,14 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
         if (ev.type == SDL_QUIT) {
             running = false;
+        } else if (ev.type == SDL_MOUSEMOTION) {
+            update_hover_from_mouse(ev.motion.x, ev.motion.y);
+            g_running = running;
+            return;
+        } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_LEAVE) {
+            clear_hover();
+            g_running = running;
+            return;
         } else if (input_mode == INPUT_CONFIRM_LOCKED) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
