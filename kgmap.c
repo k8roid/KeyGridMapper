@@ -530,7 +530,8 @@ static int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
 
 /* 壁長押し / ダブルクリック用サブメニュー */
 enum {
-    WMENU_LOCKED = 0,
+    WMENU_DOOR = 0,
+    WMENU_LOCKED,
     WMENU_SECRET,
     WMENU_GRATE,
     WMENU_BARRED,
@@ -976,8 +977,10 @@ static bool handle_wall_menu_click(int mx, int my) {
         /* 親項目クリック時はそのまま開いた状態を維持 */
         return true;
     }
-    if (wall_menu_hover == WMENU_LOCKED || wall_menu_hover == WMENU_SECRET || wall_menu_hover == WMENU_GRATE) {
-        uint8_t w = (wall_menu_hover == WMENU_LOCKED) ? WALL_LOCKED :
+    if (wall_menu_hover == WMENU_DOOR || wall_menu_hover == WMENU_LOCKED ||
+        wall_menu_hover == WMENU_SECRET || wall_menu_hover == WMENU_GRATE) {
+        uint8_t w = (wall_menu_hover == WMENU_DOOR)   ? WALL_DOOR :
+                    (wall_menu_hover == WMENU_LOCKED) ? WALL_LOCKED :
                     (wall_menu_hover == WMENU_SECRET) ? WALL_SECRET : WALL_GRATE;
         history_push();
         set_wall_edge(map.cur_floor, wall_menu_x, wall_menu_y, wall_menu_dir, w);
@@ -6856,10 +6859,10 @@ void render(SDL_Renderer *ren) {
     /* 特殊壁サブメニュー描画 */
     if (wall_menu_open) {
         const char *labels_ja[WMENU_COUNT] = {
-            "鍵付き扉", "隠し扉", "鉄格子", "閂扉  ▶", "一方通行 ▶"
+            "扉", "鍵付き扉", "隠し扉", "鉄格子", "閂扉  ▶", "一方通行 ▶"
         };
         const char *labels_en[WMENU_COUNT] = {
-            "Locked Door", "Secret Door", "Grate", "Barred ▶", "One-Way ▶"
+            "Door", "Locked Door", "Secret Door", "Grate", "Barred ▶", "One-Way ▶"
         };
         const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
         int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
