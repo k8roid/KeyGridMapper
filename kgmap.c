@@ -7208,6 +7208,11 @@ void render(SDL_Renderer *ren) {
 }
 
 static void update_fullscreen_cursor(SDL_Window *win, bool fullscreen) {
+#ifdef __EMSCRIPTEN__
+    (void)win;
+    (void)fullscreen;
+    SDL_ShowCursor(SDL_ENABLE);
+#else
     if (fullscreen) {
         int w = DEFAULT_WIN_W, h = DEFAULT_WIN_H;
         SDL_GetWindowSize(win, &w, &h);
@@ -7216,6 +7221,7 @@ static void update_fullscreen_cursor(SDL_Window *win, bool fullscreen) {
     } else {
         SDL_ShowCursor(SDL_ENABLE);
     }
+#endif
 }
 
 static bool is_modifier_key(SDL_Keycode k) {
