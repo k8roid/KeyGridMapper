@@ -707,8 +707,8 @@ static SDL_Rect get_floor_menu_rect(void) {
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
     int mw = (ui_lang == LANG_JA) ? 156 : 148;
     int mh = item_h * FMENU_COUNT + 8;
-    int mx = floor_menu_px;
-    int my = floor_menu_py;
+    int mx = floor_menu_px - mw / 2;
+    int my = floor_menu_py - (4 + item_h / 2);
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (mx + mw > ww - 8) mx = ww - mw - 8;
@@ -754,8 +754,8 @@ static void open_floor_menu(int gx, int gy, int px, int py) {
     floor_menu_open = true;
     floor_menu_x = gx;
     floor_menu_y = gy;
-    floor_menu_px = px + 8;
-    floor_menu_py = py + 8;
+    floor_menu_px = px;
+    floor_menu_py = py;
     floor_menu_hover = -1;
     floor_menu_sub_hover = -1;
     fmenu_item_press = false;
@@ -865,8 +865,8 @@ static SDL_Rect get_wall_menu_rect(void) {
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
     int mw = (ui_lang == LANG_JA) ? 148 : 140;
     int mh = item_h * WMENU_COUNT + 8;
-    int mx = wall_menu_px;
-    int my = wall_menu_py;
+    int mx = wall_menu_px - mw / 2;
+    int my = wall_menu_py - (4 + item_h / 2);
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (mx + mw > ww - 8) mx = ww - mw - 8;
@@ -897,8 +897,8 @@ static void open_wall_menu(int gx, int gy, int dir, int px, int py) {
     wall_menu_x = gx;
     wall_menu_y = gy;
     wall_menu_dir = dir;
-    wall_menu_px = px + 8;
-    wall_menu_py = py + 8;
+    wall_menu_px = px;
+    wall_menu_py = py;
     wall_menu_hover = -1;
     wall_menu_sub_hover = -1;
     needs_redraw = true;
@@ -5095,8 +5095,8 @@ static SDL_Rect get_other_menu_rect(void) {
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (mw > ww - 16) mw = ww - 16;
     int mh = item_h * OMENU_COUNT + 8;
-    int mx = other_menu_px;
-    int my = other_menu_py;
+    int mx = other_menu_px - mw / 2;
+    int my = other_menu_py - (4 + item_h / 2);
     if (mx + mw > ww - 8) mx = ww - mw - 8;
     if (my + mh > wh - 8) my = wh - mh - 8;
     if (mx < 8) mx = 8;
@@ -5134,8 +5134,8 @@ static SDL_Rect get_other_submenu_rect(int main_idx) {
 
 static void open_other_menu(int px, int py) {
     other_menu_open = true;
-    other_menu_px = px + 8;
-    other_menu_py = py + 8;
+    other_menu_px = px;
+    other_menu_py = py;
     other_menu_hover = -1;
     other_menu_sub_hover = -1;
     needs_redraw = true;
