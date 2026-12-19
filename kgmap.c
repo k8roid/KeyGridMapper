@@ -6763,7 +6763,16 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                     floor_press_active = false;
                     floor_longpress_fired = true;
-                    open_floor_menu(hover_x, hover_y, ev.button.x, ev.button.y);
+                    if (floor_brush_kind != FBRUSH_VISITED) {
+                        floor_brush_kind = FBRUSH_VISITED;
+                        floor_brush_tile = TILE_NONE;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "床ブラシを解除しました（踏破色ON/OFF）"
+                                                    : "Floor brush cleared (Visited ON/OFF)");
+                        needs_redraw = true;
+                    } else {
+                        open_floor_menu(hover_x, hover_y, ev.button.x, ev.button.y);
+                    }
                 } else {
                     last_click_modified_floor = false;
                     last_click_modified_wall = false;
