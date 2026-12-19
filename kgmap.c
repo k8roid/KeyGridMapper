@@ -4899,6 +4899,201 @@ static void export_floor_png(void) {
 #endif
 }
 
+/* 画面内クリック可能UIボタン / リスト行のヒットテスト管理 */
+#define MAX_UI_BTNS 64
+enum {
+    UIBTN_NONE = 0,
+    UIBTN_MODAL_YES,
+    UIBTN_MODAL_NO,
+    UIBTN_MOUSE_HELP_CLOSE,
+    UIBTN_HDR_MINUS,
+    UIBTN_HDR_PLUS,
+    UIBTN_HDR_RESET,
+    UIBTN_HDR_DONE,
+    UIBTN_CLIP_SEL_CONFIRM,
+    UIBTN_CLIP_SEL_RESET,
+    UIBTN_CLIP_CANCEL,
+    UIBTN_CLIP_ROT_CCW,
+    UIBTN_CLIP_ROT_CW,
+    UIBTN_CLIP_PASTE_EXEC,
+    UIBTN_TP_FLOOR_UP,
+    UIBTN_TP_FLOOR_DN,
+    UIBTN_TP_CONFIRM,
+    UIBTN_TP_CANCEL,
+    UIBTN_WARP_CANCEL,
+    UIBTN_RESET_ITEM,
+    UIBTN_SIZE_ITEM,
+    UIBTN_SIZE_CANCEL,
+    UIBTN_DMENU_ITEM,
+    UIBTN_DMENU_BACK,
+    UIBTN_DMENU_EXEC_DST,
+    UIBTN_LOAD_ITEM,
+    UIBTN_LOAD_OPEN,
+    UIBTN_LOAD_RENAME,
+    UIBTN_LOAD_DELETE,
+    UIBTN_LOAD_IME,
+    UIBTN_LOAD_CANCEL,
+    UIBTN_TEXT_OK,
+    UIBTN_TEXT_CANCEL
+};
+
+typedef struct {
+    SDL_Rect rect;
+    int action;
+    int arg;
+} UiBtn;
+
+static UiBtn ui_btns[MAX_UI_BTNS];
+static int ui_btn_count = 0;
+
+static bool mouse_help_open = false;
+static bool clip_select_waiting_first = false;
+static bool clip_dragging = false;
+static Uint32 last_load_click_tick = 0;
+static int last_load_click_idx = -1;
+
+static void ui_btns_clear(void) {
+    ui_btn_count = 0;
+}
+
+static void ui_btn_add(SDL_Rect r, int action, int arg) {
+    if (ui_btn_count < MAX_UI_BTNS) {
+        ui_btns[ui_btn_count].rect = r;
+        ui_btns[ui_btn_count].action = action;
+        ui_btns[ui_btn_count].arg = arg;
+        ui_btn_count++;
+    }
+}
+
+static void draw_ui_button(SDL_Renderer *ren, SDL_Rect r, const char *label,
+                           SDL_Color bg, SDL_Color border, SDL_Color txt,
+                           int action, int arg) {
+    SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
+    SDL_RenderFillRect(ren, &r);
+    SDL_SetRenderDrawColor(ren, border.r, border.g, border.b, 255);
+    SDL_RenderDrawRect(ren, &r);
+    draw_text_centered(ren, font_sm, label, r.x, r.y, r.w, r.h, txt);
+    ui_btn_add(r, action, arg);
+}
+
+/* マップ外シングルクリック用「その他メニュー」 */
+enum {
+    OMENU_UNDO = 0,
+    OMENU_REDO,
+    OMENU_VIEW,
+    OMENU_FLOOR,
+    OMENU_EDIT,
+    OMENU_FILE,
+    OMENU_MOUSE_HELP,
+    OMENU_COUNT
+};
+static bool other_menu_open = false;
+static int other_menu_px = 0, other_menu_py = 0;
+static int other_menu_hover = -1;
+static int other_menu_sub_hover = -1;
+
+static int get_other_sub_count(int main_idx) {
+    switch (main_idx) {
+        case OMENU_VIEW:  return 5;
+        case OMENU_FLOOR: return 3;
+        case OMENU_EDIT:  return 3;
+        case OMENU_FILE:  return 8;
+        default:          return 0;
+    }
+}
+
+static SDL_Rect get_other_menu_rect(void) {
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int mw = (ui_lang == LANG_JA) ? 184 : 168;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (mw > ww - 16) mw = ww - 16;
+    int mh = item_h * OMENU_COUNT + 8;
+    int mx = other_menu_px;
+    int my = other_menu_py;
+    if (mx + mw > ww - 8) mx = ww - mw - 8;
+    if (my + mh > wh - 8) my = wh - mh - 8;
+    if (mx < 8) mx = 8;
+    if (my < 8) my = 8;
+    return (SDL_Rect){ mx, my, mw, mh };
+}
+
+static SDL_Rect get_other_submenu_rect(int main_idx) {
+    SDL_Rect mr = get_other_menu_rect();
+    int cnt = get_other_sub_count(main_idx);
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int sw = (ui_lang == LANG_JA) ? 206 : 194;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (sw > ww - 16) sw = ww - 16;
+    int sh = item_h * cnt + 8;
+    int sx = mr.x + mr.w;
+    int sy = mr.y + 4 + main_idx * item_h;
+    if (sx + sw > ww - 8) sx = mr.x - sw;
+    if (sy + sh > wh - 8) sy = wh - sh - 8;
+    if (sx < 8) sx = 8;
+    if (sy < 8) sy = 8;
+    return (SDL_Rect){ sx, sy, sw, sh };
+}
+
+static void open_other_menu(int px, int py) {
+    other_menu_open = true;
+    other_menu_px = px + 8;
+    other_menu_py = py + 8;
+    other_menu_hover = -1;
+    other_menu_sub_hover = -1;
+    needs_redraw = true;
+}
+
+static void close_other_menu(void) {
+    if (other_menu_open) {
+        other_menu_open = false;
+        other_menu_hover = -1;
+        other_menu_sub_hover = -1;
+        needs_redraw = true;
+    }
+}
+
+static void update_other_menu_hover(int mx, int my) {
+    if (!other_menu_open) return;
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect mr = get_other_menu_rect();
+    int old_h = other_menu_hover;
+    int old_s = other_menu_sub_hover;
+
+    int sub_cnt = get_other_sub_count(other_menu_hover);
+    if (sub_cnt > 0) {
+        SDL_Rect sr = get_other_submenu_rect(other_menu_hover);
+        if (mx >= sr.x && mx < sr.x + sr.w && my >= sr.y && my < sr.y + sr.h) {
+            int si = (my - (sr.y + 4)) / item_h;
+            if (si >= 0 && si < sub_cnt) {
+                other_menu_sub_hover = si;
+                if (old_s != other_menu_sub_hover) needs_redraw = true;
+                return;
+            }
+        }
+        int bx0 = (mr.x < sr.x ? mr.x : sr.x);
+        int bx1 = (mr.x + mr.w > sr.x + sr.w ? mr.x + mr.w : sr.x + sr.w);
+        int by0 = sr.y - 6;
+        int by1 = sr.y + sr.h + 6;
+        if (mx >= bx0 && mx < bx1 && my >= by0 && my < by1 &&
+            !(mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h)) {
+            other_menu_sub_hover = -1;
+            if (old_s != other_menu_sub_hover) needs_redraw = true;
+            return;
+        }
+    }
+
+    other_menu_sub_hover = -1;
+    if (mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h) {
+        int mi = (my - (mr.y + 4)) / item_h;
+        other_menu_hover = (mi >= 0 && mi < OMENU_COUNT) ? mi : -1;
+    } else {
+        other_menu_hover = -1;
+    }
+    if (old_h != other_menu_hover || old_s != other_menu_sub_hover) needs_redraw = true;
+}
+
 void render(SDL_Renderer *ren) {
     const ThemePalette *th = cur_theme();
     int win_w = DEFAULT_WIN_W;
@@ -4906,6 +5101,7 @@ void render(SDL_Renderer *ren) {
     SDL_GetRendererOutputSize(ren, &win_w, &win_h);
     bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
     update_fonts_for_size(win_w, win_h, portrait);
+    ui_btns_clear();
 
     SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
     SDL_RenderClear(ren);
@@ -5038,7 +5234,7 @@ void render(SDL_Renderer *ren) {
     }
 
     /* 矩形選択・貼り付けプレビュー描画 */
-    if (clip_mode == CLIP_SELECT) {
+    if (clip_mode == CLIP_SELECT && !clip_select_waiting_first) {
         int x0 = (clip_x1 < map.cx) ? clip_x1 : map.cx;
         int x1 = (clip_x1 > map.cx) ? clip_x1 : map.cx;
         int y0 = (clip_y1 < map.cy) ? clip_y1 : map.cy;
@@ -5108,6 +5304,11 @@ void render(SDL_Renderer *ren) {
 
     /* マウスホバーハイライト (床 / 壁) */
     if (hover_kind != HOVER_NONE && input_mode == INPUT_NONE &&
+        !other_menu_open && !mouse_help_open &&
+        clip_mode == CLIP_NONE && !tp_mode && !warp_select_mode &&
+#ifdef __EMSCRIPTEN__
+        !header_adjust_mode &&
+#endif
         hover_x >= 0 && hover_x < sz && hover_y >= 0 && hover_y < sz) {
         int hpx = ox + hover_x * cell_px;
         int hpy = oy + (sz - 1 - hover_y) * cell_px;
@@ -5665,6 +5866,24 @@ void render(SDL_Renderer *ren) {
     }
     sy += box_h + line_sm / 2;
 
+#ifndef __EMSCRIPTEN__
+    if (input_mode == INPUT_MEMO || input_mode == INPUT_DUNGEON_NAME ||
+        input_mode == INPUT_SAVE_AS || input_mode == INPUT_RENAME_FILE ||
+        input_mode == INPUT_CHANGE_DIR) {
+        int tbh = line_sm + 6;
+        int tbw = (panel_w - 8) / 2;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "確定" : "OK",
+                       th->list_sel_bg, th->accent_green, th->text_main,
+                       UIBTN_TEXT_OK, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub,
+                       UIBTN_TEXT_CANCEL, 0);
+        sy += tbh + 6;
+    }
+#endif
+
     if (portrait) {
         draw_text(ren, font_sm, status_msg, sx, sy, th->accent_cyan);
         sy += line_sm + 4;
@@ -5785,24 +6004,27 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, hdr, sx, sy, th->accent_yellow);
         sy += line_sm + 4;
 
+        int dm_btn_h = line_sm + 6;
+        int dm_list_bottom = area_bottom - dm_btn_h - 6;
         if (item_count == 0) {
             draw_text(ren, font_sm,
-                      ui_lang == LANG_JA ? "(既存ファイルなし: 上欄に新規ファイル名を入力してEnter)"
-                                         : "(No files: Type new filename above & press Enter)",
+                      ui_lang == LANG_JA ? "(既存ファイルなし: 上欄に新規ファイル名を入力して実行)"
+                                         : "(No files: Type new filename above & run)",
                       sx + 4, sy, th->text_dim);
         } else {
-            int max_rows = (area_bottom - sy) / (line_sm + 2);
+            int max_rows = (dm_list_bottom - sy) / (line_sm + 2);
             if (max_rows < 1) max_rows = 1;
             int start_idx = 0;
             if (dmenu_sel >= max_rows) start_idx = dmenu_sel - max_rows + 1;
 
             for (int i = start_idx; i < item_count && (i - start_idx) < max_rows; i++) {
                 bool is_sel = (i == dmenu_sel);
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 1 };
                 if (is_sel) {
-                    SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 1 };
                     SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                     SDL_RenderFillRect(ren, &sel_r);
                 }
+                ui_btn_add(sel_r, UIBTN_DMENU_ITEM, i);
                 snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", items[i]);
                 SDL_Color col = is_sel
                     ? ((dmenu_stage == DMENU_DELETE) ? th->accent_red : th->accent_yellow)
@@ -5810,6 +6032,26 @@ void render(SDL_Renderer *ren) {
                 draw_text(ren, font_sm, line, sx + 4, sy, col);
                 sy += line_sm + 2;
             }
+        }
+        int dm_by = area_bottom - dm_btn_h;
+        if (dm_by > sy + 2) dm_by = sy + 6;
+        if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+            int bw = (panel_w - 8) / 2;
+            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, bw, dm_btn_h },
+                           ui_lang == LANG_JA ? "実行" : "Run",
+                           th->list_sel_bg, th->accent_green, th->text_main,
+                           UIBTN_DMENU_EXEC_DST, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, dm_by, bw, dm_btn_h },
+                           ui_lang == LANG_JA ? "戻る" : "Back",
+                           th->box_bg, th->box_border, th->text_sub,
+                           UIBTN_DMENU_BACK, 0);
+        } else {
+            const char *back_lbl = (dmenu_stage == DMENU_MAIN)
+                ? (ui_lang == LANG_JA ? "閉じる" : "Close")
+                : (ui_lang == LANG_JA ? "戻る" : "Back");
+            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, panel_w, dm_btn_h },
+                           back_lbl, th->box_bg, th->box_border, th->text_sub,
+                           UIBTN_DMENU_BACK, 0);
         }
     } else if (input_mode == INPUT_CONFIRM_RESET) {
         const char *hdr = (ui_lang == LANG_JA)
@@ -5836,11 +6078,12 @@ void render(SDL_Renderer *ren) {
 
         for (int i = 0; i < 5; i++) {
             bool is_sel = (i == reset_menu_sel);
+            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
             if (is_sel) {
-                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
                 SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                 SDL_RenderFillRect(ren, &sel_r);
             }
+            ui_btn_add(sel_r, UIBTN_RESET_ITEM, i);
             snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
             SDL_Color col = is_sel ? ((i == 0 || i == 2) ? th->accent_red : th->accent_yellow) : th->text_main;
             draw_text(ren, font_sm, line, sx + 4, sy, col);
@@ -5857,11 +6100,12 @@ void render(SDL_Renderer *ren) {
         for (int i = 0; i < 3; i++) {
             bool is_sel = (i == size_menu_sel);
             bool is_cur = (sizes[i] == map.size);
+            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
             if (is_sel) {
-                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
                 SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                 SDL_RenderFillRect(ren, &sel_r);
             }
+            ui_btn_add(sel_r, UIBTN_SIZE_ITEM, i);
             if (is_cur) {
                 snprintf(line, sizeof(line), "%s %dx%d  %s",
                          is_sel ? ">" : " ", sizes[i], sizes[i],
@@ -5873,6 +6117,11 @@ void render(SDL_Renderer *ren) {
             draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
             sy += line_sm + 4;
         }
+        sy += 4;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, panel_w, line_sm + 6 },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub,
+                       UIBTN_SIZE_CANCEL, 0);
     } else if (input_mode == INPUT_LOAD_AS || input_mode == INPUT_RENAME_FILE || input_mode == INPUT_CONFIRM_DELETE_FILE) {
 #ifdef __EMSCRIPTEN__
         snprintf(line, sizeof(line), "%s",
@@ -5890,12 +6139,15 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
         sy += line_sm + 2;
 
+        int ld_btn_h = line_sm + 6;
+        int ld_list_bottom = area_bottom - ld_btn_h - 6;
         if (file_list_count == 0) {
             draw_text(ren, font_sm,
                       ui_lang == LANG_JA ? "(保存済みファイルがありません)" : "(No saved files found)",
                       sx + 8, sy, th->text_dim);
+            sy += line_sm + 4;
         } else {
-            int max_rows = (area_bottom - sy) / line_sm;
+            int max_rows = (ld_list_bottom - sy) / line_sm;
             if (max_rows < 1) max_rows = 1;
             int start_idx = 0;
             if (file_list_sel >= max_rows) {
@@ -5903,10 +6155,13 @@ void render(SDL_Renderer *ren) {
             }
             for (int i = start_idx; i < file_list_count && (i - start_idx) < max_rows; i++) {
                 bool is_sel = (i == file_list_sel);
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm };
                 if (is_sel) {
-                    SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm };
                     SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                     SDL_RenderFillRect(ren, &sel_r);
+                }
+                if (input_mode == INPUT_LOAD_AS) {
+                    ui_btn_add(sel_r, UIBTN_LOAD_ITEM, i);
                 }
                 if (file_list[i].dungeon_name[0] != '\0') {
                     snprintf(line, sizeof(line), "%s %s  (%s)",
@@ -5921,6 +6176,45 @@ void render(SDL_Renderer *ren) {
                 draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
                 sy += line_sm;
             }
+        }
+        if (input_mode == INPUT_LOAD_AS) {
+            int ld_by = area_bottom - ld_btn_h;
+            if (ld_by > sy + 4) ld_by = sy + 6;
+            int gap = 4;
+#ifdef __EMSCRIPTEN__
+            int nbtns = 5;
+            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "読込" : "Load",
+                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "改名" : "Ren",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "削除" : "Del",
+                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
+                           "IME",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_IME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 4, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "閉じる" : "Close",
+                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
+#else
+            int nbtns = 4;
+            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "読込" : "Load",
+                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "改名" : "Rename",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "削除" : "Delete",
+                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "閉じる" : "Close",
+                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
+#endif
         }
 #ifdef __EMSCRIPTEN__
     } else if (header_adjust_mode) {
@@ -5938,22 +6232,22 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
         sy += line_sm + 6;
 
-        const char *ha_k1 = (ui_lang == LANG_JA)
-            ? "↑ キー       : ヘッダーを狭める / 上へ詰める (-4px)"
-            : "Up Arrow     : Shrink header / move up (-4px)";
-        const char *ha_k2 = (ui_lang == LANG_JA)
-            ? "↓ キー       : 上部余白を広げる / 下へ下げる (+4px)"
-            : "Down Arrow   : Expand top padding / move down (+4px)";
-        const char *ha_k3 = (ui_lang == LANG_JA)
-            ? "0 / r キー   : 初期状態 (0px) にリセット"
-            : "0 / r        : Reset to default (0px)";
-        const char *ha_k4 = (ui_lang == LANG_JA)
-            ? "Enter / Esc / h : 設定を確定して通常操作へ戻る"
-            : "Enter / Esc / h : Confirm & return to normal mode";
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k1, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
+        int bh = line_sm + 8;
+        int bw = (panel_w - 8) / 2;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, bw, bh },
+                       ui_lang == LANG_JA ? "-4px (上へ)" : "-4px (Up)",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_HDR_MINUS, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, sy, bw, bh },
+                       ui_lang == LANG_JA ? "+4px (下へ)" : "+4px (Down)",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_HDR_PLUS, 0);
+        sy += bh + 6;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, bw, bh },
+                       ui_lang == LANG_JA ? "0px リセット" : "Reset (0px)",
+                       th->box_bg, th->box_border, th->text_main, UIBTN_HDR_RESET, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, sy, bw, bh },
+                       ui_lang == LANG_JA ? "完了" : "Done",
+                       th->list_sel_bg, th->accent_green, th->text_main, UIBTN_HDR_DONE, 0);
+        sy += bh + 8;
 #endif
     } else if (clip_mode == CLIP_SELECT) {
         const char *cs_title = (ui_lang == LANG_JA)
@@ -5962,49 +6256,58 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, cs_title, sx, sy, clip_is_cut ? th->accent_orange : th->accent_cyan);
         sy += line_sm + 4;
 
-        const char *cs_lines_ja[] = {
-            "・矢印キー : 選択範囲の大きさを変更",
-            "・Enter    : 範囲を決定して貼り付け先選択へ",
-            "・Esc      : 範囲選択をキャンセル",
-            NULL
-        };
-        const char *cs_lines_en[] = {
-            "- Arrows   : Change selection range",
-            "- Enter    : Confirm range & choose paste pos",
-            "- Esc      : Cancel selection",
-            NULL
-        };
-        const char **cs_lines = (ui_lang == LANG_JA) ? cs_lines_ja : cs_lines_en;
-        for (int i = 0; cs_lines[i]; i++) {
-            draw_text(ren, font_xs, cs_lines[i], sx, sy, th->text_main);
-            sy += line_sm;
+        const char *guide = clip_select_waiting_first
+            ? (ui_lang == LANG_JA ? "マップ上の始点セルをクリック／ドラッグしてください"
+                                  : "Click or drag the start cell on the map")
+            : (ui_lang == LANG_JA ? "終点セルをクリック／ドラッグ後「範囲決定」を押してください"
+                                  : "Adjust end cell by click/drag, then confirm");
+        draw_text(ren, font_xs, guide, sx, sy, th->text_main);
+        sy += line_sm + 4;
+
+        int bh = line_sm + 8;
+        if (!clip_select_waiting_first) {
+            int bw = (panel_w - 8) / 2;
+            draw_ui_button(ren, (SDL_Rect){ sx, sy, bw, bh },
+                           ui_lang == LANG_JA ? "範囲決定" : "Confirm Area",
+                           th->list_sel_bg, th->accent_green, th->text_main, UIBTN_CLIP_SEL_CONFIRM, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, sy, bw, bh },
+                           ui_lang == LANG_JA ? "始点再選択" : "Re-pick Start",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_CLIP_SEL_RESET, 0);
+            sy += bh + 6;
         }
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, panel_w, bh },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_CLIP_CANCEL, 0);
+        sy += bh + 6;
     } else if (clip_mode == CLIP_PASTE) {
         const char *cp_title = (ui_lang == LANG_JA)
-            ? "[貼り付け先の選択中 (l / r で回転)]"
-            : "[Select Paste Position (l / r to Rotate)]";
+            ? "[貼り付け先の選択中]"
+            : "[Select Paste Position]";
         draw_text(ren, font_sm, cp_title, sx, sy, clip_is_cut ? th->accent_orange : th->accent_yellow);
         sy += line_sm + 4;
 
-        const char *cp_lines_ja[] = {
-            "・矢印キー : 貼り付け位置を移動 (端ループ対応)",
-            "・l / r    : 反時計回り / 時計回りに90度回転",
-            "・Enter    : この位置に貼り付けを実行",
-            "・Esc      : 貼り付けをキャンセル",
-            NULL
-        };
-        const char *cp_lines_en[] = {
-            "- Arrows   : Move paste target (Edge loop)",
-            "- l / r    : Rotate 90 deg CCW / CW",
-            "- Enter    : Execute paste here",
-            "- Esc      : Cancel paste",
-            NULL
-        };
-        const char **cp_lines = (ui_lang == LANG_JA) ? cp_lines_ja : cp_lines_en;
-        for (int i = 0; cp_lines[i]; i++) {
-            draw_text(ren, font_xs, cp_lines[i], sx, sy, th->text_main);
-            sy += line_sm;
-        }
+        const char *guide = (ui_lang == LANG_JA)
+            ? "マップをクリック／ドラッグして位置を合わせてください"
+            : "Click or drag on the map to position";
+        draw_text(ren, font_xs, guide, sx, sy, th->text_main);
+        sy += line_sm + 4;
+
+        int bh = line_sm + 8;
+        int bw = (panel_w - 8) / 2;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, bw, bh },
+                       ui_lang == LANG_JA ? "左90°回転" : "Rotate CCW",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_CLIP_ROT_CCW, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, sy, bw, bh },
+                       ui_lang == LANG_JA ? "右90°回転" : "Rotate CW",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_CLIP_ROT_CW, 0);
+        sy += bh + 6;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, bw, bh },
+                       ui_lang == LANG_JA ? "貼付実行" : "Paste Here",
+                       th->list_sel_bg, th->accent_green, th->text_main, UIBTN_CLIP_PASTE_EXEC, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, sy, bw, bh },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_CLIP_CANCEL, 0);
+        sy += bh + 6;
     } else if (warp_select_mode) {
         const char *ws_title = (ui_lang == LANG_JA)
             ? "[ワープ先座標の選択 (同一階層限定)]"
@@ -6028,18 +6331,16 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
         sy += line_sm + 6;
 
+        int bh = line_sm + 8;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, panel_w, bh },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_WARP_CANCEL, 0);
+        sy += bh + 6;
+
         const char *ws_k1 = (ui_lang == LANG_JA)
-            ? "矢印キー : ワープ先座標を移動 (端ループ)"
-            : "Arrows   : Move destination (Edge loop)";
-        const char *ws_k2 = (ui_lang == LANG_JA)
-            ? "Enter    : ワープ先を確定して起点へ戻る"
-            : "Enter    : Confirm destination & return";
-        const char *ws_k3 = (ui_lang == LANG_JA)
-            ? "Esc / w  : キャンセルして起点へ戻る"
-            : "Esc / w  : Cancel & return to origin";
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k1, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k2, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k3, sx, sy, th->text_sub); }
+            ? "マップ上のワープ先セルをクリックで確定"
+            : "Click a cell on the map to set warp target";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ws_k1, sx, sy, th->text_sub); }
     } else if (tp_mode) {
         /* テレポーテーション相対座標計算パネル */
         int dx = calc_shortest_delta(tp_orig_x, map.cx, sz);
@@ -6128,18 +6429,22 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->text_main);
         sy += line_sm + 4;
 
-        const char *tp_keys1 = (ui_lang == LANG_JA)
-            ? "矢印 / PgUp,PgDn,< > : 目的地移動 (端ループ対応)"
-            : "Arrows / PgUp,PgDn,< > : Move target (Edge loop)";
-        const char *tp_keys2 = (ui_lang == LANG_JA)
-            ? "Enter      : 転送先へ移動 (y/n確認)"
-            : "Enter        : Move to target (y/n)";
-        const char *tp_keys3 = (ui_lang == LANG_JA)
-            ? "Esc / t    : キャンセルして起点へ戻る"
-            : "Esc / t      : Cancel & return to origin";
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys1, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys2, sx, sy, th->text_sub); sy += line_sm; }
-        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, tp_keys3, sx, sy, th->text_sub); }
+        int tbh = line_sm + 6;
+        int tbw = (panel_w - 8) / 2;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "上の階へ" : "Floor Up",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_TP_FLOOR_UP, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "下の階へ" : "Floor Down",
+                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_TP_FLOOR_DN, 0);
+        sy += tbh + 4;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "転送先へ移動" : "Move Here",
+                       th->list_sel_bg, th->accent_green, th->text_main, UIBTN_TP_CONFIRM, 0);
+        draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_TP_CANCEL, 0);
+        sy += tbh + 4;
     } else if (!fp_show_help && area_h > 60) {
         /* 縦画面で3Dビューが縦長になりすぎないよう Pomera(1280x768) 相当の比率を上限にする */
         int fp_h = area_h;
@@ -6419,9 +6724,13 @@ void render(SDL_Renderer *ren) {
         int min_w = (win_w * 42) / 100;
         if (mw < min_w) mw = min_w;
         if (mw > win_w - 24) mw = win_w - 24;
-        int mh = line_md + line_sm + 36;
+        int mbh = line_sm + 10;
+        int mh = line_md + line_sm + mbh + 44;
         int mx = (win_w - mw) / 2;
         int my = (win_h - mh) / 2;
+
+        /* モーダル表示中は背面UIボタンを無効化 */
+        ui_btns_clear();
 
         /* ダイアログ本体と二重枠 */
         SDL_Rect mbox = { mx, my, mw, mh };
@@ -6433,7 +6742,19 @@ void render(SDL_Renderer *ren) {
         SDL_RenderDrawRect(ren, &mbox_in);
 
         draw_text_centered(ren, font_md, m_title, mx, my + 12, mw, line_md, m_col);
-        draw_text_centered(ren, font_sm, m_keys,  mx, my + 18 + line_md, mw, line_sm, th->text_main);
+        draw_text_centered(ren, font_sm, m_keys,  mx, my + 16 + line_md, mw, line_sm, th->text_sub);
+
+        int btn_gap = 16;
+        int btn_w = (mw - 48 - btn_gap) / 2;
+        if (btn_w < 72) btn_w = 72;
+        int bx0 = mx + (mw - (btn_w * 2 + btn_gap)) / 2;
+        int by0 = my + mh - mbh - 12;
+        draw_ui_button(ren, (SDL_Rect){ bx0, by0, btn_w, mbh },
+                       ui_lang == LANG_JA ? "はい" : "Yes",
+                       th->list_sel_bg, m_col, th->text_main, UIBTN_MODAL_YES, 0);
+        draw_ui_button(ren, (SDL_Rect){ bx0 + btn_w + btn_gap, by0, btn_w, mbh },
+                       ui_lang == LANG_JA ? "いいえ" : "No",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_MODAL_NO, 0);
     }
 
     /* 特殊壁サブメニュー描画 */
@@ -6570,6 +6891,189 @@ void render(SDL_Renderer *ren) {
         }
     }
 
+    /* その他メニュー描画 (キー表記なし) */
+    if (other_menu_open) {
+        const char *labels_ja[OMENU_COUNT] = {
+            "元に戻す",
+            "やり直す",
+            "表示・視点       ▶",
+            "階層・移動       ▶",
+            "編集             ▶",
+            "ファイル・データ ▶",
+            "マウス操作方法一覧"
+        };
+        const char *labels_en[OMENU_COUNT] = {
+            "Undo",
+            "Redo",
+            "View         ▶",
+            "Floor & Move ▶",
+            "Edit         ▶",
+            "File & Data  ▶",
+            "Mouse Controls"
+        };
+        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+        SDL_Rect mr = get_other_menu_rect();
+
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mr);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &mr);
+
+        for (int i = 0; i < OMENU_COUNT; i++) {
+            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+            if (i == other_menu_hover) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &ir);
+            }
+            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
+                      (i == other_menu_hover) ? th->accent_yellow : th->text_main);
+        }
+
+        int sub_cnt = get_other_sub_count(other_menu_hover);
+        if (sub_cnt > 0) {
+            SDL_Rect sr = get_other_submenu_rect(other_menu_hover);
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+            SDL_RenderFillRect(ren, &sr);
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &sr);
+
+            static const char *sv_ja[5] = {
+                "俯瞰 / 主観モード切替",
+                "3Dビュー / ヘルプ表示切替",
+                "全画面 / 通常表示切替",
+                "カラーテーマ切替",
+                "言語切替 (JA / EN)"
+            };
+            static const char *sv_en[5] = {
+                "Overview / 1st-Person",
+                "3D View / Help",
+                "Fullscreen / Normal",
+                "Switch Theme",
+                "Language (JA / EN)"
+            };
+            static const char *sfl_ja[3] = { "上の階層へ", "下の階層へ", "テレポート座標計測" };
+            static const char *sfl_en[3] = { "Floor Up", "Floor Down", "Teleport Calc" };
+            static const char *sed_ja[3] = { "矩形コピー範囲選択", "矩形カット範囲選択", "貼り付け" };
+            static const char *sed_en[3] = { "Copy Area", "Cut Area", "Paste" };
+            static const char *sfi_ja[8] = {
+                "上書き保存",
+                "別名で保存",
+                "ファイル読込",
+                "PNG出力",
+                "ダンジョン管理",
+                "マップサイズ変更",
+                "初期化メニュー",
+#ifdef __EMSCRIPTEN__
+                "ヘッダー上余白調整"
+#else
+                "保存フォルダ変更"
+#endif
+            };
+            static const char *sfi_en[8] = {
+                "Save",
+                "Save As",
+                "Load File",
+                "Export PNG",
+                "Dungeon Menu",
+                "Map Size",
+                "Reset Menu",
+#ifdef __EMSCRIPTEN__
+                "Header Top Padding"
+#else
+                "Change Save Folder"
+#endif
+            };
+
+            const char **slabels = NULL;
+            if (other_menu_hover == OMENU_VIEW)       slabels = (ui_lang == LANG_JA) ? sv_ja : sv_en;
+            else if (other_menu_hover == OMENU_FLOOR) slabels = (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
+            else if (other_menu_hover == OMENU_EDIT)  slabels = (ui_lang == LANG_JA) ? sed_ja : sed_en;
+            else                                      slabels = (ui_lang == LANG_JA) ? sfi_ja : sfi_en;
+
+            for (int si = 0; si < sub_cnt; si++) {
+                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
+                if (si == other_menu_sub_hover) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sir);
+                }
+                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
+                          (si == other_menu_sub_hover) ? th->accent_yellow : th->text_main);
+            }
+        }
+    }
+
+    /* マウス・タッチ操作方法一覧モーダル */
+    if (mouse_help_open) {
+        ui_btns_clear();
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 155);
+        SDL_Rect dim = { 0, 0, win_w, win_h };
+        SDL_RenderFillRect(ren, &dim);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+        const char *m_title = (ui_lang == LANG_JA)
+            ? "マウス・タッチ操作方法一覧"
+            : "Mouse & Touch Controls";
+        static const char *m_lines_ja[] = {
+            "・床をクリック / タップ       : 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
+            "・床をダブルクリック / 長押し : 床サブメニュー表示（ブラシ固定中は解除）",
+            "・床メニュー項目をダブル/長押し: 選択した床ブラシを固定",
+            "・壁をクリック / タップ       : 通常壁ON ／ 各種壁OFF",
+            "・壁をダブルクリック / 長押し : 特殊壁サブメニュー表示",
+            "・ワープ設定中に床をクリック  : ワープ先座標を確定",
+            "・マップ外をクリック / タップ : その他メニュー表示",
+            NULL
+        };
+        static const char *m_lines_en[] = {
+            "- Click / Tap Floor        : Mark Visited (move & face) / Apply pinned brush",
+            "- Double-click / Hold Floor: Floor submenu (or clear pinned brush)",
+            "- Double / Hold Menu Item  : Pin selected floor brush",
+            "- Click / Tap Wall         : Toggle solid wall / Clear wall",
+            "- Double-click / Hold Wall : Special wall submenu",
+            "- Click Floor in Warp Mode : Set warp destination",
+            "- Click / Tap Outside Map  : Open Other Menu",
+            NULL
+        };
+        const char **mlines = (ui_lang == LANG_JA) ? m_lines_ja : m_lines_en;
+        int nlines = 0;
+        while (mlines[nlines]) nlines++;
+
+        int row_h = line_sm + 4;
+        int btn_h = line_sm + 10;
+        int mw = win_w - 32;
+        if (mw > 640) mw = 640;
+        int mh = line_md + nlines * row_h + btn_h + 44;
+        if (mh > win_h - 24) mh = win_h - 24;
+        int mx = (win_w - mw) / 2;
+        int my = (win_h - mh) / 2;
+
+        SDL_Rect mbox = { mx, my, mw, mh };
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mbox);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &mbox);
+        SDL_Rect mbox_in = { mx + 2, my + 2, mw - 4, mh - 4 };
+        SDL_RenderDrawRect(ren, &mbox_in);
+
+        draw_text_centered(ren, font_md, m_title, mx, my + 10, mw, line_md, th->accent_yellow);
+
+        int ly = my + 14 + line_md;
+        int btn_y = my + mh - btn_h - 12;
+        for (int i = 0; i < nlines; i++) {
+            if (ly + row_h > btn_y - 4) break;
+            draw_text(ren, font_sm, mlines[i], mx + 14, ly, th->text_main);
+            ly += row_h;
+        }
+
+        int bw = 140;
+        if (bw > mw - 32) bw = mw - 32;
+        draw_ui_button(ren, (SDL_Rect){ mx + (mw - bw) / 2, btn_y, bw, btn_h },
+                       ui_lang == LANG_JA ? "閉じる" : "Close",
+                       th->list_sel_bg, th->accent_cyan, th->text_main,
+                       UIBTN_MOUSE_HELP_CLOSE, 0);
+    }
+
     SDL_RenderPresent(ren);
 }
 
@@ -6638,6 +7142,350 @@ static bool is_backslash_turn_right_key(SDL_Keycode k, SDL_Scancode sc, Uint16 m
             sc == SDL_SCANCODE_INTERNATIONAL3);
 }
 
+static void process_event(SDL_Event *ev_ptr);
+
+static void dispatch_synthetic_key(SDL_Keycode sym, Uint16 mod) {
+    SDL_Event syn;
+    memset(&syn, 0, sizeof(syn));
+    syn.type = SDL_KEYDOWN;
+    syn.key.keysym.sym = sym;
+    syn.key.keysym.mod = mod;
+    process_event(&syn);
+}
+
+static void execute_other_menu_action(int main_idx, int sub_idx) {
+    if (main_idx == OMENU_UNDO) {
+        perform_undo();
+    } else if (main_idx == OMENU_REDO) {
+        perform_redo();
+    } else if (main_idx == OMENU_MOUSE_HELP) {
+        mouse_help_open = true;
+    } else if (main_idx == OMENU_VIEW) {
+        if (sub_idx == 0) {
+            view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+            fp_show_help = (view_mode == MODE_OVERVIEW);
+            snprintf(status_msg, sizeof(status_msg),
+                     view_mode == MODE_FIRSTPERSON
+                         ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
+                         : (ui_lang == LANG_JA ? "俯瞰モードへ切替" : "Switched to Overview mode"));
+        } else if (sub_idx == 1) {
+            fp_show_help = !fp_show_help;
+#ifdef __EMSCRIPTEN__
+            save_web_prefs();
+#else
+            save_dir_config();
+#endif
+        } else if (sub_idx == 2) {
+#ifdef __EMSCRIPTEN__
+            EM_ASM({
+                var btn = document.getElementById('btn-fullscreen');
+                if (btn) btn.click();
+            });
+#else
+            fullscreen_stage = (fullscreen_stage == 0) ? 1 : 0;
+            SDL_SetWindowFullscreen(g_win, fullscreen_stage ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+            update_fullscreen_cursor(g_win, fullscreen_stage > 0);
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA
+                         ? (fullscreen_stage == 0 ? "通常表示へ切替" : "全画面表示へ切替")
+                         : (fullscreen_stage == 0 ? "Normal window mode" : "Fullscreen mode"));
+#endif
+        } else if (sub_idx == 3) {
+            ui_theme = (ui_theme + 1) % THEME_MAX;
+#ifdef __EMSCRIPTEN__
+            save_web_prefs();
+#else
+            save_dir_config();
+#endif
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "テーマ変更: %s" : "Theme: %s",
+                     ui_lang == LANG_JA ? THEMES[ui_theme].name_ja : THEMES[ui_theme].name_en);
+        } else if (sub_idx == 4) {
+            ui_lang = (ui_lang == LANG_JA) ? LANG_EN : LANG_JA;
+#ifdef __EMSCRIPTEN__
+            save_web_prefs();
+#else
+            save_dir_config();
+#endif
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "表示言語: 日本語" : "Language: English");
+        }
+    } else if (main_idx == OMENU_FLOOR) {
+        if (sub_idx == 0) {
+            if (map.cur_floor > 0) {
+                map.cur_floor--;
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "上の階層へ移動 (B%dF)" : "Moved up (B%dF)", map.cur_floor + 1);
+            }
+        } else if (sub_idx == 1) {
+            if (map.cur_floor + 1 < MAX_FLOORS) {
+                map.cur_floor++;
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "下の階層へ移動 (B%dF)" : "Moved down (B%dF)", map.cur_floor + 1);
+            }
+        } else if (sub_idx == 2) {
+            tp_mode = true;
+            tp_orig_f = map.cur_floor;
+            tp_orig_x = map.cx;
+            tp_orig_y = map.cy;
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "テレポート計測中: 目的セルをクリックしてください"
+                                        : "Teleport calc: Click destination cell");
+        }
+    } else if (main_idx == OMENU_EDIT) {
+        if (sub_idx == 0 || sub_idx == 1) {
+            clip_mode = CLIP_SELECT;
+            clip_is_cut = (sub_idx == 1);
+            clip_orig_f = map.cur_floor;
+            clip_x1 = map.cx;
+            clip_y1 = map.cy;
+            clip_select_waiting_first = true;
+            clip_dragging = false;
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "%s範囲選択: 始点セルをクリック／ドラッグしてください"
+                                        : "%s select: Click or drag start cell",
+                     clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"));
+        } else if (sub_idx == 2) {
+            if (clip_w > 0 && clip_h > 0) {
+                clip_rot = 0;
+                clip_mode = CLIP_PASTE;
+                clip_dragging = false;
+                int rw = 0, rh = 0;
+                get_clip_rotated_dims(&rw, &rh);
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "%s (%dx%d): 位置をクリックして「貼付実行」"
+                                            : "%s (%dx%d): Click position and paste",
+                         clip_is_cut ? (ui_lang == LANG_JA ? "カット" : "Cut") : (ui_lang == LANG_JA ? "コピー" : "Copy"),
+                         rw, rh);
+            } else {
+                snprintf(status_msg, sizeof(status_msg),
+                         ui_lang == LANG_JA ? "貼り付けデータがありません" : "Clipboard is empty");
+            }
+        }
+    } else if (main_idx == OMENU_FILE) {
+        if (sub_idx == 0) {
+            save_map(current_file);
+        } else if (sub_idx == 1) {
+            extract_display_name(current_file, input_buf, sizeof(input_buf));
+            composition_buf[0] = '\0';
+            input_mode = INPUT_SAVE_AS;
+#ifdef __EMSCRIPTEN__
+            web_open_text_input(ui_lang == LANG_JA ? "別名保存:" : "Save As:", input_buf);
+#else
+            SDL_StartTextInput();
+#endif
+        } else if (sub_idx == 2) {
+            scan_saved_files();
+            extract_display_name(current_file, input_buf, sizeof(input_buf));
+            composition_buf[0] = '\0';
+            last_load_click_tick = 0;
+            last_load_click_idx = -1;
+            input_mode = INPUT_LOAD_AS;
+#ifndef __EMSCRIPTEN__
+            SDL_StartTextInput();
+#endif
+        } else if (sub_idx == 3) {
+            export_floor_png();
+        } else if (sub_idx == 4) {
+            sync_active_dungeon_header();
+            dmenu_stage = DMENU_MAIN;
+            dmenu_sel = 0;
+            input_mode = INPUT_DUNGEON_MENU;
+        } else if (sub_idx == 5) {
+            size_menu_sel = (map.size == 16) ? 0 : ((map.size == 24) ? 2 : 1);
+            input_mode = INPUT_SELECT_SIZE;
+        } else if (sub_idx == 6) {
+            reset_menu_sel = 0;
+            input_mode = INPUT_CONFIRM_RESET;
+        } else if (sub_idx == 7) {
+#ifdef __EMSCRIPTEN__
+            header_adjust_mode = true;
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "ヘッダー上余白調整: %dpx" : "Header top pad: %dpx",
+                     header_top_pad);
+#else
+            get_save_dir(input_buf, sizeof(input_buf));
+            composition_buf[0] = '\0';
+            input_mode = INPUT_CHANGE_DIR;
+            SDL_StartTextInput();
+#endif
+        }
+    }
+    needs_redraw = true;
+}
+
+static bool handle_other_menu_click(int mx, int my) {
+    update_other_menu_hover(mx, my);
+    if (other_menu_hover >= 0 && other_menu_hover < OMENU_COUNT) {
+        int sub_cnt = get_other_sub_count(other_menu_hover);
+        if (sub_cnt == 0) {
+            int mi = other_menu_hover;
+            close_other_menu();
+            execute_other_menu_action(mi, -1);
+            return true;
+        }
+        if (other_menu_sub_hover >= 0 && other_menu_sub_hover < sub_cnt) {
+            int mi = other_menu_hover;
+            int si = other_menu_sub_hover;
+            close_other_menu();
+            execute_other_menu_action(mi, si);
+            return true;
+        }
+        /* サブメニューを持つ親項目をクリックした場合は開いた状態を維持 */
+        return true;
+    }
+    close_other_menu();
+    return true;
+}
+
+static bool handle_ui_button_click(int mx, int my) {
+    for (int i = ui_btn_count - 1; i >= 0; i--) {
+        SDL_Rect r = ui_btns[i].rect;
+        if (mx >= r.x && mx < r.x + r.w && my >= r.y && my < r.y + r.h) {
+            int act = ui_btns[i].action;
+            int arg = ui_btns[i].arg;
+            switch (act) {
+                case UIBTN_MODAL_YES:
+                    dispatch_synthetic_key(SDLK_y, 0);
+                    break;
+                case UIBTN_MODAL_NO:
+                    dispatch_synthetic_key(SDLK_n, 0);
+                    break;
+                case UIBTN_MOUSE_HELP_CLOSE:
+                    mouse_help_open = false;
+                    break;
+#ifdef __EMSCRIPTEN__
+                case UIBTN_HDR_MINUS:
+                    dispatch_synthetic_key(SDLK_UP, 0);
+                    break;
+                case UIBTN_HDR_PLUS:
+                    dispatch_synthetic_key(SDLK_DOWN, 0);
+                    break;
+                case UIBTN_HDR_RESET:
+                    dispatch_synthetic_key(SDLK_0, 0);
+                    break;
+                case UIBTN_HDR_DONE:
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+#endif
+                case UIBTN_CLIP_SEL_CONFIRM:
+                    clip_select_waiting_first = false;
+                    clip_dragging = false;
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_CLIP_SEL_RESET:
+                    clip_select_waiting_first = true;
+                    clip_dragging = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "始点セルをクリック／ドラッグしてください"
+                                                : "Click or drag the start cell");
+                    break;
+                case UIBTN_CLIP_CANCEL:
+                    clip_select_waiting_first = false;
+                    clip_dragging = false;
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_CLIP_ROT_CCW:
+                    dispatch_synthetic_key(SDLK_l, 0);
+                    break;
+                case UIBTN_CLIP_ROT_CW:
+                    dispatch_synthetic_key(SDLK_r, 0);
+                    break;
+                case UIBTN_CLIP_PASTE_EXEC:
+                    clip_dragging = false;
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_TP_FLOOR_UP:
+                    dispatch_synthetic_key(SDLK_PAGEUP, 0);
+                    break;
+                case UIBTN_TP_FLOOR_DN:
+                    dispatch_synthetic_key(SDLK_PAGEDOWN, 0);
+                    break;
+                case UIBTN_TP_CONFIRM:
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_TP_CANCEL:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_WARP_CANCEL:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_RESET_ITEM:
+                    reset_menu_sel = arg;
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_SIZE_ITEM:
+                    size_menu_sel = arg;
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_SIZE_CANCEL:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_DMENU_ITEM:
+                    dmenu_sel = arg;
+                    if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+                        if (arg >= 0 && arg < file_list_count) {
+                            snprintf(input_buf, sizeof(input_buf), "%s", file_list[arg].base_name);
+                        }
+                    } else {
+                        dispatch_synthetic_key(SDLK_RETURN, 0);
+                    }
+                    break;
+                case UIBTN_DMENU_EXEC_DST:
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_DMENU_BACK:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_LOAD_ITEM:
+                    if (arg >= 0 && arg < file_list_count) {
+                        Uint32 now = SDL_GetTicks();
+                        bool is_dbl = (arg == last_load_click_idx && (now - last_load_click_tick) <= 400);
+                        file_list_sel = arg;
+                        snprintf(input_buf, sizeof(input_buf), "%s", file_list[arg].base_name);
+                        if (is_dbl) {
+                            last_load_click_tick = 0;
+                            last_load_click_idx = -1;
+                            dispatch_synthetic_key(SDLK_RETURN, 0);
+                        } else {
+                            last_load_click_tick = now;
+                            last_load_click_idx = arg;
+                        }
+                    }
+                    break;
+                case UIBTN_LOAD_OPEN:
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_LOAD_RENAME:
+                    dispatch_synthetic_key(SDLK_F2, 0);
+                    break;
+                case UIBTN_LOAD_DELETE:
+                    dispatch_synthetic_key(SDLK_DELETE, 0);
+                    break;
+#ifdef __EMSCRIPTEN__
+                case UIBTN_LOAD_IME:
+                    dispatch_synthetic_key(SDLK_TAB, 0);
+                    break;
+#endif
+                case UIBTN_LOAD_CANCEL:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                case UIBTN_TEXT_OK:
+                    dispatch_synthetic_key(SDLK_RETURN, 0);
+                    break;
+                case UIBTN_TEXT_CANCEL:
+                    dispatch_synthetic_key(SDLK_ESCAPE, 0);
+                    break;
+                default:
+                    break;
+            }
+            needs_redraw = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 static void process_event(SDL_Event *ev_ptr) {
     SDL_Event ev = *ev_ptr;
     bool running = g_running;
@@ -6649,10 +7497,28 @@ static void process_event(SDL_Event *ev_ptr) {
         if (ev.type == SDL_QUIT) {
             running = false;
         } else if (ev.type == SDL_MOUSEMOTION) {
-            if (wall_menu_open) {
+            if (mouse_help_open) {
+                return;
+            } else if (other_menu_open) {
+                update_other_menu_hover(ev.motion.x, ev.motion.y);
+            } else if (wall_menu_open) {
                 update_wall_menu_hover(ev.motion.x, ev.motion.y);
             } else if (floor_menu_open) {
                 update_floor_menu_hover(ev.motion.x, ev.motion.y);
+            } else if ((clip_mode == CLIP_SELECT || clip_mode == CLIP_PASTE) && clip_dragging && input_mode == INPUT_NONE) {
+                update_hover_from_mouse(ev.motion.x, ev.motion.y);
+                if (hover_kind != HOVER_NONE && (map.cx != hover_x || map.cy != hover_y)) {
+                    map.cx = hover_x;
+                    map.cy = hover_y;
+                    needs_redraw = true;
+                }
+            } else if (tp_mode && input_mode == INPUT_NONE && (ev.motion.state & SDL_BUTTON_LMASK)) {
+                update_hover_from_mouse(ev.motion.x, ev.motion.y);
+                if (hover_kind != HOVER_NONE && (map.cx != hover_x || map.cy != hover_y)) {
+                    map.cx = hover_x;
+                    map.cy = hover_y;
+                    needs_redraw = true;
+                }
             } else {
                 update_hover_from_mouse(ev.motion.x, ev.motion.y);
                 if (wall_press_active &&
@@ -6675,6 +7541,15 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            if (mouse_help_open) {
+                mouse_help_open = false;
+                needs_redraw = true;
+                return;
+            }
+            if (other_menu_open) {
+                handle_other_menu_click(ev.button.x, ev.button.y);
+                return;
+            }
             if (wall_menu_open) {
                 handle_wall_menu_click(ev.button.x, ev.button.y);
                 g_running = running;
@@ -6763,9 +7638,15 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 fmenu_last_applied = false;
             }
+            if (handle_ui_button_click(ev.button.x, ev.button.y)) {
+                return;
+            }
+            if (input_mode != INPUT_NONE) {
+                return;
+            }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (warp_select_mode && input_mode == INPUT_NONE) {
-                if (hover_kind == HOVER_CELL) {
+                if (hover_kind != HOVER_NONE) {
                     int dest_x = hover_x;
                     int dest_y = hover_y;
                     map.cx = warp_orig_x;
@@ -6783,6 +7664,50 @@ static void process_event(SDL_Event *ev_ptr) {
                     needs_redraw = true;
                 }
                 g_running = running;
+                return;
+            }
+            if (tp_mode && input_mode == INPUT_NONE) {
+                if (hover_kind != HOVER_NONE) {
+                    map.cx = hover_x;
+                    map.cy = hover_y;
+                    needs_redraw = true;
+                }
+                return;
+            }
+            if (clip_mode == CLIP_SELECT && input_mode == INPUT_NONE) {
+                if (hover_kind != HOVER_NONE) {
+                    if (clip_select_waiting_first) {
+                        clip_x1 = hover_x;
+                        clip_y1 = hover_y;
+                        map.cx = hover_x;
+                        map.cy = hover_y;
+                        clip_select_waiting_first = false;
+                        clip_dragging = true;
+                    } else {
+                        map.cx = hover_x;
+                        map.cy = hover_y;
+                        clip_dragging = true;
+                    }
+                    needs_redraw = true;
+                }
+                return;
+            }
+            if (clip_mode == CLIP_PASTE && input_mode == INPUT_NONE) {
+                if (hover_kind != HOVER_NONE) {
+                    map.cx = hover_x;
+                    map.cy = hover_y;
+                    clip_dragging = true;
+                    needs_redraw = true;
+                }
+                return;
+            }
+#ifdef __EMSCRIPTEN__
+            if (header_adjust_mode) {
+                return;
+            }
+#endif
+            if (hover_kind == HOVER_NONE && input_mode == INPUT_NONE) {
+                open_other_menu(ev.button.x, ev.button.y);
                 return;
             }
             if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE) {
@@ -6856,6 +7781,10 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+            if (clip_dragging) {
+                clip_dragging = false;
+                needs_redraw = true;
+            }
             if (fmenu_item_press && !fmenu_item_lp_fired) {
                 fmenu_last_applied = true;
                 fmenu_last_apply_tick = SDL_GetTicks();
@@ -6890,6 +7819,15 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             wall_press_active = false;
             wall_longpress_fired = false;
+            g_running = running;
+            return;
+        } else if (mouse_help_open && ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) {
+            mouse_help_open = false;
+            needs_redraw = true;
+            g_running = running;
+            return;
+        } else if (other_menu_open && ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) {
+            close_other_menu();
             g_running = running;
             return;
         } else if (floor_menu_open && ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE) {
@@ -7883,6 +8821,8 @@ static void process_event(SDL_Event *ev_ptr) {
                         clip_orig_f = map.cur_floor;
                         clip_x1 = map.cx;
                         clip_y1 = map.cy;
+                        clip_select_waiting_first = false;
+                        clip_dragging = false;
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "%s範囲選択: 矢印で終点移動 / Enter:確定 / Esc:取消"
                                                     : "%s select: Arrows to resize / Enter:OK / Esc:Cancel",
