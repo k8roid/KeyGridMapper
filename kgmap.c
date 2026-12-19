@@ -6123,13 +6123,20 @@ void render(SDL_Renderer *ren) {
             SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
             SDL_RenderDrawRect(ren, &sr);
 
-            const char *sub_ja_b[2] = { "↑ / → 側に閂", "↓ / ← 側に閂" };
-            const char *sub_en_b[2] = { "Bar on ↑ / → side", "Bar on ↓ / ← side" };
-            const char *sub_ja_o[2] = { "↑ / → へ通過可", "↓ / ← へ通過可" };
-            const char *sub_en_o[2] = { "Pass to ↑ / →", "Pass to ↓ / ←" };
+            bool is_horiz = (wall_menu_dir == DIR_N || wall_menu_dir == DIR_S);
+            const char *sub_ja_bh[2] = { "↑ 側に閂", "↓ 側に閂" };
+            const char *sub_ja_bv[2] = { "→ 側に閂", "← 側に閂" };
+            const char *sub_en_bh[2] = { "Bar on ↑ side", "Bar on ↓ side" };
+            const char *sub_en_bv[2] = { "Bar on → side", "Bar on ← side" };
+            const char *sub_ja_oh[2] = { "↑ へ通過可", "↓ へ通過可" };
+            const char *sub_ja_ov[2] = { "→ へ通過可", "← へ通過可" };
+            const char *sub_en_oh[2] = { "Pass to ↑", "Pass to ↓" };
+            const char *sub_en_ov[2] = { "Pass to →", "Pass to ←" };
             const char **slabels = (wall_menu_hover == WMENU_BARRED)
-                ? ((ui_lang == LANG_JA) ? sub_ja_b : sub_en_b)
-                : ((ui_lang == LANG_JA) ? sub_ja_o : sub_en_o);
+                ? (ui_lang == LANG_JA ? (is_horiz ? sub_ja_bh : sub_ja_bv)
+                                      : (is_horiz ? sub_en_bh : sub_en_bv))
+                : (ui_lang == LANG_JA ? (is_horiz ? sub_ja_oh : sub_ja_ov)
+                                      : (is_horiz ? sub_en_oh : sub_en_ov));
 
             for (int si = 0; si < 2; si++) {
                 SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
