@@ -767,6 +767,29 @@ static void commit_floor_menu_selection(int main_idx, int sub_idx, bool pin_brus
     close_floor_menu();
 }
 
+/* マップ上の壁・床のシングルクリック確定待ち（ダブルクリック誤描画防止） */
+static bool wall_pending_single = false;
+static Uint32 wall_pending_single_tick = 0;
+static int wall_pending_x = -1, wall_pending_y = -1, wall_pending_dir = DIR_N;
+
+static bool floor_pending_single = false;
+static Uint32 floor_pending_single_tick = 0;
+static int floor_pending_x = -1, floor_pending_y = -1;
+
+static void toggle_solid_or_clear_wall(int f, int x, int y, int abs_dir);
+
+static void flush_pending_map_clicks(void) {
+    if (wall_pending_single) {
+        wall_pending_single = false;
+        toggle_solid_or_clear_wall(map.cur_floor, wall_pending_x, wall_pending_y, wall_pending_dir);
+        needs_redraw = true;
+    }
+    if (floor_pending_single) {
+        floor_pending_single = false;
+        apply_floor_action_at(map.cur_floor, floor_pending_x, floor_pending_y, floor_brush_kind, floor_brush_tile);
+    }
+}
+
 static Uint32 last_wall_click_tick = 0;
 static int last_wall_click_x = -1, last_wall_click_y = -1, last_wall_click_dir = DIR_N;
 static int last_wall_click_mx = -9999, last_wall_click_my = -9999;
@@ -6585,10 +6608,13 @@ static void process_event(SDL_Event *ev_ptr) {
                               (dmx >= -4 && dmx <= 4 && dmy >= -4 && dmy <= 4);
                 if (is_dbl) {
                     last_floor_click_tick = 0;
+                    floor_pending_single = false;
+                    wall_pending_single = false;
                     floor_press_active = false;
                     floor_longpress_fired = true;
                     open_floor_menu(hover_x, hover_y, ev.button.x, ev.button.y);
                 } else {
+                    flush_pending_map_clicks();
                     last_floor_click_tick = now;
                     last_floor_click_x = hover_x;
                     last_floor_click_y = hover_y;
@@ -6613,10 +6639,13 @@ static void process_event(SDL_Event *ev_ptr) {
 
                 if (is_dbl) {
                     last_wall_click_tick = 0;
+                    wall_pending_single = false;
+                    floor_pending_single = false;
                     wall_press_active = false;
                     wall_longpress_fired = true;
                     open_wall_menu(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y);
                 } else {
+                    flush_pending_map_clicks();
                     last_wall_click_tick = now;
                     last_wall_click_x = hover_x;
                     last_wall_click_y = hover_y;
@@ -6647,7 +6676,10 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
-                    apply_floor_action_at(map.cur_floor, hover_x, hover_y, floor_brush_kind, floor_brush_tile);
+                    floor_pending_single = true;
+                    floor_pending_single_tick = SDL_GetTicks();
+                    floor_pending_x = hover_x;
+                    floor_pending_y = hover_y;
                 }
             }
             floor_press_active = false;
@@ -6656,8 +6688,11 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE &&
                     hover_x == wall_press_x && hover_y == wall_press_y && hover_dir == wall_press_dir) {
-                    toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
-                    needs_redraw = true;
+                    wall_pending_single = true;
+                    wall_pending_single_tick = SDL_GetTicks();
+                    wall_pending_x = hover_x;
+                    wall_pending_y = hover_y;
+                    wall_pending_dir = hover_dir;
                 }
             }
             wall_press_active = false;
@@ -8148,6 +8183,19 @@ static void main_loop_step(void) {
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
         }
     }
+    if (wall_pending_single && !wall_press_active && !wall_menu_open) {
+        if (SDL_GetTicks() - wall_pending_single_tick >= 350) {
+            wall_pending_single = false;
+            toggle_solid_or_clear_wall(map.cur_floor, wall_pending_x, wall_pending_y, wall_pending_dir);
+            needs_redraw = true;
+        }
+    }
+    if (floor_pending_single && !floor_press_active && !floor_menu_open) {
+        if (SDL_GetTicks() - floor_pending_single_tick >= 350) {
+            floor_pending_single = false;
+            apply_floor_action_at(map.cur_floor, floor_pending_x, floor_pending_y, floor_brush_kind, floor_brush_tile);
+        }
+    }
     if (fmenu_pending_single && !fmenu_item_press && floor_menu_open) {
         if (SDL_GetTicks() - fmenu_pending_single_tick >= 350) {
             fmenu_pending_single = false;
@@ -8236,6 +8284,19 @@ int main(int argc, char *argv[]) {
             fmenu_item_press = false;
             fmenu_pending_single = false;
             commit_floor_menu_selection(fmenu_item_main, fmenu_item_sub, true);
+        }
+    }
+    if (wall_pending_single && !wall_press_active && !wall_menu_open) {
+        if (SDL_GetTicks() - wall_pending_single_tick >= 350) {
+            wall_pending_single = false;
+            toggle_solid_or_clear_wall(map.cur_floor, wall_pending_x, wall_pending_y, wall_pending_dir);
+            needs_redraw = true;
+        }
+    }
+    if (floor_pending_single && !floor_press_active && !floor_menu_open) {
+        if (SDL_GetTicks() - floor_pending_single_tick >= 350) {
+            floor_pending_single = false;
+            apply_floor_action_at(map.cur_floor, floor_pending_x, floor_pending_y, floor_brush_kind, floor_brush_tile);
         }
     }
     if (fmenu_pending_single && !fmenu_item_press && floor_menu_open) {
