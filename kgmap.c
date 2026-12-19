@@ -5807,6 +5807,33 @@ static void draw_move_pad(SDL_Renderer *ren) {
     }
 }
 
+static SDL_Rect get_autovisit_btn_rect(void) {
+    int h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int w = (ui_lang == LANG_JA) ? 92 : 98;
+    if (h < 22) h = 22;
+    return (SDL_Rect){ 8, 8, w, h };
+}
+
+static void draw_autovisit_toggle_btn(SDL_Renderer *ren) {
+    const ThemePalette *th = cur_theme();
+    SDL_Rect r = get_autovisit_btn_rect();
+    bool on = fp_autovisit;
+    SDL_Color bg = on ? th->list_sel_bg : th->box_bg;
+    SDL_Color bd = on ? th->accent_cyan : th->box_border;
+    SDL_Color fg = on ? th->accent_cyan : th->text_sub;
+    const char *lbl = on
+        ? (ui_lang == LANG_JA ? "踏破:ON" : "AUTO:ON")
+        : (ui_lang == LANG_JA ? "踏破:OFF" : "AUTO:OFF");
+
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+    SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 235);
+    SDL_RenderFillRect(ren, &r);
+    SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
+    SDL_RenderDrawRect(ren, &r);
+    draw_text_centered(ren, font_xs, lbl, r.x, r.y, r.w, r.h, fg);
+}
+
 void render(SDL_Renderer *ren) {
     const ThemePalette *th = cur_theme();
     int win_w = DEFAULT_WIN_W;
@@ -7757,6 +7784,7 @@ void render(SDL_Renderer *ren) {
     draw_floor_palette(ren);
     draw_wall_palette(ren);
     draw_move_pad(ren);
+    draw_autovisit_toggle_btn(ren);
 
     SDL_RenderPresent(ren);
 }
@@ -8287,6 +8315,19 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            if (!mouse_help_open && !other_menu_open && !wall_menu_open && !floor_menu_open && input_mode == INPUT_NONE) {
+                SDL_Rect av_r = get_autovisit_btn_rect();
+                if (point_in_rect(ev.button.x, ev.button.y, av_r)) {
+                    fp_autovisit = !fp_autovisit;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA
+                                 ? (fp_autovisit ? "自動踏破: ON" : "自動踏破: OFF")
+                                 : (fp_autovisit ? "AutoVisit: ON" : "AutoVisit: OFF"));
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+            }
             if (mouse_help_open) {
                 mouse_help_open = false;
                 needs_redraw = true;
