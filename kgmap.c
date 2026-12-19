@@ -582,6 +582,7 @@ static void update_hover_from_mouse(int mx, int my) {
         needs_redraw = true;
     }
 }
+
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
 static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
@@ -6017,6 +6018,14 @@ static void process_event(SDL_Event *ev_ptr) {
             running = false;
         } else if (ev.type == SDL_MOUSEMOTION) {
             update_hover_from_mouse(ev.motion.x, ev.motion.y);
+            g_running = running;
+            return;
+        } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            update_hover_from_mouse(ev.button.x, ev.button.y);
+            if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE) {
+                toggle_solid_or_clear_wall(map.cur_floor, hover_x, hover_y, hover_dir);
+                needs_redraw = true;
+            }
             g_running = running;
             return;
         } else if (ev.type == SDL_WINDOWEVENT && ev.window.event == SDL_WINDOWEVENT_LEAVE) {
