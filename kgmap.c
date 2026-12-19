@@ -701,14 +701,18 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
         if (cell->tile == tile) {
             if (tile == TILE_STAIR_UP)      { next_t = TILE_STAIR_DN; cycled_brush = true; }
             else if (tile == TILE_STAIR_DN) { next_t = TILE_ELEVATOR; cycled_brush = true; }
-            else if (tile == TILE_ELEVATOR) { next_t = TILE_NONE; }
+            else if (tile == TILE_ELEVATOR) { next_t = TILE_STAIR_UP; cycled_brush = true; }
             else if (tile == TILE_PIT)      { next_t = TILE_CHUTE;    cycled_brush = true; }
-            else if (tile == TILE_CHUTE)    { next_t = TILE_NONE; }
+            else if (tile == TILE_CHUTE)    { next_t = TILE_PIT;      cycled_brush = true; }
             else if (tile == TILE_ENEMY)    { next_t = TILE_EVENT;    cycled_brush = true; }
-            else if (tile == TILE_EVENT)    { next_t = TILE_NONE; }
+            else if (tile == TILE_EVENT)    { next_t = TILE_ENEMY;    cycled_brush = true; }
             else if (tile == TILE_SPINNER)  { next_t = TILE_SWITCH;   cycled_brush = true; }
-            else if (tile == TILE_SWITCH)   { next_t = TILE_NONE; }
-            else                            { next_t = TILE_NONE; }
+            else if (tile == TILE_SWITCH)   { next_t = TILE_SPINNER;  cycled_brush = true; }
+            else if (tile == TILE_CONV_N)   { next_t = TILE_CONV_E;   cycled_brush = true; }
+            else if (tile == TILE_CONV_E)   { next_t = TILE_CONV_S;   cycled_brush = true; }
+            else if (tile == TILE_CONV_S)   { next_t = TILE_CONV_W;   cycled_brush = true; }
+            else if (tile == TILE_CONV_W)   { next_t = TILE_CONV_N;   cycled_brush = true; }
+            else                            { return; }
         }
         history_push();
         if (cell->tile == TILE_WARP && next_t != TILE_WARP) clear_warp_dest(f, x, y);
@@ -8467,7 +8471,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
                             else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
                             else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
-                            else                                          { next_w = WALL_NONE; }
+                            else                                          { next_w = wall_brush_type; }
                         }
                         set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, next_w);
                         if (cycled_brush) {
