@@ -571,11 +571,11 @@ static SDL_Rect get_wall_submenu_rect(int main_idx) {
     int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
     int sw = (ui_lang == LANG_JA) ? 176 : 168;
     int sh = item_h * 2 + 8;
-    int sx = mr.x + mr.w + 2;
+    int sx = mr.x + mr.w;
     int sy = mr.y + 4 + main_idx * item_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
-    if (sx + sw > ww - 8) sx = mr.x - sw - 2;
+    if (sx + sw > ww - 8) sx = mr.x - sw;
     if (sy + sh > wh - 8) sy = wh - sh - 8;
     if (sx < 8) sx = 8;
     if (sy < 8) sy = 8;
@@ -610,7 +610,7 @@ static void update_wall_menu_hover(int mx, int my) {
     int old_h = wall_menu_hover;
     int old_s = wall_menu_sub_hover;
 
-    /* まず開いているサブメニュー内を判定 */
+    /* まず開いているサブメニュー内（＋親メニューとの境界余白ブリッジ）を判定 */
     if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
         SDL_Rect sr = get_wall_submenu_rect(wall_menu_hover);
         if (mx >= sr.x && mx < sr.x + sr.w && my >= sr.y && my < sr.y + sr.h) {
@@ -620,6 +620,17 @@ static void update_wall_menu_hover(int mx, int my) {
                 if (old_s != wall_menu_sub_hover) needs_redraw = true;
                 return;
             }
+        }
+        /* サブメニュー周辺（上下・左右の少しのはみ出し）にいる間は閉じずに維持 */
+        int bx0 = (mr.x < sr.x ? mr.x : sr.x);
+        int bx1 = (mr.x + mr.w > sr.x + sr.w ? mr.x + mr.w : sr.x + sr.w);
+        int by0 = sr.y - 6;
+        int by1 = sr.y + sr.h + 6;
+        if (mx >= bx0 && mx < bx1 && my >= by0 && my < by1 &&
+            !(mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h)) {
+            wall_menu_sub_hover = -1;
+            if (old_s != wall_menu_sub_hover) needs_redraw = true;
+            return;
         }
     }
 
@@ -6112,10 +6123,10 @@ void render(SDL_Renderer *ren) {
             SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
             SDL_RenderDrawRect(ren, &sr);
 
-            const char *sub_ja_b[2] = { "北(N)/東(E)側に閂", "南(S)/西(W)側に閂" };
-            const char *sub_en_b[2] = { "Bar on N / E side", "Bar on S / W side" };
-            const char *sub_ja_o[2] = { "北(N)/東(E)へ通過可", "南(S)/西(W)へ通過可" };
-            const char *sub_en_o[2] = { "Pass to N / E", "Pass to S / W" };
+            const char *sub_ja_b[2] = { "↑ / → 側に閂", "↓ / ← 側に閂" };
+            const char *sub_en_b[2] = { "Bar on ↑ / → side", "Bar on ↓ / ← side" };
+            const char *sub_ja_o[2] = { "↑ / → へ通過可", "↓ / ← へ通過可" };
+            const char *sub_en_o[2] = { "Pass to ↑ / →", "Pass to ↓ / ←" };
             const char **slabels = (wall_menu_hover == WMENU_BARRED)
                 ? ((ui_lang == LANG_JA) ? sub_ja_b : sub_en_b)
                 : ((ui_lang == LANG_JA) ? sub_ja_o : sub_en_o);
