@@ -83,7 +83,10 @@ enum {
     INPUT_CONFIRM_TP,
     INPUT_CONFIRM_LOCKED,
     INPUT_DUNGEON_MENU,
-    INPUT_CHANGE_DIR
+    INPUT_CHANGE_DIR,
+    INPUT_CONFIRM_DELETE_DUNGEON,
+    INPUT_CONFIRM_DELETE_FILE,
+    INPUT_RENAME_FILE
 };
 
 /* 壁種別:
@@ -317,6 +320,18 @@ static int confirm_warp_x = 0;
 static int confirm_warp_y = 0;
 static int confirm_lock_x = 0;
 static int confirm_lock_y = 0;
+static int confirm_del_dungeon_idx = 0;
+static char confirm_del_file_path[512] = "";
+static char confirm_del_file_disp[128] = "";
+static char rename_src_path[512] = "";
+static char rename_src_disp[128] = "";
+static bool map_dirty = false;
+static int saved_undo_pos = 0;
+static bool needs_redraw = true;
+#ifdef __EMSCRIPTEN__
+static bool g_exiting_web = false;
+static bool web_ime_active = false;
+#endif
 
 /* 矩形コピー・カット・ペースト用ステート */
 enum { CLIP_NONE = 0, CLIP_SELECT = 1, CLIP_PASTE = 2 };
@@ -429,7 +444,7 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
 
     history_push();
 
-    /* カット時は元範囲のセルと範囲内共有壁のみ消去（範囲外の外壁は保持） */
+    /* カット時は元範囲のセルおよび四方隣接セル側の対向壁を両面消去 */
     if (clip_is_cut) {
         for (int dy = 0; dy < clip_h; dy++) {
             for (int dx = 0; dx < clip_w; dx++) {
@@ -437,18 +452,10 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
                 int oy_c = clip_y1 + dy;
                 memset(&map.grid[clip_orig_f][oy_c][ox_c], 0, sizeof(Cell));
                 memset(&map.warps[clip_orig_f][oy_c][ox_c], 0, sizeof(WarpDest));
-                if (dy + 1 < clip_h) {
-                    map.grid[clip_orig_f][wrap_coord(oy_c + 1, sz)][ox_c].s = WALL_NONE;
-                }
-                if (dy - 1 >= 0) {
-                    map.grid[clip_orig_f][wrap_coord(oy_c - 1, sz)][ox_c].n = WALL_NONE;
-                }
-                if (dx - 1 >= 0) {
-                    map.grid[clip_orig_f][oy_c][wrap_coord(ox_c - 1, sz)].e = WALL_NONE;
-                }
-                if (dx + 1 < clip_w) {
-                    map.grid[clip_orig_f][oy_c][wrap_coord(ox_c + 1, sz)].w = WALL_NONE;
-                }
+                map.grid[clip_orig_f][wrap_coord(oy_c + 1, sz)][ox_c].s = WALL_NONE;
+                map.grid[clip_orig_f][wrap_coord(oy_c - 1, sz)][ox_c].n = WALL_NONE;
+                map.grid[clip_orig_f][oy_c][wrap_coord(ox_c - 1, sz)].e = WALL_NONE;
+                map.grid[clip_orig_f][oy_c][wrap_coord(ox_c + 1, sz)].w = WALL_NONE;
             }
         }
     }
@@ -507,6 +514,7 @@ static void apply_clip_paste(int f, int base_x, int base_y) {
             if (tx == sz - 1) map.grid[f][ty][0].w = tc->e;
         }
     }
+    clip_is_cut = false;
 }
 static char current_file[512] = DEFAULT_FILENAME;
 static char status_msg[256] = "Ready";
@@ -514,18 +522,43 @@ static int input_mode = INPUT_NONE;
 static char input_buf[256] = "";
 static char composition_buf[MEMO_LEN] = "";
 static int fullscreen_stage = 0; /* 0:通常, 1:全画面 */
-
 #ifdef __EMSCRIPTEN__
+static bool header_adjust_mode = false; /* hキー: ヘッダー上部余白調整モード */
+static int header_top_pad = 0;          /* ヘッダー追加上部余白 (px: -60〜160) */
+
 static void save_web_prefs(void) {
     EM_ASM({
         try {
             localStorage.setItem('kgmap_prefs', JSON.stringify({
                 ui_lang: $0,
                 ui_theme: $1,
-                header_top_pad: $2
+                header_top_pad: $2,
+                last_file: UTF8ToString($3),
+                fp_down_turns: $4 ? 1 : 0,
+                fp_3d_view: $5 ? 1 : 0
             }));
         } catch (e) {}
-    }, ui_lang, ui_theme, header_top_pad);
+    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_turns ? 1 : 0, !fp_show_help ? 1 : 0);
+}
+
+static void load_web_last_file(void) {
+    char buf[512];
+    buf[0] = '\0';
+    EM_ASM({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            if (typeof p.last_file === 'string' && p.last_file.length > 0) {
+                stringToUTF8(p.last_file, $0, $1);
+            }
+        } catch (e) {}
+    }, buf, (int)sizeof(buf));
+    if (buf[0] != '\0') {
+        FILE *fp = fopen(buf, "r");
+        if (fp) {
+            fclose(fp);
+            snprintf(current_file, sizeof(current_file), "%s", buf);
+        }
+    }
 }
 
 static void apply_web_header_pad(void) {
@@ -569,6 +602,24 @@ static void load_web_prefs(void) {
     if (loaded_pad >= -60 && loaded_pad <= 160) {
         header_top_pad = loaded_pad;
         apply_web_header_pad();
+    }
+    int loaded_down_turns = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.fp_down_turns === 'number') ? p.fp_down_turns : -1;
+        } catch (e) { return -1; }
+    });
+    if (loaded_down_turns == 0 || loaded_down_turns == 1) {
+        fp_down_turns = (loaded_down_turns == 1);
+    }
+    int loaded_3d = EM_ASM_INT({
+        try {
+            var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
+            return (typeof p.fp_3d_view === 'number') ? p.fp_3d_view : -1;
+        } catch (e) { return -1; }
+    });
+    if (loaded_3d == 0 || loaded_3d == 1) {
+        fp_show_help = (loaded_3d == 0);
     }
 }
 #endif
@@ -785,34 +836,46 @@ static void build_scale_lut(int src_n, int dst_n, int *pos_out, int *len_out) {
     }
 }
 
-static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
+static SDL_Renderer *g_ren;
+static SDL_Texture *tile_tex_cache[TILE_MAX][4];
+static int tile_tex_cache_px = 0;
+
+static void clear_tile_tex_cache(void) {
+    for (int t = 0; t < TILE_MAX; t++) {
+        for (int rot = 0; rot < 4; rot++) {
+            if (tile_tex_cache[t][rot]) {
+                SDL_DestroyTexture(tile_tex_cache[t][rot]);
+                tile_tex_cache[t][rot] = NULL;
+            }
+        }
+    }
+    tile_tex_cache_px = 0;
+}
+
+static void draw_tile_sprite_direct(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
     const TileIconDef *icon = get_tile_icon(tile);
     if (!icon) return;
 
     int rot = get_conveyor_dir(tile);
     if (rot < 0) rot = 0;
 
-    /* 枠線(上・左の1px)を除いた内側領域(inner = cell_px - 1)に応じて最適解像度を自動選択 */
     int inner = cell_px - 1;
     if (inner < 6) inner = 6;
 
     int src_n = TILE_SPR_24;
     if (inner >= 32) {
-        src_n = TILE_SPR_16; /* 35x35 */
+        src_n = TILE_SPR_16;
     } else if (inner >= 26) {
-        src_n = TILE_SPR_20; /* 28x28 */
-    } else {
-        src_n = TILE_SPR_24; /* 23x23 */
+        src_n = TILE_SPR_20;
     }
 
-    int target_sz = inner;
     int px_lut[TILE_SPR_MAX], pw_lut[TILE_SPR_MAX];
     int py_lut[TILE_SPR_MAX], ph_lut[TILE_SPR_MAX];
-    build_scale_lut(src_n, target_sz, px_lut, pw_lut);
-    build_scale_lut(src_n, target_sz, py_lut, ph_lut);
+    build_scale_lut(src_n, inner, px_lut, pw_lut);
+    build_scale_lut(src_n, inner, py_lut, ph_lut);
 
-    int ox = (cell_x + 1) + (inner - target_sz) / 2;
-    int oy = (cell_y + 1) + (inner - target_sz) / 2;
+    int ox = cell_x + 1;
+    int oy = cell_y + 1;
 
     for (int r = 0; r < src_n; r++) {
         if (ph_lut[r] <= 0) continue;
@@ -828,7 +891,77 @@ static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell
     }
 }
 
+static void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
+    const TileIconDef *icon = get_tile_icon(tile);
+    if (!icon) return;
+    if (ren != g_ren) {
+        draw_tile_sprite_direct(ren, cell_x, cell_y, cell_px, tile);
+        return;
+    }
+
+    int rot = get_conveyor_dir(tile);
+    if (rot < 0) rot = 0;
+
+    int inner = cell_px - 1;
+    if (inner < 6) inner = 6;
+
+    if (tile_tex_cache_px != inner) {
+        clear_tile_tex_cache();
+        tile_tex_cache_px = inner;
+    }
+
+    SDL_Texture *tex = tile_tex_cache[tile][rot];
+    if (!tex) {
+        int src_n = TILE_SPR_24;
+        if (inner >= 32) src_n = TILE_SPR_16;
+        else if (inner >= 26) src_n = TILE_SPR_20;
+
+        int px_lut[TILE_SPR_MAX], pw_lut[TILE_SPR_MAX];
+        int py_lut[TILE_SPR_MAX], ph_lut[TILE_SPR_MAX];
+        build_scale_lut(src_n, inner, px_lut, pw_lut);
+        build_scale_lut(src_n, inner, py_lut, ph_lut);
+
+        Uint32 fmt =
+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+            SDL_PIXELFORMAT_RGBA8888;
+#else
+            SDL_PIXELFORMAT_ABGR8888;
+#endif
+        SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, inner, inner, 32, fmt);
+        if (surf) {
+            SDL_FillRect(surf, NULL, SDL_MapRGBA(surf->format, 0, 0, 0, 0));
+            for (int r = 0; r < src_n; r++) {
+                if (ph_lut[r] <= 0) continue;
+                for (int c = 0; c < src_n; c++) {
+                    if (pw_lut[c] <= 0) continue;
+                    uint8_t idx = sample_icon_pixel(icon, src_n, rot, r, c);
+                    if (idx == 0 || idx > 216) continue;
+                    RgbColor col = websafe_color(idx);
+                    SDL_Rect pr = { px_lut[c], py_lut[r], pw_lut[c], ph_lut[r] };
+                    SDL_FillRect(surf, &pr, SDL_MapRGBA(surf->format, col.r, col.g, col.b, 255));
+                }
+            }
+            tex = SDL_CreateTextureFromSurface(ren, surf);
+            SDL_FreeSurface(surf);
+            if (tex) {
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_BLEND);
+                tile_tex_cache[tile][rot] = tex;
+            }
+        }
+    }
+
+    if (tex) {
+        SDL_Rect dst = { cell_x + 1, cell_y + 1, inner, inner };
+        SDL_RenderCopy(ren, tex, NULL, &dst);
+    } else {
+        draw_tile_sprite_direct(ren, cell_x, cell_y, cell_px, tile);
+    }
+}
+
 static TTF_Font *open_best_font(int ptsize) {
+#ifdef __EMSCRIPTEN__
+    return TTF_OpenFont("webfont.ttf", ptsize);
+#else
     /* 1. 実行ファイルと同じディレクトリの localfont.ttf を最優先 */
     char *base_path = SDL_GetBasePath();
     if (base_path) {
@@ -861,6 +994,7 @@ static TTF_Font *open_best_font(int ptsize) {
         if (f) return f;
     }
     return NULL;
+#endif
 }
 
 static void update_fonts_for_size(int win_w, int win_h, bool portrait) {
@@ -893,23 +1027,38 @@ static void utf8_pop_back(char *str) {
     str[i] = '\0';
 }
 
-/* 履歴管理 (Undo / Redo) */
+/* 履歴管理 (Undo / Redo) + 未保存(Dirty)管理 */
+static void mark_clean(void) {
+    map_dirty = false;
+    saved_undo_pos = undo_pos;
+}
+
 static void history_clear(void) {
     undo_count = 0;
     undo_pos = 0;
+    saved_undo_pos = 0;
+    map_dirty = false;
 }
 
 static void history_push(void) {
-    if (!undo_stack) return;
+    if (!undo_stack) {
+        map_dirty = true;
+        return;
+    }
+    if (saved_undo_pos > undo_pos) {
+        saved_undo_pos = -1;
+    }
     undo_count = undo_pos;
     if (undo_count >= MAX_HISTORY) {
         memmove(&undo_stack[0], &undo_stack[1], sizeof(MapData) * (MAX_HISTORY - 1));
         undo_count = MAX_HISTORY - 1;
         undo_pos = undo_count;
+        if (saved_undo_pos >= 0) saved_undo_pos--;
     }
     undo_stack[undo_pos] = map;
     undo_pos++;
     undo_count = undo_pos;
+    map_dirty = true;
 }
 
 static void perform_undo(void) {
@@ -923,6 +1072,7 @@ static void perform_undo(void) {
     }
     undo_pos--;
     map = undo_stack[undo_pos];
+    map_dirty = (undo_pos != saved_undo_pos);
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "元に戻しました (Undo)" : "Undone");
 }
@@ -935,6 +1085,7 @@ static void perform_redo(void) {
     }
     undo_pos++;
     map = undo_stack[undo_pos];
+    map_dirty = (undo_pos != saved_undo_pos);
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "やり直しました (Redo)" : "Redone");
 }
@@ -954,6 +1105,7 @@ static void extract_display_name(const char *filepath, char *out, size_t out_sz)
     }
 }
 
+#ifndef __EMSCRIPTEN__
 static char custom_save_dir[512] = "";
 
 static void get_dir_config_path(char *out, size_t out_sz) {
@@ -1068,6 +1220,7 @@ static void load_dir_config(void) {
     }
     fclose(fp);
 }
+#endif
 
 static void get_save_dir(char *out_dir, size_t out_sz) {
 #ifdef __EMSCRIPTEN__
@@ -1106,9 +1259,9 @@ static void normalize_filepath(const char *raw_name, char *out, size_t out_sz) {
         get_save_dir(sdir, sizeof(sdir));
         if (strcmp(sdir, ".") != 0) {
 #ifdef _WIN32
-            snprintf(out, out_sz, "%s\\%s", sdir, name);
+            snprintf(out, out_sz, "%.250s\\%.250s", sdir, name);
 #else
-            snprintf(out, out_sz, "%s/%s", sdir, name);
+            snprintf(out, out_sz, "%.250s/%.250s", sdir, name);
 #endif
             return;
         }
@@ -1220,7 +1373,6 @@ static void scan_saved_files(void) {
 }
 
 void init_map(int size) {
-    map.dir = DIR_N;
     memset(&map, 0, sizeof(MapData));
     snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "Untitled Dungeon");
     map.size = size;
@@ -1442,6 +1594,11 @@ static bool load_single_dungeon_from_file(const char *filename, int target_idx, 
             parse_map_line(out_map, fmt_ver, line);
         }
         fclose(fp);
+        if (out_map->size != 16 && out_map->size != 20 && out_map->size != 24) out_map->size = 20;
+        if (out_map->cur_floor < 0 || out_map->cur_floor >= MAX_FLOORS) out_map->cur_floor = 0;
+        if (out_map->cx < 0 || out_map->cx >= out_map->size) out_map->cx = 0;
+        if (out_map->cy < 0 || out_map->cy >= out_map->size) out_map->cy = 0;
+        if (out_map->dir < 0 || out_map->dir >= 4) out_map->dir = DIR_N;
         return true;
     }
 
@@ -1459,6 +1616,11 @@ static bool load_single_dungeon_from_file(const char *filename, int target_idx, 
         }
     }
     fclose(fp);
+    if (out_map->size != 16 && out_map->size != 20 && out_map->size != 24) out_map->size = 20;
+    if (out_map->cur_floor < 0 || out_map->cur_floor >= MAX_FLOORS) out_map->cur_floor = 0;
+    if (out_map->cx < 0 || out_map->cx >= out_map->size) out_map->cx = 0;
+    if (out_map->cy < 0 || out_map->cy >= out_map->size) out_map->cy = 0;
+    if (out_map->dir < 0 || out_map->dir >= 4) out_map->dir = DIR_N;
     return found;
 }
 
@@ -1536,17 +1698,25 @@ static bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst
     if (in) fclose(in);
     fclose(out);
 
-    remove(dst_filename);
+#ifdef _WIN32
+    if (!MoveFileExA(tmp_path, dst_filename, MOVEFILE_REPLACE_EXISTING)) {
+        remove(tmp_path);
+        return false;
+    }
+#else
     if (rename(tmp_path, dst_filename) != 0) {
         remove(tmp_path);
         return false;
     }
+#endif
 #ifdef __EMSCRIPTEN__
-    EM_ASM({
-        if (typeof FS !== 'undefined' && FS.syncfs) {
-            FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
-        }
-    });
+    if (!g_exiting_web) {
+        EM_ASM({
+            if (typeof FS !== 'undefined' && FS.syncfs) {
+                FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
+            }
+        });
+    }
 #endif
     return true;
 }
@@ -1565,7 +1735,12 @@ void save_map(const char *filename) {
                  ui_lang == LANG_JA ? "保存失敗: %s" : "Save failed: %s", disp);
         return;
     }
+    mark_clean();
+#ifdef __EMSCRIPTEN__
+    save_web_prefs();
+#else
     record_last_used_file(filename);
+#endif
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "保存完了: %s (#%d/%d)" : "Saved: %s (#%d/%d)",
              disp, active_dungeon_idx + 1, dungeon_count);
@@ -1573,12 +1748,13 @@ void save_map(const char *filename) {
 
 
 #ifdef __EMSCRIPTEN__
-EM_JS(void, web_trigger_export, (const char *path_ptr, const char *filename_ptr), {
+EM_JS(void, web_trigger_binary_export, (const char *path_ptr, const char *filename_ptr, const char *mime_ptr), {
     var path = UTF8ToString(path_ptr);
     var fname = UTF8ToString(filename_ptr);
+    var mime = UTF8ToString(mime_ptr);
     try {
         var data = FS.readFile(path);
-        var blob = new Blob([data], { type: 'text/plain;charset=utf-8' });
+        var blob = new Blob([data], { type: mime });
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
@@ -1592,23 +1768,20 @@ EM_JS(void, web_trigger_export, (const char *path_ptr, const char *filename_ptr)
     }
 });
 
-EM_JS(void, web_trigger_import, (void), {
-    var inp = document.getElementById('kgm-import-input');
-    if (inp) { inp.value = ""; inp.click(); }
-});
-
 static void export_current_kgm(void) {
     save_map(current_file);
     char disp[128];
     extract_display_name(current_file, disp, sizeof(disp));
     char dl_name[140];
     snprintf(dl_name, sizeof(dl_name), "%s.kgm", disp);
-    web_trigger_export(current_file, dl_name);
+    web_trigger_binary_export(current_file, dl_name, "text/plain;charset=utf-8");
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "エクスポートしました: %s" : "Exported: %s", dl_name);
 }
 
 void load_map(const char *filename);
+static void export_floor_png(void);
+static void perform_file_rename(const char *new_raw);
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_import_complete(const char *virtual_path) {
@@ -1620,14 +1793,23 @@ void on_web_import_complete(const char *virtual_path) {
             FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); });
         }
     });
+    needs_redraw = true;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_export_request(void) {
     export_current_kgm();
+    needs_redraw = true;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void on_web_export_png_request(void) {
+    export_floor_png();
+    needs_redraw = true;
 }
 
 static void web_open_text_input(const char *label, const char *initial) {
+    web_ime_active = true;
     snprintf(input_buf, sizeof(input_buf), "%s",
              ui_lang == LANG_JA ? "(上部入力欄で入力中)" : "(Typing in top bar)");
     EM_ASM({
@@ -1635,11 +1817,13 @@ static void web_open_text_input(const char *label, const char *initial) {
             kgmOpenImeInput(UTF8ToString($0), UTF8ToString($1));
         }
     }, label, initial ? initial : "");
+    needs_redraw = true;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_text_submit(const char *text) {
     const char *src_str = text ? text : "";
+    web_ime_active = false;
     if (input_mode == INPUT_MEMO) {
         Cell *c = &map.grid[map.cur_floor][map.cy][map.cx];
         char next_memo[MEMO_LEN];
@@ -1650,6 +1834,7 @@ void on_web_text_submit(const char *text) {
         }
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA ? "メモを更新しました" : "Memo updated");
+        input_mode = INPUT_NONE;
     } else if (input_mode == INPUT_DUNGEON_NAME) {
         if (src_str[0] != '\0') {
             char next_name[DUNGEON_NAME_LEN];
@@ -1657,33 +1842,62 @@ void on_web_text_submit(const char *text) {
             if (strcmp(map.dungeon_name, next_name) != 0) {
                 history_push();
                 snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", next_name);
+                sync_active_dungeon_header();
             }
         }
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
+        input_mode = INPUT_NONE;
     } else if (input_mode == INPUT_SAVE_AS) {
         if (src_str[0] != '\0') {
             normalize_filepath(src_str, current_file, sizeof(current_file));
             save_map(current_file);
         }
+        input_mode = INPUT_NONE;
+    } else if (input_mode == INPUT_LOAD_AS) {
+        if (src_str[0] != '\0') {
+            normalize_filepath(src_str, current_file, sizeof(current_file));
+            load_map(current_file);
+        }
+        input_mode = INPUT_NONE;
+    } else if (input_mode == INPUT_RENAME_FILE) {
+        perform_file_rename(src_str);
+        needs_redraw = true;
+        return;
+    } else {
+        input_mode = INPUT_NONE;
     }
-    input_mode = INPUT_NONE;
     input_buf[0] = '\0';
     composition_buf[0] = '\0';
+    needs_redraw = true;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_text_cancel(void) {
-    input_mode = INPUT_NONE;
-    input_buf[0] = '\0';
+    web_ime_active = false;
+    if (input_mode == INPUT_RENAME_FILE) {
+        input_mode = INPUT_LOAD_AS;
+        if (file_list_count > 0 && file_list_sel < file_list_count) {
+            snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+        } else {
+            input_buf[0] = '\0';
+        }
+    } else {
+        input_mode = INPUT_NONE;
+        input_buf[0] = '\0';
+    }
     composition_buf[0] = '\0';
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+    needs_redraw = true;
 }
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_idbfs_ready(void) {
+    load_web_prefs();
+    load_web_last_file();
     load_map(current_file);
+    needs_redraw = true;
 }
 #endif
 
@@ -1694,7 +1908,6 @@ void load_map(const char *filename) {
     FILE *fp = fopen(filename, "r");
     if (!fp) {
         init_map(20);
-    reset_dungeon_headers_single();
         reset_dungeon_headers_single();
         history_clear();
         snprintf(status_msg, sizeof(status_msg),
@@ -1728,10 +1941,82 @@ void load_map(const char *filename) {
     }
     sync_active_dungeon_header();
     history_clear();
+#ifdef __EMSCRIPTEN__
+    save_web_prefs();
+#else
     record_last_used_file(filename);
+#endif
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "読込完了: %s (#%d/%d)" : "Loaded: %s (#%d/%d)",
              disp, active_dungeon_idx + 1, dungeon_count);
+}
+
+static void perform_file_rename(const char *new_raw) {
+    if (!new_raw || !new_raw[0]) {
+        input_mode = INPUT_LOAD_AS;
+        if (file_list_count > 0 && file_list_sel < file_list_count) {
+            snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+        }
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+        return;
+    }
+
+    char new_path[512];
+    normalize_filepath(new_raw, new_path, sizeof(new_path));
+    if (strcmp(new_path, rename_src_path) == 0) {
+        input_mode = INPUT_LOAD_AS;
+        snprintf(input_buf, sizeof(input_buf), "%s", rename_src_disp);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "ファイル名は変更されませんでした" : "Filename unchanged");
+        return;
+    }
+
+    FILE *chk = fopen(new_path, "r");
+    if (chk) {
+        fclose(chk);
+        input_mode = INPUT_LOAD_AS;
+        snprintf(input_buf, sizeof(input_buf), "%s", rename_src_disp);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "エラー: 同名ファイルが既に存在します" : "Error: File already exists");
+        return;
+    }
+
+    if (rename(rename_src_path, new_path) == 0) {
+        char new_disp[128];
+        extract_display_name(new_path, new_disp, sizeof(new_disp));
+        if (strcmp(current_file, rename_src_path) == 0) {
+            snprintf(current_file, sizeof(current_file), "%s", new_path);
+#ifdef __EMSCRIPTEN__
+            save_web_prefs();
+#else
+            record_last_used_file(current_file);
+#endif
+        }
+#ifdef __EMSCRIPTEN__
+        EM_ASM({
+            if (typeof FS !== 'undefined' && FS.syncfs) {
+                FS.syncfs(false, function(err) { if (err) console.error('IDBFS rename sync error:', err); });
+            }
+        });
+#endif
+        scan_saved_files();
+        for (int i = 0; i < file_list_count; i++) {
+            if (strcmp(file_list[i].base_name, new_disp) == 0) {
+                file_list_sel = i;
+                break;
+            }
+        }
+        snprintf(input_buf, sizeof(input_buf), "%s", new_disp);
+        input_mode = INPUT_LOAD_AS;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "ファイル名を変更しました: %s" : "Renamed file: %s", new_disp);
+    } else {
+        input_mode = INPUT_LOAD_AS;
+        snprintf(input_buf, sizeof(input_buf), "%s", rename_src_disp);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "ファイル名の変更に失敗しました" : "Rename failed");
+    }
 }
 
 void set_map_size(int new_size) {
@@ -2016,21 +2301,26 @@ static void step_forward(int delta) {
     step_in_direction(move_dir);
 }
 
+#define SHRUNK_FONT_MIN_PT 8
+#define SHRUNK_FONT_MAX_PT 32
+static TTF_Font *shrunk_font_cache[SHRUNK_FONT_MAX_PT + 1] = { NULL };
+
+static void free_shrunk_font_cache(void) {
+    for (int pt = SHRUNK_FONT_MIN_PT; pt <= SHRUNK_FONT_MAX_PT; pt++) {
+        if (shrunk_font_cache[pt]) {
+            TTF_CloseFont(shrunk_font_cache[pt]);
+            shrunk_font_cache[pt] = NULL;
+        }
+    }
+}
+
 static TTF_Font *get_shrunk_font_cached(int ptsize) {
-    static int cached_pt[16];
-    static TTF_Font *cached_font[16];
-    static int cache_count = 0;
-    if (ptsize < 8) ptsize = 8;
-    for (int i = 0; i < cache_count; i++) {
-        if (cached_pt[i] == ptsize) return cached_font[i];
+    if (ptsize < SHRUNK_FONT_MIN_PT) ptsize = SHRUNK_FONT_MIN_PT;
+    if (ptsize > SHRUNK_FONT_MAX_PT) ptsize = SHRUNK_FONT_MAX_PT;
+    if (!shrunk_font_cache[ptsize]) {
+        shrunk_font_cache[ptsize] = open_best_font(ptsize);
     }
-    TTF_Font *nf = open_best_font(ptsize);
-    if (nf && cache_count < 16) {
-        cached_pt[cache_count] = ptsize;
-        cached_font[cache_count] = nf;
-        cache_count++;
-    }
-    return nf;
+    return shrunk_font_cache[ptsize];
 }
 
 void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SDL_Color col) {
@@ -2078,7 +2368,32 @@ void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SD
 static void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
                                int bx, int by, int bw, int bh, SDL_Color col) {
     if (!f || !str || !str[0]) return;
-    SDL_Surface *surf = TTF_RenderUTF8_Blended(f, str, col);
+    TTF_Font *use_f = f;
+    int max_w = (bw > 16) ? (bw - 8) : 0;
+    int txt_w = 0, txt_h = 0;
+    if (max_w > 0 && TTF_SizeUTF8(f, str, &txt_w, &txt_h) == 0 && txt_w > max_w) {
+        int orig_pt = TTF_FontHeight(f);
+        if (orig_pt > SHRUNK_FONT_MIN_PT) {
+            int target_pt = (orig_pt * max_w) / txt_w;
+            if (target_pt >= orig_pt) target_pt = orig_pt - 1;
+            if (target_pt < SHRUNK_FONT_MIN_PT) target_pt = SHRUNK_FONT_MIN_PT;
+            while (target_pt >= SHRUNK_FONT_MIN_PT) {
+                TTF_Font *cand = get_shrunk_font_cached(target_pt);
+                if (!cand) break;
+                int cw = 0, ch = 0;
+                if (TTF_SizeUTF8(cand, str, &cw, &ch) == 0 && cw <= max_w) {
+                    use_f = cand;
+                    break;
+                }
+                if (target_pt == SHRUNK_FONT_MIN_PT) {
+                    use_f = cand;
+                    break;
+                }
+                target_pt--;
+            }
+        }
+    }
+    SDL_Surface *surf = TTF_RenderUTF8_Blended(use_f, str, col);
     if (!surf) return;
     SDL_Texture *tex = SDL_CreateTextureFromSurface(ren, surf);
     if (!tex) {
@@ -2091,7 +2406,7 @@ static void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
 
     if (str[1] == '\0' && (unsigned char)str[0] < 128) {
         int minx = 0, maxx = 0, miny = 0, maxy = 0, adv = 0;
-        if (TTF_GlyphMetrics(f, (Uint16)(unsigned char)str[0],
+        if (TTF_GlyphMetrics(use_f, (Uint16)(unsigned char)str[0],
                              &minx, &maxx, &miny, &maxy, &adv) == 0) {
             int ink_w = maxx - minx;
             int ink_left = (minx > 0) ? minx : 0;
@@ -2898,7 +3213,6 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
         SDL_Color wood      = shade_color(168, 110, 46, depth, 10);
         SDL_Color wood_hi   = shade_color(196, 136, 66, depth, 16);
         SDL_Color wood_dark = shade_color(96, 60, 22, depth, -4);
-        SDL_Color knob      = shade_color(252, 218, 92, depth, 18);
 
         SDL_Rect drect = { dx, dy, dw, dh };
         SDL_SetRenderDrawColor(ren, wood.r, wood.g, wood.b, 255);
@@ -3350,7 +3664,6 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
                 wood);
 
             /* 中央縦桟とハイライト */
-            int xm = (x_a + x_b) / 2;
             int tm = (d_top_a + d_top_b) / 2;
             int bm = (b_a + b_b) / 2;
             SDL_SetRenderDrawColor(ren, wood_hi.r, wood_hi.g, wood_hi.b, 255);
@@ -3383,7 +3696,6 @@ static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
 
                 int door_w_abs = (x_b > x_a) ? (x_b - x_a) : (x_a - x_b);
                 if (door_w_abs >= 10) {
-                    SDL_Color sh_dark = shade_color(52, 58, 70, depth, -14);
                     SDL_Color sh_mid  = shade_color(178, 188, 204, depth, 6);
                     SDL_Color sh_hi   = shade_color(242, 248, 255, depth, 22);
                     SDL_Color b_dark  = shade_color(84, 56, 14, depth, -14);
@@ -3685,13 +3997,11 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
             if (cell_near.x > vx + vw && cell_far.x > vx + vw) continue;
 
             draw_3d_floor_feature(ren, cell_near, cell_far, c, step);
+        }
 
-        /* 1.5) 床面上のワープ先強調表示とL字半透明青矢印 */
+        /* 1.5) 床面上のワープ先強調表示とL字半透明青矢印（1ステップ1回のみ描画） */
         if (show_3d_warp && warp_fwd >= 0 && warp_fwd < max_depth && abs(warp_side) <= max_lat) {
             draw_3d_warp_overlay_step(ren, f_near, f_far, step, warp_fwd, warp_side);
-        }
-        	
-        	
         }
 
         /* 2) 正面壁を外側から中央に向かって描画 */
@@ -3802,6 +4112,242 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     SDL_RenderSetClipRect(ren, NULL);
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawRect(ren, &vp);
+}
+
+/* =========================================================================
+ * マップ画像 (PNG) エクスポート機能 (外部ライブラリ不要・非圧縮DEFLATE)
+ * ========================================================================= */
+static uint32_t png_crc32_update(uint32_t crc, const uint8_t *buf, size_t len) {
+    uint32_t c = crc ^ 0xFFFFFFFFu;
+    for (size_t i = 0; i < len; i++) {
+        c ^= buf[i];
+        for (int k = 0; k < 8; k++) {
+            c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+        }
+    }
+    return c ^ 0xFFFFFFFFu;
+}
+
+static void png_write_be32(FILE *fp, uint32_t v) {
+    uint8_t b[4] = {
+        (uint8_t)((v >> 24) & 0xFF),
+        (uint8_t)((v >> 16) & 0xFF),
+        (uint8_t)((v >> 8) & 0xFF),
+        (uint8_t)(v & 0xFF)
+    };
+    fwrite(b, 1, 4, fp);
+}
+
+static void png_write_chunk(FILE *fp, const char type[4], const uint8_t *data, uint32_t len) {
+    png_write_be32(fp, len);
+    fwrite(type, 1, 4, fp);
+    if (len > 0 && data) fwrite(data, 1, len, fp);
+    uint32_t crc = png_crc32_update(0, (const uint8_t *)type, 4);
+    if (len > 0 && data) crc = png_crc32_update(crc, data, len);
+    png_write_be32(fp, crc);
+}
+
+static bool write_rgba_png(const char *path, const uint8_t *pixels, int w, int h, int pitch) {
+    if (!path || !pixels || w <= 0 || h <= 0) return false;
+    size_t row_raw = 1 + (size_t)w * 4;
+    if (row_raw > 65535) return false;
+
+    size_t idat_len = 2 + (size_t)h * (5 + row_raw) + 4;
+    uint8_t *idat = (uint8_t *)malloc(idat_len);
+    if (!idat) return false;
+
+    FILE *fp = fopen(path, "wb");
+    if (!fp) {
+        free(idat);
+        return false;
+    }
+
+    static const uint8_t sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    fwrite(sig, 1, 8, fp);
+
+    uint8_t ihdr[13] = {
+        (uint8_t)((w >> 24) & 0xFF), (uint8_t)((w >> 16) & 0xFF),
+        (uint8_t)((w >> 8) & 0xFF),  (uint8_t)(w & 0xFF),
+        (uint8_t)((h >> 24) & 0xFF), (uint8_t)((h >> 16) & 0xFF),
+        (uint8_t)((h >> 8) & 0xFF),  (uint8_t)(h & 0xFF),
+        8, 6, 0, 0, 0
+    };
+    png_write_chunk(fp, "IHDR", ihdr, 13);
+
+    size_t pos = 0;
+    idat[pos++] = 0x78;
+    idat[pos++] = 0x01;
+    uint32_t s1 = 1, s2 = 0;
+
+    for (int y = 0; y < h; y++) {
+        uint16_t blen = (uint16_t)row_raw;
+        uint16_t bnlen = (uint16_t)(~blen);
+        idat[pos++] = (y == h - 1) ? 0x01 : 0x00;
+        idat[pos++] = (uint8_t)(blen & 0xFF);
+        idat[pos++] = (uint8_t)((blen >> 8) & 0xFF);
+        idat[pos++] = (uint8_t)(bnlen & 0xFF);
+        idat[pos++] = (uint8_t)((bnlen >> 8) & 0xFF);
+
+        idat[pos++] = 0x00; /* PNG filter: None */
+        s2 += s1;
+        if (s2 >= 65521) s2 -= 65521;
+
+        const uint8_t *src_row = pixels + (size_t)y * (size_t)pitch;
+        int row_bytes = w * 4;
+        for (int i = 0; i < row_bytes; i++) {
+            uint8_t bv = src_row[i];
+            idat[pos++] = bv;
+            s1 += bv;
+            if (s1 >= 65521) s1 -= 65521;
+            s2 += s1;
+            if (s2 >= 65521) s2 -= 65521;
+        }
+    }
+
+    uint32_t adler = (s2 << 16) | s1;
+    idat[pos++] = (uint8_t)((adler >> 24) & 0xFF);
+    idat[pos++] = (uint8_t)((adler >> 16) & 0xFF);
+    idat[pos++] = (uint8_t)((adler >> 8) & 0xFF);
+    idat[pos++] = (uint8_t)(adler & 0xFF);
+
+    png_write_chunk(fp, "IDAT", idat, (uint32_t)pos);
+    png_write_chunk(fp, "IEND", NULL, 0);
+
+    free(idat);
+    fclose(fp);
+    return true;
+}
+
+static void export_floor_png(void) {
+    const ThemePalette *th = cur_theme();
+    int sz = map.size;
+    int f = map.cur_floor;
+    int cell_px = 36;
+    int pad = 16;
+    int lbl_off = 24;
+    int hdr_h = 34;
+    int grid_px = sz * cell_px;
+    int img_w = pad + lbl_off + grid_px + pad;
+    int img_h = pad + hdr_h + grid_px + lbl_off + pad;
+    int ox = pad + lbl_off;
+    int oy = pad + hdr_h;
+
+    Uint32 fmt =
+#if SDL_BYTEORDER == SDL_BIG_ENDIAN
+        SDL_PIXELFORMAT_RGBA8888;
+#else
+        SDL_PIXELFORMAT_ABGR8888;
+#endif
+    SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, img_w, img_h, 32, fmt);
+    if (!surf) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力失敗: メモリ不足" : "PNG export failed: OOM");
+        return;
+    }
+    SDL_Renderer *sren = SDL_CreateSoftwareRenderer(surf);
+    if (!sren) {
+        SDL_FreeSurface(surf);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力失敗: レンダラ生成エラー" : "PNG export failed");
+        return;
+    }
+
+    SDL_SetRenderDrawColor(sren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderClear(sren);
+
+    TTF_Font *f_hdr = get_shrunk_font_cached(18);
+    TTF_Font *f_ax  = get_shrunk_font_cached(13);
+    if (!f_hdr) f_hdr = font_md;
+    if (!f_ax)  f_ax  = font_sm;
+
+    char title[256];
+    snprintf(title, sizeof(title), "%s  -  B%dF (%dx%d)", map.dungeon_name, f + 1, sz, sz);
+    draw_text(sren, f_hdr, title, ox, pad + 4, th->accent_yellow);
+
+    char num[16];
+    for (int i = 0; i < sz; i++) {
+        snprintf(num, sizeof(num), "%02d", i);
+        draw_text_centered(sren, f_ax, num, ox + i * cell_px, oy + grid_px + 2, cell_px, lbl_off, th->text_sub);
+        draw_text_centered(sren, f_ax, num, ox - lbl_off - 2, oy + (sz - 1 - i) * cell_px, lbl_off, cell_px, th->text_sub);
+    }
+
+    for (int y = 0; y < sz; y++) {
+        int py = oy + (sz - 1 - y) * cell_px;
+        for (int x = 0; x < sz; x++) {
+            int px = ox + x * cell_px;
+            Cell *c = &map.grid[f][y][x];
+
+            if (c->visited) {
+                SDL_SetRenderDrawColor(sren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
+                SDL_Rect r = { px + 1, py + 1, cell_px - 2, cell_px - 2 };
+                SDL_RenderFillRect(sren, &r);
+            }
+
+            SDL_SetRenderDrawColor(sren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_Rect box = { px, py, cell_px, cell_px };
+            SDL_RenderDrawRect(sren, &box);
+
+            if (c->memo[0] != '\0') {
+                SDL_SetRenderDrawColor(sren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+                SDL_Rect dot = { px + cell_px - 5, py + 3, 3, 3 };
+                SDL_RenderFillRect(sren, &dot);
+            }
+
+            if (c->tile > TILE_NONE && c->tile < TILE_MAX) {
+                draw_tile_sprite_direct(sren, px, py, cell_px, c->tile);
+            }
+
+            draw_wall_segment(sren, px, py, px + cell_px, py, c->n, true, cell_px);
+            draw_wall_segment(sren, px, py + cell_px, px + cell_px, py + cell_px, c->s, true, cell_px);
+            draw_wall_segment(sren, px, py, px, py + cell_px, c->w, false, cell_px);
+            draw_wall_segment(sren, px + cell_px, py, px + cell_px, py + cell_px, c->e, false, cell_px);
+        }
+    }
+
+    SDL_RenderPresent(sren);
+    SDL_DestroyRenderer(sren);
+
+    char disp[128];
+    extract_display_name(current_file, disp, sizeof(disp));
+    char png_name[160];
+    snprintf(png_name, sizeof(png_name), "%s_B%dF.png", disp, f + 1);
+
+#ifdef __EMSCRIPTEN__
+    const char *tmp_png = "/kgm_export.png";
+    bool ok = write_rgba_png(tmp_png, (const uint8_t *)surf->pixels, surf->w, surf->h, surf->pitch);
+    SDL_FreeSurface(surf);
+    if (ok) {
+        web_trigger_binary_export(tmp_png, png_name, "image/png");
+        remove(tmp_png);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力完了: %s" : "Exported PNG: %s", png_name);
+    } else {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力失敗: %s" : "PNG export failed: %s", png_name);
+    }
+#else
+    char sdir[512];
+    get_save_dir(sdir, sizeof(sdir));
+    char out_path[700];
+    if (strcmp(sdir, ".") == 0) {
+        snprintf(out_path, sizeof(out_path), "%s", png_name);
+    } else {
+#ifdef _WIN32
+        snprintf(out_path, sizeof(out_path), "%s\\%s", sdir, png_name);
+#else
+        snprintf(out_path, sizeof(out_path), "%s/%s", sdir, png_name);
+#endif
+    }
+    bool ok = write_rgba_png(out_path, (const uint8_t *)surf->pixels, surf->w, surf->h, surf->pitch);
+    SDL_FreeSurface(surf);
+    if (ok) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力完了: %s" : "Exported PNG: %s", png_name);
+    } else {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "PNG出力失敗: %s" : "PNG export failed: %s", png_name);
+    }
+#endif
 }
 
 void render(SDL_Renderer *ren) {
@@ -4086,17 +4632,24 @@ void render(SDL_Renderer *ren) {
     char disp_file[128];
     extract_display_name(current_file, disp_file, sizeof(disp_file));
 
-    const char *mode_tag = (clip_mode == CLIP_SELECT)
-        ? (ui_lang == LANG_JA ? "範囲選択" : "Select")
-        : ((clip_mode == CLIP_PASTE)
-            ? (clip_is_cut ? (ui_lang == LANG_JA ? "移動貼付" : "CutPaste") : (ui_lang == LANG_JA ? "複製貼付" : "CopyPaste"))
-            : (warp_select_mode
-                ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
-        : (tp_mode
-            ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
-            : ((view_mode == MODE_FIRSTPERSON)
-                ? (ui_lang == LANG_JA ? "主観" : "1stP")
-                : (ui_lang == LANG_JA ? "俯瞰" : "Over")))));
+    const char *dirty_mark = map_dirty ? "*" : "";
+    const char *mode_tag =
+#ifdef __EMSCRIPTEN__
+        header_adjust_mode
+            ? (ui_lang == LANG_JA ? "ヘッダー調整" : "HdrAdj")
+            :
+#endif
+        ((clip_mode == CLIP_SELECT)
+            ? (ui_lang == LANG_JA ? "範囲選択" : "Select")
+            : ((clip_mode == CLIP_PASTE)
+                ? (clip_is_cut ? (ui_lang == LANG_JA ? "移動貼付" : "CutPaste") : (ui_lang == LANG_JA ? "複製貼付" : "CopyPaste"))
+                : (warp_select_mode
+                    ? (ui_lang == LANG_JA ? "ワープ設定" : "WarpSet")
+                    : (tp_mode
+                        ? (ui_lang == LANG_JA ? "転送計測" : "TP-Calc")
+                        : ((view_mode == MODE_FIRSTPERSON)
+                            ? (ui_lang == LANG_JA ? "主観" : "1stP")
+                            : (ui_lang == LANG_JA ? "俯瞰" : "Over"))))));
 
     if (!portrait) {
         snprintf(line, sizeof(line), "%s", map.dungeon_name);
@@ -4104,13 +4657,13 @@ void render(SDL_Renderer *ren) {
         sy += line_md - 2;
 
         if (dungeon_count > 1) {
-            snprintf(line, sizeof(line), "%s (%s #%d/%d) [%s/%s/%s]",
-                     APP_TITLE, disp_file, active_dungeon_idx + 1, dungeon_count, mode_tag,
+            snprintf(line, sizeof(line), "%s (%s%s #%d/%d) [%s/%s/%s]",
+                     APP_TITLE, disp_file, dirty_mark, active_dungeon_idx + 1, dungeon_count, mode_tag,
                      ui_lang == LANG_JA ? "JA" : "EN",
                      ui_lang == LANG_JA ? th->name_ja : th->name_en);
         } else {
-            snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
-                     APP_TITLE, disp_file, mode_tag,
+            snprintf(line, sizeof(line), "%s (%s%s) [%s/%s/%s]",
+                     APP_TITLE, disp_file, dirty_mark, mode_tag,
                      ui_lang == LANG_JA ? "JA" : "EN",
                      ui_lang == LANG_JA ? th->name_ja : th->name_en);
         }
@@ -4173,10 +4726,10 @@ void render(SDL_Renderer *ren) {
             }
         } else {
             if (ui_lang == LANG_JA) {
-                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) [9:主観]",
+                snprintf(line, sizeof(line), "B%dF (%dx%d) 座標:(E%02d,N%02d) [Tab:主観]",
                          f + 1, sz, sz, map.cx, map.cy);
             } else {
-                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) [9:1stP]",
+                snprintf(line, sizeof(line), "B%dF (%dx%d) Pos:(E%02d,N%02d) [Tab:1stP]",
                          f + 1, sz, sz, map.cx, map.cy);
             }
         }
@@ -4306,7 +4859,7 @@ void render(SDL_Renderer *ren) {
     SDL_RenderFillRect(ren, &memo_box);
 
     SDL_Color border_col = th->box_border;
-    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_QUIT) {
+    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_DELETE_DUNGEON || input_mode == INPUT_CONFIRM_DELETE_FILE || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
     } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP || input_mode == INPUT_CONFIRM_LOCKED) {
         border_col = th->accent_cyan;
@@ -4404,10 +4957,35 @@ void render(SDL_Renderer *ren) {
             : "[Up/Dn] Select   [Enter] OK   [Esc] Cancel";
         draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
         draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
-    } else if (input_mode == INPUT_CONFIRM_QUIT) {
+    } else if (input_mode == INPUT_CONFIRM_DELETE_DUNGEON) {
         const char *prompt = (ui_lang == LANG_JA)
-            ? "確認: アプリを終了しますか？"
-            : "Confirm: Quit application?";
+            ? "確認: このダンジョンを削除しますか？"
+            : "Confirm: Delete this dungeon?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Delete     [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_DELETE_FILE) {
+        const char *prompt = (ui_lang == LANG_JA)
+            ? "確認: このファイルを削除しますか？"
+            : "Confirm: Delete this file?";
+        const char *yn_hint = (ui_lang == LANG_JA)
+            ? "[y] 削除する   [n / Esc] キャンセル"
+            : "[y] Delete     [n / Esc] Cancel";
+        draw_text(ren, font_xs, prompt, sx + 6, sy + 4, th->accent_red);
+        draw_text(ren, font_sm, yn_hint, sx + 6, sy + line_sm, th->text_main);
+    } else if (input_mode == INPUT_CONFIRM_QUIT) {
+        const char *prompt =
+#ifdef __EMSCRIPTEN__
+            map_dirty
+                ? (ui_lang == LANG_JA ? "確認: 変更を保存して終了しますか？" : "Confirm: Save changes and quit?")
+                : (ui_lang == LANG_JA ? "確認: アプリを終了しますか？" : "Confirm: Quit application?");
+#else
+            map_dirty
+                ? (ui_lang == LANG_JA ? "確認: 未保存の変更があります。終了しますか？" : "Confirm: Unsaved changes! Quit?")
+                : (ui_lang == LANG_JA ? "確認: アプリを終了しますか？" : "Confirm: Quit application?");
+#endif
         const char *yn_hint = (ui_lang == LANG_JA)
             ? "[y] 終了する   [n / Esc] キャンセル"
             : "[y] Quit       [n / Esc] Cancel";
@@ -4455,9 +5033,19 @@ void render(SDL_Renderer *ren) {
         } else if (input_mode == INPUT_SAVE_AS) {
             prompt = (ui_lang == LANG_JA) ? "別名保存ファイル名 (Enter:保存 / Esc:取消):" : "Save As name (Enter:Save / Esc:Cancel):";
         } else if (input_mode == INPUT_LOAD_AS) {
+#ifdef __EMSCRIPTEN__
             prompt = (ui_lang == LANG_JA)
-                ? "読込ファイル名 (↑↓:選択 / Enter:読込 / Esc:取消):"
-                : "Load file (Up/Down:Select / Enter:OK / Esc:Cancel):";
+                ? "読込 (↑↓選択/Enter読込/Del削除/F2改名/Tab:IME/Esc取消):"
+                : "Load (Up/Dn / Ent / Del / F2:Ren / Tab:IME / Esc):";
+#else
+            prompt = (ui_lang == LANG_JA)
+                ? "読込ファイル名 (↑↓選択/Enter読込/Del削除/F2改名/Esc取消):"
+                : "Load file (Up/Dn / Enter / Del / F2:Rename / Esc):";
+#endif
+        } else if (input_mode == INPUT_RENAME_FILE) {
+            prompt = (ui_lang == LANG_JA)
+                ? "ファイル名変更 (Enter:確定 / Esc:戻る):"
+                : "Rename file (Enter:OK / Esc:Back):";
         } else if (input_mode == INPUT_CHANGE_DIR) {
             prompt = (ui_lang == LANG_JA)
                 ? "保存/読込フォルダ指定 (.で初期 / Enter:確定 / Esc:取消):"
@@ -4493,8 +5081,8 @@ void render(SDL_Renderer *ren) {
 
     if (input_mode == INPUT_DUNGEON_MENU) {
         int item_count = 0;
-        const char *items[MAX_DUNGEONS + 8];
-        char item_bufs[MAX_DUNGEONS + 8][160];
+        const char *items[MAX_FILE_LIST];
+        char item_bufs[MAX_FILE_LIST][200];
         const char *hdr = "";
 
         if (dmenu_stage == DMENU_MAIN) {
@@ -4556,7 +5144,7 @@ void render(SDL_Renderer *ren) {
             for (int i = 0; i < dungeon_count; i++) {
                 if (dmenu_reorder_used[i]) continue;
                 bool is_cur = (i == active_dungeon_idx);
-                snprintf(item_bufs[item_count], sizeof(item_bufs[item_count]), "元#%02d: %s (%dx%d)%s",
+                snprintf(item_bufs[item_count], sizeof(item_bufs[item_count]), "元#%02d: %.127s (%dx%d)%s",
                          i + 1, dungeon_headers[i].name,
                          dungeon_headers[i].size, dungeon_headers[i].size,
                          is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
@@ -4577,7 +5165,7 @@ void render(SDL_Renderer *ren) {
             item_count = dungeon_count;
             for (int i = 0; i < dungeon_count; i++) {
                 bool is_cur = (i == active_dungeon_idx);
-                snprintf(item_bufs[i], sizeof(item_bufs[i]), "#%02d: %s (%dx%d)%s",
+                snprintf(item_bufs[i], sizeof(item_bufs[i]), "#%02d: %.127s (%dx%d)%s",
                          i + 1, dungeon_headers[i].name,
                          dungeon_headers[i].size, dungeon_headers[i].size,
                          is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
@@ -4590,10 +5178,10 @@ void render(SDL_Renderer *ren) {
             item_count = file_list_count;
             for (int i = 0; i < file_list_count; i++) {
                 if (file_list[i].dungeon_name[0] != '\0') {
-                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%s (%s)",
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.90s (%.90s)",
                              file_list[i].base_name, file_list[i].dungeon_name);
                 } else {
-                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%s", file_list[i].base_name);
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.180s", file_list[i].base_name);
                 }
                 items[i] = item_bufs[i];
             }
@@ -4690,14 +5278,20 @@ void render(SDL_Renderer *ren) {
             draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
             sy += line_sm + 4;
         }
-    } else if (input_mode == INPUT_LOAD_AS) {
+    } else if (input_mode == INPUT_LOAD_AS || input_mode == INPUT_RENAME_FILE || input_mode == INPUT_CONFIRM_DELETE_FILE) {
+#ifdef __EMSCRIPTEN__
+        snprintf(line, sizeof(line), "%s",
+                 ui_lang == LANG_JA ? "[保存済み一覧] (Del:削除 / F2:名前変更 / Tab:IME入力)"
+                                    : "[Saved Files] (Del:Delete / F2:Rename / Tab:IME)");
+#else
         char cur_sdir[512];
         get_save_dir(cur_sdir, sizeof(cur_sdir));
         if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "[保存済み一覧] フォルダ: %s", cur_sdir);
+            snprintf(line, sizeof(line), "[保存済み一覧] (Del:削除/F2:改名) %.420s", cur_sdir);
         } else {
-            snprintf(line, sizeof(line), "[Saved Files] Dir: %s", cur_sdir);
+            snprintf(line, sizeof(line), "[Saved Files] (Del/F2) %.420s", cur_sdir);
         }
+#endif
         draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
         sy += line_sm + 2;
 
@@ -4733,6 +5327,39 @@ void render(SDL_Renderer *ren) {
                 sy += line_sm;
             }
         }
+#ifdef __EMSCRIPTEN__
+    } else if (header_adjust_mode) {
+        const char *ha_title = (ui_lang == LANG_JA)
+            ? "[ヘッダー高さ・上部余白の調整]"
+            : "[Adjust Header Height / Top Padding]";
+        draw_text(ren, font_sm, ha_title, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "現在のオフセット: %+d px  (範囲: -60 〜 +160 px)", header_top_pad);
+        } else {
+            snprintf(line, sizeof(line), "Current Offset  : %+d px  (Range: -60 to +160 px)", header_top_pad);
+        }
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
+        sy += line_sm + 6;
+
+        const char *ha_k1 = (ui_lang == LANG_JA)
+            ? "↑ キー       : ヘッダーを狭める / 上へ詰める (-4px)"
+            : "Up Arrow     : Shrink header / move up (-4px)";
+        const char *ha_k2 = (ui_lang == LANG_JA)
+            ? "↓ キー       : 上部余白を広げる / 下へ下げる (+4px)"
+            : "Down Arrow   : Expand top padding / move down (+4px)";
+        const char *ha_k3 = (ui_lang == LANG_JA)
+            ? "0 / r キー   : 初期状態 (0px) にリセット"
+            : "0 / r        : Reset to default (0px)";
+        const char *ha_k4 = (ui_lang == LANG_JA)
+            ? "Enter / Esc / h : 設定を確定して通常操作へ戻る"
+            : "Enter / Esc / h : Confirm & return to normal mode";
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k1, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k2, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k3, sx, sy, th->text_sub); sy += line_sm; }
+        if (sy + line_sm <= area_bottom) { draw_text(ren, font_xs, ha_k4, sx, sy, th->text_sub); }
+#endif
     } else if (clip_mode == CLIP_SELECT) {
         const char *cs_title = (ui_lang == LANG_JA)
             ? (clip_is_cut ? "[矩形カット範囲の選択中]" : "[矩形コピー範囲の選択中]")
@@ -4938,8 +5565,12 @@ void render(SDL_Renderer *ren) {
             "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
             "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
             "Spc/Ent/BS/Del  : Visit/Note/ClrFloor/ClrAll",
-            "Ctrl+z/y/c/x/v  : Undo/Redo/Copy/Cut/Paste",
+            "Ctrl+z/y/c/x/v/p: Undo/Redo/Cpy/Cut/Pst/PNG",
+#ifdef __EMSCRIPTEN__
+            "n / v / h / t   : NoClip / Visit / Hdr / Calc",
+#else
             "n / v / g / t   : NoClip / Visit / Dir / Calc",
+#endif
             "1 / 2 / 3       : Lang / Dungeons / 3D View",
             "4 / 5 / 6       : Save As / Save / Load",
             "7 / 8 / 9       : Theme / Reset / Map Size",
@@ -4958,8 +5589,12 @@ void render(SDL_Renderer *ren) {
             "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/BS/Del  : 踏破色/ﾒﾓ/床消去/全消去",
-            "Ctrl+z/y/c/x/v  : Undo/Redo/ｺﾋﾟｰ/ｶｯﾄ/貼付",
+            "Ctrl+z/y/c/x/v/p: 戻/再/複/切/貼/PNG出力",
+#ifdef __EMSCRIPTEN__
+            "n / v / h / t   : すり抜け/踏破/ﾍｯﾀﾞ/計算",
+#else
             "n / v / g / t   : すり抜け/踏破/ﾌｫﾙﾀﾞ/計算",
+#endif
             "1 / 2 / 3       : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6       : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9       : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
@@ -4980,8 +5615,12 @@ void render(SDL_Renderer *ren) {
             "f / p / e       : Stairs+EV/Pit+Cht/Lair+Evt",
             "w z r a s m     : Warp/Dark/Rock/Anti/Rot/Msg",
             "Spc/Ent/BS/Del  : Visit/Note/ClrFloor/ClrAll",
-            "Ctrl+z/y/c/x/v  : Undo/Redo/Copy/Cut/Paste",
+            "Ctrl+z/y/c/x/v/p: Undo/Redo/Cpy/Cut/Pst/PNG",
+#ifdef __EMSCRIPTEN__
+            "h / t           : Header / Teleport Calc",
+#else
             "g / t           : Dir / Teleport Calc",
+#endif
             "1 / 2 / 3       : Lang / Dungeons / 3D View",
             "4 / 5 / 6       : Save As / Save / Load",
             "7 / 8 / 9       : Theme / Reset / Map Size",
@@ -4997,8 +5636,12 @@ void render(SDL_Renderer *ren) {
             "f / p / e       : 階段+EV/ﾋﾟｯﾄ+ｼｭｰﾄ/玄室+ｲﾍﾞﾝﾄ",
             "w z r a s m     : ﾜｰﾌﾟ/闇/石/禁呪/回転+SW/Msg",
             "Spc/Ent/BS/Del  : 踏破色/ﾒﾓ/床消去/全消去",
-            "Ctrl+z/y/c/x/v  : Undo/Redo/ｺﾋﾟｰ/ｶｯﾄ/貼付",
+            "Ctrl+z/y/c/x/v/p: 戻/再/複/切/貼/PNG出力",
+#ifdef __EMSCRIPTEN__
+            "h / t           : ﾍｯﾀﾞ調整 / ﾃﾚﾎﾟｰﾄ座標計算",
+#else
             "g / t           : ﾌｫﾙﾀﾞ変更 / ﾃﾚﾎﾟｰﾄ座標計算",
+#endif
             "1 / 2 / 3       : 言語 / ﾀﾞﾝｼﾞｮﾝ管理 / 3D",
             "4 / 5 / 6       : 別名保存 / 上書保存 / 読込",
             "7 / 8 / 9       : 色切替 / 初期化 / ﾏｯﾌﾟ変更",
@@ -5017,8 +5660,8 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_md, line, sx, foot_y, th->accent_yellow);
         foot_y += line_md - 2;
 
-        snprintf(line, sizeof(line), "%s (%s) [%s/%s/%s]",
-                 APP_TITLE, disp_file, mode_tag,
+        snprintf(line, sizeof(line), "%s (%s%s) [%s/%s/%s]",
+                 APP_TITLE, disp_file, dirty_mark, mode_tag,
                  ui_lang == LANG_JA ? "JA" : "EN",
                  ui_lang == LANG_JA ? th->name_ja : th->name_en);
         draw_text(ren, font_xs, line, sx, foot_y,
@@ -5037,7 +5680,9 @@ void render(SDL_Renderer *ren) {
         input_mode == INPUT_CONFIRM_RESET_CUR_MAP ||
         input_mode == INPUT_CONFIRM_RESET_CUR_VISITED ||
         input_mode == INPUT_CONFIRM_RESET_MAP ||
-        input_mode == INPUT_CONFIRM_RESET_VISITED) {
+        input_mode == INPUT_CONFIRM_RESET_VISITED ||
+        input_mode == INPUT_CONFIRM_DELETE_DUNGEON ||
+        input_mode == INPUT_CONFIRM_DELETE_FILE) {
         const char *m_title = "";
         const char *m_keys  = "";
         char m_title_buf[256] = "";
@@ -5119,10 +5764,45 @@ void render(SDL_Renderer *ren) {
                 ? "[y] 消去する   [n / Esc] キャンセル"
                 : "[y] Clear      [n / Esc] Cancel";
             m_col = th->accent_yellow;
+        } else if (input_mode == INPUT_CONFIRM_DELETE_DUNGEON) {
+            const char *dname = (confirm_del_dungeon_idx >= 0 && confirm_del_dungeon_idx < dungeon_count)
+                ? dungeon_headers[confirm_del_dungeon_idx].name : "";
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "ダンジョン #%d (%s) を削除しますか？",
+                         confirm_del_dungeon_idx + 1, dname);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Delete dungeon #%d (%s)?",
+                         confirm_del_dungeon_idx + 1, dname);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Delete     [n / Esc] Cancel";
+            m_col = th->accent_red;
+        } else if (input_mode == INPUT_CONFIRM_DELETE_FILE) {
+            if (ui_lang == LANG_JA) {
+                snprintf(m_title_buf, sizeof(m_title_buf), "ファイル \"%s\" を削除しますか？",
+                         confirm_del_file_disp);
+            } else {
+                snprintf(m_title_buf, sizeof(m_title_buf), "Delete file \"%s\"?",
+                         confirm_del_file_disp);
+            }
+            m_title = m_title_buf;
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 削除する   [n / Esc] キャンセル"
+                : "[y] Delete     [n / Esc] Cancel";
+            m_col = th->accent_red;
         } else if (input_mode == INPUT_CONFIRM_QUIT) {
-            m_title = (ui_lang == LANG_JA)
-                ? "アプリを終了しますか？"
-                : "Quit application?";
+            m_title =
+#ifdef __EMSCRIPTEN__
+                map_dirty
+                    ? (ui_lang == LANG_JA ? "変更を保存して終了しますか？" : "Save changes and quit?")
+                    : (ui_lang == LANG_JA ? "アプリを終了しますか？" : "Quit application?");
+#else
+                map_dirty
+                    ? (ui_lang == LANG_JA ? "未保存の変更があります。終了しますか？" : "Unsaved changes exist. Quit?")
+                    : (ui_lang == LANG_JA ? "アプリを終了しますか？" : "Quit application?");
+#endif
             m_keys = (ui_lang == LANG_JA)
                 ? "[y] 終了する   [n / Esc] キャンセル"
                 : "[y] Quit       [n / Esc] Cancel";
@@ -5189,6 +5869,7 @@ EMSCRIPTEN_KEEPALIVE
 void on_web_canvas_resized(int w, int h) {
     if (g_win && w > 0 && h > 0) {
         SDL_SetWindowSize(g_win, w, h);
+        needs_redraw = true;
     }
 }
 static SDL_Renderer *g_ren = NULL;
@@ -5231,6 +5912,11 @@ static bool is_backslash_turn_right_key(SDL_Keycode k, SDL_Scancode sc, Uint16 m
 static void process_event(SDL_Event *ev_ptr) {
     SDL_Event ev = *ev_ptr;
     bool running = g_running;
+#ifdef __EMSCRIPTEN__
+    if (web_ime_active && (ev.type == SDL_KEYDOWN || ev.type == SDL_TEXTINPUT || ev.type == SDL_TEXTEDITING)) {
+        return;
+    }
+#endif
         if (ev.type == SDL_QUIT) {
             running = false;
         } else if (input_mode == INPUT_CONFIRM_LOCKED) {
@@ -5262,7 +5948,6 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (input_mode == INPUT_CONFIRM_WARP) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
                 if (k == SDLK_y || k == SDLK_RETURN || k == SDLK_KP_ENTER) {
                     if (confirm_warp_x >= 0 && confirm_warp_x < map.size &&
                         confirm_warp_y >= 0 && confirm_warp_y < map.size) {
@@ -5371,11 +6056,15 @@ static void process_event(SDL_Event *ev_ptr) {
                 SDL_Keycode k = ev.key.keysym.sym;
                 if (k == SDLK_y) {
                     int keep_sz = map.size;
+                    char keep_name[DUNGEON_NAME_LEN];
+                    snprintf(keep_name, sizeof(keep_name), "%s", map.dungeon_name);
                     history_push();
                     init_map(keep_sz);
+                    snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%s", keep_name);
+                    sync_active_dungeon_header();
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "マップを全消去しました" : "Cleared entire map");
+                             ui_lang == LANG_JA ? "全階層のマップ情報を削除しました" : "Cleared all floors map");
                 } else if (k == SDLK_n || k == SDLK_ESCAPE) {
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg),
@@ -5403,10 +6092,94 @@ static void process_event(SDL_Event *ev_ptr) {
                              ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
                 }
             }
+        } else if (input_mode == INPUT_CONFIRM_DELETE_DUNGEON) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    int del_idx = confirm_del_dungeon_idx;
+                    if (del_idx >= 0 && del_idx < dungeon_count && dungeon_count > 1) {
+                        save_map(current_file);
+                        int order[MAX_DUNGEONS];
+                        int new_cnt = 0;
+                        for (int i = 0; i < dungeon_count; i++) {
+                            if (i != del_idx) order[new_cnt++] = i;
+                        }
+                        int next_act = active_dungeon_idx;
+                        if (del_idx < active_dungeon_idx) next_act--;
+                        if (next_act >= new_cnt) next_act = new_cnt - 1;
+                        if (next_act < 0) next_act = 0;
+
+                        if (rewrite_multi_dungeon_file(current_file, current_file, new_cnt,
+                                                       order, next_act, -1, NULL)) {
+                            scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
+                            dungeon_count = new_cnt;
+                            active_dungeon_idx = next_act;
+                            load_single_dungeon_from_file(current_file, active_dungeon_idx, &map);
+                            sync_active_dungeon_header();
+                            history_clear();
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "ダンジョン #%d を削除しました" : "Deleted dungeon #%d",
+                                     del_idx + 1);
+                        }
+                    }
+                    input_mode = INPUT_NONE;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ダンジョン削除をキャンセルしました" : "Dungeon deletion canceled");
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_DELETE_FILE) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    if (remove(confirm_del_file_path) == 0) {
+#ifdef __EMSCRIPTEN__
+                        EM_ASM({
+                            if (typeof FS !== 'undefined' && FS.syncfs) {
+                                FS.syncfs(false, function(err) { if (err) console.error('IDBFS delete sync error:', err); });
+                            }
+                        });
+#endif
+                        if (strcmp(current_file, confirm_del_file_path) == 0) {
+                            map_dirty = true;
+                            saved_undo_pos = -1;
+                        }
+                        scan_saved_files();
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ファイルを削除しました: %s" : "Deleted file: %s",
+                                 confirm_del_file_disp);
+                        if (file_list_count > 0) {
+                            snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+                            input_mode = INPUT_LOAD_AS;
+#ifndef __EMSCRIPTEN__
+                            SDL_StartTextInput();
+#endif
+                        } else {
+                            input_buf[0] = '\0';
+                            input_mode = INPUT_NONE;
+                        }
+                    } else {
+                        input_mode = INPUT_LOAD_AS;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ファイル削除に失敗しました: %s" : "Delete failed: %s",
+                                 confirm_del_file_disp);
+#ifndef __EMSCRIPTEN__
+                        SDL_StartTextInput();
+#endif
+                    }
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_LOAD_AS;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ファイル削除をキャンセルしました" : "File deletion canceled");
+#ifndef __EMSCRIPTEN__
+                    SDL_StartTextInput();
+#endif
+                }
+            }
         } else if (input_mode == INPUT_CONFIRM_QUIT) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
                 if (k == SDLK_y) {
                     running = false;
                 } else if (k == SDLK_n || k == SDLK_ESCAPE) {
@@ -5591,31 +6364,8 @@ static void process_event(SDL_Event *ev_ptr) {
                         }
                         input_mode = INPUT_NONE;
                     } else if (dmenu_stage == DMENU_DELETE) {
-                        int del_idx = dmenu_sel;
-                        save_map(current_file);
-                        int order[MAX_DUNGEONS];
-                        int new_cnt = 0;
-                        for (int i = 0; i < dungeon_count; i++) {
-                            if (i != del_idx) order[new_cnt++] = i;
-                        }
-                        int next_act = active_dungeon_idx;
-                        if (del_idx < active_dungeon_idx) next_act--;
-                        if (next_act >= new_cnt) next_act = new_cnt - 1;
-                        if (next_act < 0) next_act = 0;
-
-                        if (rewrite_multi_dungeon_file(current_file, current_file, new_cnt,
-                                                       order, next_act, -1, NULL)) {
-                            scan_file_dungeon_headers(current_file, dungeon_headers, MAX_DUNGEONS, &active_dungeon_idx);
-                            dungeon_count = new_cnt;
-                            active_dungeon_idx = next_act;
-                            load_single_dungeon_from_file(current_file, active_dungeon_idx, &map);
-                            sync_active_dungeon_header();
-                            history_clear();
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "ダンジョン #%d を削除しました" : "Deleted dungeon #%d",
-                                     del_idx + 1);
-                        }
-                        input_mode = INPUT_NONE;
+                        confirm_del_dungeon_idx = dmenu_sel;
+                        input_mode = INPUT_CONFIRM_DELETE_DUNGEON;
                     } else if (dmenu_stage == DMENU_REORDER_SRC) {
                         int picked_orig = -1;
                         int rem_idx = 0;
@@ -5769,18 +6519,42 @@ static void process_event(SDL_Event *ev_ptr) {
                 snprintf(composition_buf, MEMO_LEN, "%.127s", ev.edit.text);
             } else if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
-                bool shift = (ev.key.keysym.mod & KMOD_SHIFT) != 0;
                 if (composition_buf[0] != '\0') return;
 
-                if (input_mode == INPUT_LOAD_AS && file_list_count > 0 &&
-                    (k == SDLK_UP || k == SDLK_DOWN)) {
-                    if (k == SDLK_UP) {
-                        file_list_sel = (file_list_sel - 1 + file_list_count) % file_list_count;
-                    } else {
-                        file_list_sel = (file_list_sel + 1) % file_list_count;
+                if (input_mode == INPUT_LOAD_AS) {
+                    if (file_list_count > 0 && (k == SDLK_UP || k == SDLK_DOWN)) {
+                        if (k == SDLK_UP) {
+                            file_list_sel = (file_list_sel - 1 + file_list_count) % file_list_count;
+                        } else {
+                            file_list_sel = (file_list_sel + 1) % file_list_count;
+                        }
+                        snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
+                        return;
+                    } else if (file_list_count > 0 && k == SDLK_DELETE) {
+                        snprintf(confirm_del_file_disp, sizeof(confirm_del_file_disp), "%s", file_list[file_list_sel].base_name);
+                        normalize_filepath(confirm_del_file_disp, confirm_del_file_path, sizeof(confirm_del_file_path));
+                        input_mode = INPUT_CONFIRM_DELETE_FILE;
+                        SDL_StopTextInput();
+                        return;
+                    } else if (file_list_count > 0 && k == SDLK_F2) {
+                        snprintf(rename_src_disp, sizeof(rename_src_disp), "%s", file_list[file_list_sel].base_name);
+                        normalize_filepath(rename_src_disp, rename_src_path, sizeof(rename_src_path));
+                        snprintf(input_buf, sizeof(input_buf), "%s", rename_src_disp);
+                        composition_buf[0] = '\0';
+                        input_mode = INPUT_RENAME_FILE;
+#ifdef __EMSCRIPTEN__
+                        web_open_text_input(ui_lang == LANG_JA ? "ファイル名変更:" : "Rename file:", input_buf);
+#else
+                        SDL_StartTextInput();
+#endif
+                        return;
                     }
-                    snprintf(input_buf, sizeof(input_buf), "%s", file_list[file_list_sel].base_name);
-                    return;
+#ifdef __EMSCRIPTEN__
+                    else if (k == SDLK_TAB) {
+                        web_open_text_input(ui_lang == LANG_JA ? "読込ファイル名:" : "Load file:", input_buf);
+                        return;
+                    }
+#endif
                 }
 
                 if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
@@ -5796,6 +6570,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (input_buf[0] != '\0' && strcmp(map.dungeon_name, input_buf) != 0) {
                             history_push();
                             snprintf(map.dungeon_name, DUNGEON_NAME_LEN, "%.127s", input_buf);
+                            sync_active_dungeon_header();
                         }
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "ダンジョン名を更新しました" : "Dungeon name updated");
@@ -5809,7 +6584,12 @@ static void process_event(SDL_Event *ev_ptr) {
                             normalize_filepath(input_buf, current_file, sizeof(current_file));
                             load_map(current_file);
                         }
-                    } else if (input_mode == INPUT_CHANGE_DIR) {
+                    } else if (input_mode == INPUT_RENAME_FILE) {
+                        perform_file_rename(input_buf);
+                        return;
+                    }
+#ifndef __EMSCRIPTEN__
+                    else if (input_mode == INPUT_CHANGE_DIR) {
                         char expanded[512];
                         expand_dir_path(input_buf, expanded, sizeof(expanded));
                         if (strcmp(expanded, ".") == 0) {
@@ -5833,17 +6613,64 @@ static void process_event(SDL_Event *ev_ptr) {
                                      expanded);
                         }
                     }
+#endif
                     input_mode = INPUT_NONE;
                     SDL_StopTextInput();
                 } else if (k == SDLK_ESCAPE) {
-                    input_mode = INPUT_NONE;
-                    SDL_StopTextInput();
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+                    if (input_mode == INPUT_RENAME_FILE) {
+                        input_mode = INPUT_LOAD_AS;
+                        snprintf(input_buf, sizeof(input_buf), "%s", rename_src_disp);
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ファイル名変更をキャンセルしました" : "Rename canceled");
+                    } else {
+                        input_mode = INPUT_NONE;
+                        SDL_StopTextInput();
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "キャンセルしました" : "Canceled");
+                    }
                 } else if (k == SDLK_BACKSPACE) {
                     utf8_pop_back(input_buf);
                 }
             }
+#ifdef __EMSCRIPTEN__
+        } else if (header_adjust_mode) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (is_modifier_key(k)) return;
+                if (k == SDLK_UP) {
+                    header_top_pad -= 4;
+                    if (header_top_pad < -60) header_top_pad = -60;
+                    apply_web_header_pad();
+                    save_web_prefs();
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
+                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
+                             header_top_pad);
+                } else if (k == SDLK_DOWN) {
+                    header_top_pad += 4;
+                    if (header_top_pad > 160) header_top_pad = 160;
+                    apply_web_header_pad();
+                    save_web_prefs();
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白: %dpx (↑↓:調整 / 0:リセット / Enter,Esc,h:完了)"
+                                                : "Header top pad: %dpx (Up/Dn:Adj / 0:Reset / Enter,Esc,h:Done)",
+                             header_top_pad);
+                } else if (k == SDLK_0 || k == SDLK_KP_0 || k == SDLK_r) {
+                    header_top_pad = 0;
+                    apply_web_header_pad();
+                    save_web_prefs();
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白をリセットしました (0px)"
+                                                : "Header top pad reset (0px)");
+                } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER || k == SDLK_ESCAPE || k == SDLK_h) {
+                    header_adjust_mode = false;
+                    snprintf(status_msg, sizeof(status_msg),
+                             ui_lang == LANG_JA ? "ヘッダー上余白を確定しました (%dpx)"
+                                                : "Header top pad saved (%dpx)",
+                             header_top_pad);
+                }
+            }
+#endif
         } else if (clip_mode != CLIP_NONE) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
@@ -6055,7 +6882,11 @@ static void process_event(SDL_Event *ev_ptr) {
                     extract_display_name(current_file, input_buf, sizeof(input_buf));
                     composition_buf[0] = '\0';
                     input_mode = INPUT_LOAD_AS;
+#ifndef __EMSCRIPTEN__
                     SDL_StartTextInput();
+#endif
+                } else if (k == SDLK_p) {
+                    export_floor_png();
                 } else if (k == SDLK_z) {
                     perform_undo();
                 } else if (k == SDLK_y) {
@@ -6153,11 +6984,12 @@ static void process_event(SDL_Event *ev_ptr) {
                         }
                         break;
                     case SDLK_3:
+                    case SDLK_KP_3:
                         fp_show_help = !fp_show_help;
 #ifdef __EMSCRIPTEN__
-                            save_web_prefs();
+                        save_web_prefs();
 #else
-                            save_dir_config();
+                        save_dir_config();
 #endif
                         break;
                     case SDLK_RETURN:
@@ -6304,7 +7136,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_DUNGEON_MENU;
                         break;
                     case SDLK_9:
-                    case SDLK_KP_3:
+                    case SDLK_KP_9:
                         size_menu_sel = (map.size == 16) ? 0 : ((map.size == 24) ? 2 : 1);
                         input_mode = INPUT_SELECT_SIZE;
                         break;
@@ -6329,8 +7161,19 @@ static void process_event(SDL_Event *ev_ptr) {
                         extract_display_name(current_file, input_buf, sizeof(input_buf));
                         composition_buf[0] = '\0';
                         input_mode = INPUT_LOAD_AS;
+#ifndef __EMSCRIPTEN__
                         SDL_StartTextInput();
+#endif
                         break;
+#ifdef __EMSCRIPTEN__
+                    case SDLK_h:
+                        header_adjust_mode = true;
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ヘッダー上余白調整: %dpx (↑↓:増減 / 0:リセット / Enter,Esc,h:完了)"
+                                                    : "Adjust header top pad: %dpx (Up/Dn / 0:Reset / Enter,Esc,h:Done)",
+                                 header_top_pad);
+                        break;
+#else
                     case SDLK_g:
                         if (!shift) {
                             get_save_dir(input_buf, sizeof(input_buf));
@@ -6339,6 +7182,7 @@ static void process_event(SDL_Event *ev_ptr) {
                             SDL_StartTextInput();
                         }
                         break;
+#endif
                     case SDLK_7:
                     case SDLK_KP_7:
                         ui_theme = (ui_theme + 1) % THEME_MAX;
@@ -6357,8 +7201,8 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_CONFIRM_RESET;
                         break;
                     case SDLK_TAB:
-                    case SDLK_KP_9:
                         view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+                        fp_show_help = (view_mode == MODE_OVERVIEW);
                         snprintf(status_msg, sizeof(status_msg),
                                  view_mode == MODE_FIRSTPERSON
                                      ? (ui_lang == LANG_JA ? "主観モードへ切替" : "Switched to 1st-Person mode")
@@ -6367,7 +7211,23 @@ static void process_event(SDL_Event *ev_ptr) {
                     case SDLK_0:
                     case SDLK_KP_0:
                         fullscreen_stage = (fullscreen_stage == 0) ? 1 : 0;
+#ifdef __EMSCRIPTEN__
+                        {
+                            int cur_w = EM_ASM_INT({ return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); });
+                            int cur_h = EM_ASM_INT({ return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); });
+                            if (g_win && cur_w > 0 && cur_h > 0) {
+                                SDL_SetWindowSize(g_win, cur_w, cur_h);
+                            }
+                        }
+#endif
                         SDL_SetWindowFullscreen(g_win, fullscreen_stage ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
+#ifdef __EMSCRIPTEN__
+                        EM_ASM({
+                            if (typeof kgmResetOrientationAndSync === 'function') {
+                                kgmResetOrientationAndSync();
+                            }
+                        });
+#endif
                         update_fullscreen_cursor(g_win, fullscreen_stage > 0);
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA
@@ -6461,22 +7321,56 @@ void on_web_fullscreen_exited(void) {
     fullscreen_stage = 0;
     load_web_prefs();
     if (g_win) update_fullscreen_cursor(g_win, false);
+    needs_redraw = true;
 }
-#endif
 
 static void main_loop_step(void) {
     SDL_Event ev;
+    bool had_event = false;
     while (SDL_PollEvent(&ev)) {
+        had_event = true;
         process_event(&ev);
     }
     if (!g_running) {
-#ifdef __EMSCRIPTEN__
-        emscripten_cancel_main_loop();
-#endif
+        if (!g_exiting_web) {
+            g_exiting_web = true;
+            save_map(current_file);
+            const ThemePalette *th = cur_theme();
+            char c_bg[16], c_acc[16], c_txt[16], c_sub[16];
+            snprintf(c_bg,  sizeof(c_bg),  "#%02x%02x%02x", th->bg.r, th->bg.g, th->bg.b);
+            snprintf(c_acc, sizeof(c_acc), "#%02x%02x%02x", th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b);
+            snprintf(c_txt, sizeof(c_txt), "#%02x%02x%02x", th->text_main.r, th->text_main.g, th->text_main.b);
+            snprintf(c_sub, sizeof(c_sub), "#%02x%02x%02x", th->text_sub.r, th->text_sub.g, th->text_sub.b);
+            EM_ASM({
+                var lang = $0;
+                var bg = UTF8ToString($1);
+                var acc = UTF8ToString($2);
+                var txt = UTF8ToString($3);
+                var sub = UTF8ToString($4);
+                var show = function() {
+                    if (typeof kgmShowExitScreen === 'function') {
+                        kgmShowExitScreen(lang, bg, acc, txt, sub);
+                    }
+                };
+                if (typeof FS !== 'undefined' && FS.syncfs) {
+                    FS.syncfs(false, function(err) {
+                        if (err) console.error('IDBFS exit save error:', err);
+                        show();
+                    });
+                } else {
+                    show();
+                }
+            }, ui_lang, c_bg, c_acc, c_txt, c_sub);
+            emscripten_cancel_main_loop();
+        }
         return;
     }
-    render(g_ren);
+    if (had_event || needs_redraw) {
+        needs_redraw = false;
+        render(g_ren);
+    }
 }
+#endif
 
 int main(int argc, char *argv[]) {
     SDL_SetHint(SDL_HINT_IME_SHOW_UI, "1");
@@ -6493,14 +7387,24 @@ int main(int argc, char *argv[]) {
 
     update_fonts_for_size(DEFAULT_WIN_W, DEFAULT_WIN_H, false);
     if (!font_sm) {
+#ifdef __EMSCRIPTEN__
+        fprintf(stderr, "Font not found. Place a TTF font as webfont.ttf\n");
+#else
         fprintf(stderr, "Font not found. Place a TTF font as localfont.ttf\n");
+#endif
         return 1;
     }
 
     init_map(20);
-#ifndef __EMSCRIPTEN__
+#ifdef __EMSCRIPTEN__
+    load_web_prefs();
+    if (argc > 1) {
+        normalize_filepath(argv[1], current_file, sizeof(current_file));
+    } else {
+        normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
+    }
+#else
     load_dir_config();
-#endif
     if (argc > 1) {
         normalize_filepath(argv[1], current_file, sizeof(current_file));
     } else {
@@ -6517,13 +7421,13 @@ int main(int argc, char *argv[]) {
             normalize_filepath(DEFAULT_FILENAME, current_file, sizeof(current_file));
         }
     }
-#ifndef __EMSCRIPTEN__
     load_map(current_file);
 #endif
 
     SDL_StopTextInput();
 
 #ifdef __EMSCRIPTEN__
+    needs_redraw = true;
     emscripten_set_main_loop(main_loop_step, 0, 1);
 #else
     while (g_running) {
@@ -6533,6 +7437,8 @@ int main(int argc, char *argv[]) {
             process_event(&ev);
         }
     }
+    clear_tile_tex_cache();
+    free_shrunk_font_cache();
     free(undo_stack);
     if (font_xs) TTF_CloseFont(font_xs);
     if (font_sm) TTF_CloseFont(font_sm);
