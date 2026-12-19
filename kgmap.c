@@ -771,25 +771,10 @@ static SDL_Rect get_floor_submenu_rect(int main_idx) {
     return (SDL_Rect){ sx, sy, sw, sh };
 }
 
-static void open_floor_menu(int gx, int gy, int px, int py);
-
 static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
     (void)px;
     (void)py;
     clear_floor_only(map.cur_floor, gx, gy);
-    needs_redraw = true;
-}
-
-static void open_floor_menu(int gx, int gy, int px, int py) {
-    floor_menu_open = true;
-    floor_menu_x = gx;
-    floor_menu_y = gy;
-    floor_menu_px = px;
-    floor_menu_py = py;
-    floor_menu_hover = -1;
-    floor_menu_sub_hover = -1;
-    fmenu_item_press = false;
-    fmenu_item_lp_fired = false;
     needs_redraw = true;
 }
 
@@ -928,8 +913,6 @@ static SDL_Rect get_wall_submenu_rect(int main_idx) {
     return (SDL_Rect){ sx, sy, sw, sh };
 }
 
-static void open_wall_menu(int gx, int gy, int dir, int px, int py);
-
 static bool wall_menu_item_to_type(int main_idx, int sub_idx, uint8_t *out_type) {
     if (main_idx == WMENU_DOOR)   { *out_type = WALL_DOOR;   return true; }
     if (main_idx == WMENU_LOCKED) { *out_type = WALL_LOCKED; return true; }
@@ -980,20 +963,6 @@ static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py
                  ui_lang == LANG_JA ? "壁を削除しました" : "Wall deleted");
         needs_redraw = true;
     }
-}
-
-static void open_wall_menu(int gx, int gy, int dir, int px, int py) {
-    wall_menu_open = true;
-    wall_menu_x = gx;
-    wall_menu_y = gy;
-    wall_menu_dir = dir;
-    wall_menu_px = px;
-    wall_menu_py = py;
-    wall_menu_hover = -1;
-    wall_menu_sub_hover = -1;
-    wmenu_item_press = false;
-    wmenu_item_lp_fired = false;
-    needs_redraw = true;
 }
 
 static void close_wall_menu(void) {
