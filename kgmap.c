@@ -730,8 +730,8 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
             if (cycled_brush && floor_brush_kind == FBRUSH_TILE && floor_brush_tile == tile) {
                 floor_brush_tile = next_t;
                 snprintf(status_msg, sizeof(status_msg),
-                         ui_lang == LANG_JA ? "床ブラシを「%s」に切替しました"
-                                            : "Cycled floor brush: %s",
+                         ui_lang == LANG_JA ? "床パレットを「%s」に切替しました"
+                                            : "Floor palette cycled to: %s",
                          get_floor_brush_label(FBRUSH_TILE, next_t));
             }
         }
@@ -852,8 +852,8 @@ static void set_floor_brush_pinned(int kind, uint8_t tile) {
     floor_brush_kind = kind;
     floor_brush_tile = tile;
     snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "床ブラシを「%s」に固定しました"
-                                : "Pinned floor brush: %s",
+             ui_lang == LANG_JA ? "床パレットを「%s」に設定しました"
+                                : "Floor palette set to: %s",
              get_floor_brush_label(kind, tile));
 }
 
@@ -948,8 +948,8 @@ static const char *get_wall_brush_label(uint8_t wtype) {
 static void set_wall_brush_pinned(uint8_t wtype) {
     wall_brush_type = wtype;
     snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "壁ブラシを「%s」に固定しました"
-                                : "Pinned wall brush: %s",
+             ui_lang == LANG_JA ? "壁パレットを「%s」に設定しました"
+                                : "Wall palette set to: %s",
              get_wall_brush_label(wtype));
 }
 
@@ -5493,7 +5493,7 @@ static void draw_wall_palette(SDL_Renderer *ren) {
         int iy = gy + row * cell;
         SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
         uint8_t wt = WALL_PAL_ITEMS[i];
-        bool is_sel = (wall_brush_type == wt);
+        bool is_sel = (wall_brush_type == wt) || (wt == WALL_SOLID && wall_brush_type == WALL_NONE);
         bool is_hov = (i == wall_pal_hover);
 
         SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
@@ -7399,9 +7399,9 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         static const char *m_desc_ja[] = {
-            ": 踏破色ON（移動・向き設定）／ 固定ブラシ適用",
+            ": 踏破色ON（移動・向き設定）／ 選択中のパレットを適用",
             ": 床情報を削除（壁は保持）",
-            ": 通常壁ON ／ 各種壁OFF ／ 固定ブラシ適用",
+            ": 通常壁ON ／ 各種壁OFF ／ 選択中のパレットを適用",
             ": 壁を削除",
             ": ワープ先座標を確定",
             ": その他メニュー（パレット表示など）",
@@ -7417,9 +7417,9 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         static const char *m_desc_en[] = {
-            ": Mark Visited (move & face) / Apply pinned brush",
+            ": Mark Visited (move & face) / Apply selected palette",
             ": Delete floor data (keep walls)",
-            ": Toggle solid wall / Clear / Apply pinned brush",
+            ": Toggle solid wall / Clear / Apply selected palette",
             ": Delete wall",
             ": Set warp destination",
             ": Open Other Menu (Palettes, etc.)",
@@ -8031,7 +8031,15 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (point_in_rect(ev.button.x, ev.button.y, wbox)) {
                     int wi = hit_wall_palette_item(ev.button.x, ev.button.y);
                     if (wi >= 0) {
-                        set_wall_brush_pinned(WALL_PAL_ITEMS[wi]);
+                        uint8_t wt = WALL_PAL_ITEMS[wi];
+                        if (wt == WALL_SOLID) {
+                            wall_brush_type = WALL_NONE;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "壁パレットを「通常壁ON / 各種壁OFF」に設定しました"
+                                                        : "Wall palette set to: Solid / Clear");
+                        } else {
+                            set_wall_brush_pinned(wt);
+                        }
                         needs_redraw = true;
                     }
                     g_running = running;
@@ -8419,8 +8427,8 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (cycled_brush) {
                             wall_brush_type = next_w;
                             snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "壁ブラシを「%s」に切替しました"
-                                                        : "Cycled wall brush: %s",
+                                     ui_lang == LANG_JA ? "壁パレットを「%s」に切替しました"
+                                                        : "Wall palette cycled to: %s",
                                      get_wall_brush_label(next_w));
                         }
                     } else {
