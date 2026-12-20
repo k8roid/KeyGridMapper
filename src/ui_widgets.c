@@ -1,0 +1,870 @@
+#include "kgmap.h"
+
+/* 画面内クリック可能UIボタン / リスト行のヒットテスト管理 */
+
+
+UiBtn ui_btns[MAX_UI_BTNS];
+int ui_btn_count = 0;
+
+bool clip_select_waiting_first = false;
+bool clip_dragging = false;
+Uint32 last_load_click_tick = 0;
+int last_load_click_idx = -1;
+
+void ui_btns_clear(void) {
+    ui_btn_count = 0;
+}
+
+void ui_btn_add(SDL_Rect r, int action, int arg) {
+    if (ui_btn_count < MAX_UI_BTNS) {
+        ui_btns[ui_btn_count].rect = r;
+        ui_btns[ui_btn_count].action = action;
+        ui_btns[ui_btn_count].arg = arg;
+        ui_btn_count++;
+    }
+}
+
+void draw_ui_button(SDL_Renderer *ren, SDL_Rect r, const char *label,
+                           SDL_Color bg, SDL_Color border, SDL_Color txt,
+                           int action, int arg) {
+    SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
+    SDL_RenderFillRect(ren, &r);
+    SDL_SetRenderDrawColor(ren, border.r, border.g, border.b, 255);
+    SDL_RenderDrawRect(ren, &r);
+    draw_text_centered(ren, font_sm, label, r.x, r.y, r.w, r.h, txt);
+    ui_btn_add(r, action, arg);
+}
+
+/* マップ外シングルクリック用「その他メニュー」 */
+static int other_menu_px = 0, other_menu_py = 0;
+int other_menu_hover = -1;
+int other_menu_sub_hover = -1;
+
+int get_other_sub_count(int main_idx) {
+    switch (main_idx) {
+        case OMENU_VIEW:    return 5;
+        case OMENU_FLOOR: return 3;
+        case OMENU_EDIT:  return 3;
+        case OMENU_FILE:  return 8;
+        default:          return 0;
+    }
+}
+
+const char **get_other_menu_labels(void) {
+    static const char *labels_ja[OMENU_COUNT] = {
+        "元に戻す",
+        "やり直す",
+        "床パレット",
+        "壁パレット",
+        "3D MOVE設定",
+        "表示・視点",
+        "階層・移動",
+        "編集",
+        "ファイル・データ",
+        "マウス操作方法一覧"
+    };
+    static const char *labels_en[OMENU_COUNT] = {
+        "Undo",
+        "Redo",
+        "Floor Palette",
+        "Wall Palette",
+        "3D Move Config",
+        "View",
+        "Floor & Move",
+        "Edit",
+        "File & Data",
+        "Mouse Controls"
+    };
+    return (ui_lang == LANG_JA) ? labels_ja : labels_en;
+}
+
+const char **get_other_submenu_labels(int main_idx) {
+    static const char *sv_ja[5] = {
+        "俯瞰 / 主観モード切替",
+        "3Dビュー / ヘルプ表示切替",
+        "全画面 / 通常表示切替",
+        "カラーテーマ切替",
+        "言語切替 (JA / EN)"
+    };
+    static const char *sv_en[5] = {
+        "Overview / 1st-Person",
+        "3D View / Help",
+        "Fullscreen / Normal",
+        "Switch Theme",
+        "Language (JA / EN)"
+    };
+    static const char *sfl_ja[3] = { "上の階層へ", "下の階層へ", "テレポート座標計測" };
+    static const char *sfl_en[3] = { "Floor Up", "Floor Down", "Teleport Calc" };
+    static const char *sed_ja[3] = { "矩形コピー範囲選択", "矩形カット範囲選択", "貼り付け" };
+    static const char *sed_en[3] = { "Copy Area", "Cut Area", "Paste" };
+    static const char *sfi_ja[8] = {
+        "上書き保存",
+        "別名で保存",
+        "ファイル読込",
+        "PNG出力",
+        "ダンジョン管理",
+        "マップサイズ変更",
+        "初期化メニュー",
+#ifdef __EMSCRIPTEN__
+        "ヘッダー上余白調整"
+#else
+        "保存フォルダ変更"
+#endif
+    };
+    static const char *sfi_en[8] = {
+        "Save",
+        "Save As",
+        "Load File",
+        "Export PNG",
+        "Dungeon Menu",
+        "Map Size",
+        "Reset Menu",
+#ifdef __EMSCRIPTEN__
+        "Header Top Padding"
+#else
+        "Change Save Folder"
+#endif
+    };
+    if (main_idx == OMENU_VIEW)  return (ui_lang == LANG_JA) ? sv_ja  : sv_en;
+    if (main_idx == OMENU_FLOOR) return (ui_lang == LANG_JA) ? sfl_ja : sfl_en;
+    if (main_idx == OMENU_EDIT)  return (ui_lang == LANG_JA) ? sed_ja : sed_en;
+    return (ui_lang == LANG_JA) ? sfi_ja : sfi_en;
+}
+
+SDL_Rect get_other_menu_rect(void) {
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    const char **labels = get_other_menu_labels();
+    int max_w = 0, arrow_w = 0;
+    if (font_sm) {
+        TTF_SizeUTF8(font_sm, "▶", &arrow_w, NULL);
+        for (int i = 0; i < OMENU_COUNT; i++) {
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, labels[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+    }
+    int mw = max_w + arrow_w + 36;
+    if (mw < 168) mw = 168;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (mw > ww - 16) mw = ww - 16;
+    int mh = item_h * OMENU_COUNT + 8;
+    int mx = other_menu_px - mw / 2;
+    int my = other_menu_py - (4 + item_h / 2);
+    if (mx + mw > ww - 8) mx = ww - mw - 8;
+    if (my + mh > wh - 8) my = wh - mh - 8;
+    if (mx < 8) mx = 8;
+    if (my < 8) my = 8;
+    return (SDL_Rect){ mx, my, mw, mh };
+}
+
+SDL_Rect get_other_submenu_rect(int main_idx) {
+    SDL_Rect mr = get_other_menu_rect();
+    int cnt = get_other_sub_count(main_idx);
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    const char **slabels = get_other_submenu_labels(main_idx);
+    int max_w = 0;
+    if (font_sm) {
+        for (int i = 0; i < cnt; i++) {
+            int tw = 0;
+            TTF_SizeUTF8(font_sm, slabels[i], &tw, NULL);
+            if (tw > max_w) max_w = tw;
+        }
+    }
+    int sw = max_w + 24;
+    if (sw < 168) sw = 168;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (sw > ww - 16) sw = ww - 16;
+    int sh = item_h * cnt + 8;
+    int sx = mr.x + mr.w;
+    int sy = mr.y + 4 + main_idx * item_h;
+    if (sx + sw > ww - 8) sx = mr.x - sw;
+    if (sy + sh > wh - 8) sy = wh - sh - 8;
+    if (sx < 8) sx = 8;
+    if (sy < 8) sy = 8;
+    return (SDL_Rect){ sx, sy, sw, sh };
+}
+
+void open_other_menu(int px, int py) {
+    other_menu_open = true;
+    other_menu_px = px;
+    other_menu_py = py;
+    other_menu_hover = -1;
+    other_menu_sub_hover = -1;
+    needs_redraw = true;
+}
+
+void close_other_menu(void) {
+    if (other_menu_open) {
+        other_menu_open = false;
+        other_menu_hover = -1;
+        other_menu_sub_hover = -1;
+        needs_redraw = true;
+    }
+}
+
+void update_other_menu_hover(int mx, int my) {
+    if (!other_menu_open) return;
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect mr = get_other_menu_rect();
+    int old_h = other_menu_hover;
+    int old_s = other_menu_sub_hover;
+
+    int sub_cnt = get_other_sub_count(other_menu_hover);
+    if (sub_cnt > 0) {
+        SDL_Rect sr = get_other_submenu_rect(other_menu_hover);
+        if (mx >= sr.x && mx < sr.x + sr.w && my >= sr.y && my < sr.y + sr.h) {
+            int si = (my - (sr.y + 4)) / item_h;
+            if (si >= 0 && si < sub_cnt) {
+                other_menu_sub_hover = si;
+                if (old_s != other_menu_sub_hover) needs_redraw = true;
+                return;
+            }
+        }
+        int bx0 = (mr.x < sr.x ? mr.x : sr.x);
+        int bx1 = (mr.x + mr.w > sr.x + sr.w ? mr.x + mr.w : sr.x + sr.w);
+        int by0 = sr.y - 6;
+        int by1 = sr.y + sr.h + 6;
+        if (mx >= bx0 && mx < bx1 && my >= by0 && my < by1 &&
+            !(mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h)) {
+            other_menu_sub_hover = -1;
+            if (old_s != other_menu_sub_hover) needs_redraw = true;
+            return;
+        }
+    }
+
+    other_menu_sub_hover = -1;
+    if (mx >= mr.x && mx < mr.x + mr.w && my >= mr.y && my < mr.y + mr.h) {
+        int mi = (my - (mr.y + 4)) / item_h;
+        other_menu_hover = (mi >= 0 && mi < OMENU_COUNT) ? mi : -1;
+    } else {
+        other_menu_hover = -1;
+    }
+    if (old_h != other_menu_hover || old_s != other_menu_sub_hover) needs_redraw = true;
+}
+
+/* =========================================================================
+ * フローティング床パレット・壁パレット
+ * ========================================================================= */
+bool floor_palette_open = false;
+int floor_pal_x = 40, floor_pal_y = 60;
+int floor_pal_hover = -1;
+bool floor_pal_dragging = false;
+int floor_pal_drag_ox = 0, floor_pal_drag_oy = 0;
+
+bool wall_palette_open = false;
+int wall_pal_x = 300, wall_pal_y = 60;
+int wall_pal_hover = -1;
+bool wall_pal_dragging = false;
+int wall_pal_drag_ox = 0, wall_pal_drag_oy = 0;
+
+
+const FloorPalItem FLOOR_PAL_ITEMS[] = {
+    { FBRUSH_VISITED,       TILE_NONE },
+    { FBRUSH_CLEAR,         TILE_NONE },
+    { FBRUSH_CLEAR_ALL,     TILE_NONE },
+    { FBRUSH_CLEAR_VISITED, TILE_NONE },
+    { FBRUSH_TILE,          TILE_STAIR_UP },
+    { FBRUSH_TILE,          TILE_STAIR_DN },
+    { FBRUSH_TILE,          TILE_ELEVATOR },
+    { FBRUSH_TILE,          TILE_WARP },
+    { FBRUSH_TILE,          TILE_DARK },
+    { FBRUSH_TILE,          TILE_ANTIMAGIC },
+    { FBRUSH_TILE,          TILE_PIT },
+    { FBRUSH_TILE,          TILE_CHUTE },
+    { FBRUSH_TILE,          TILE_SPINNER },
+    { FBRUSH_TILE,          TILE_SWITCH },
+    { FBRUSH_TILE,          TILE_EVENT },
+    { FBRUSH_TILE,          TILE_ENEMY },
+    { FBRUSH_TILE,          TILE_MSG },
+    { FBRUSH_TILE,          TILE_ROCK },
+    { FBRUSH_TILE,          TILE_CONV_N },
+    { FBRUSH_TILE,          TILE_CONV_E },
+    { FBRUSH_TILE,          TILE_CONV_S },
+    { FBRUSH_TILE,          TILE_CONV_W },
+    { FBRUSH_MEMO,          TILE_NONE }
+};
+
+const uint8_t WALL_PAL_ITEMS[] = {
+    WALL_SOLID,
+    WALL_DOOR,
+    WALL_SECRET,
+    WALL_LOCKED,
+    WALL_GRATE,
+    WALL_BARRED_POS,
+    WALL_BARRED_NEG,
+    WALL_ONEWAY_POS,
+    WALL_ONEWAY_NEG
+};
+
+void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                               int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
+    int cols = 6;
+    int cell = 36;
+    int pad = 8;
+    int title_h = 24;
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int rows = (FLOOR_PAL_COUNT + cols - 1) / cols;
+    int w = pad * 2 + cols * cell;
+    int h = title_h + pad + rows * cell + pad + info_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (floor_pal_x + w > ww - 4) floor_pal_x = ww - w - 4;
+    if (floor_pal_y + h > wh - 4) floor_pal_y = wh - h - 4;
+    if (floor_pal_x < 4) floor_pal_x = 4;
+    if (floor_pal_y < 4) floor_pal_y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ floor_pal_x, floor_pal_y, w, h };
+    if (out_title) *out_title = (SDL_Rect){ floor_pal_x, floor_pal_y, w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ floor_pal_x + w - title_h, floor_pal_y, title_h, title_h };
+    if (out_cell)  *out_cell  = cell;
+    if (out_cols)  *out_cols  = cols;
+    if (out_gx)    *out_gx    = floor_pal_x + pad;
+    if (out_gy)    *out_gy    = floor_pal_y + title_h + pad;
+}
+
+void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                              int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
+    int cols = 5;
+    int cell = 44;
+    int pad = 8;
+    int title_h = 24;
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int rows = (WALL_PAL_COUNT + cols - 1) / cols;
+    int w = pad * 2 + cols * cell;
+    int h = title_h + pad + rows * cell + pad + info_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (wall_pal_x + w > ww - 4) wall_pal_x = ww - w - 4;
+    if (wall_pal_y + h > wh - 4) wall_pal_y = wh - h - 4;
+    if (wall_pal_x < 4) wall_pal_x = 4;
+    if (wall_pal_y < 4) wall_pal_y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ wall_pal_x, wall_pal_y, w, h };
+    if (out_title) *out_title = (SDL_Rect){ wall_pal_x, wall_pal_y, w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ wall_pal_x + w - title_h, wall_pal_y, title_h, title_h };
+    if (out_cell)  *out_cell  = cell;
+    if (out_cols)  *out_cols  = cols;
+    if (out_gx)    *out_gx    = wall_pal_x + pad;
+    if (out_gy)    *out_gy    = wall_pal_y + title_h + pad;
+}
+
+bool point_in_rect(int px, int py, SDL_Rect r) {
+    return (px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h);
+}
+
+int hit_floor_palette_item(int mx, int my) {
+    if (!floor_palette_open) return -1;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(NULL, NULL, NULL, &cell, &cols, &gx, &gy);
+    int rx = mx - gx;
+    int ry = my - gy;
+    if (rx < 0 || ry < 0) return -1;
+    int col = rx / cell;
+    int row = ry / cell;
+    if (col >= cols) return -1;
+    int idx = row * cols + col;
+    return (idx >= 0 && idx < FLOOR_PAL_COUNT) ? idx : -1;
+}
+
+int hit_wall_palette_item(int mx, int my) {
+    if (!wall_palette_open) return -1;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(NULL, NULL, NULL, &cell, &cols, &gx, &gy);
+    int rx = mx - gx;
+    int ry = my - gy;
+    if (rx < 0 || ry < 0) return -1;
+    int col = rx / cell;
+    int row = ry / cell;
+    if (col >= cols) return -1;
+    int idx = row * cols + col;
+    return (idx >= 0 && idx < WALL_PAL_COUNT) ? idx : -1;
+}
+
+void draw_floor_palette(SDL_Renderer *ren) {
+    if (!floor_palette_open) return;
+    const ThemePalette *th = cur_theme();
+    SDL_Rect box, title_r, close_r;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
+
+    /* 背景・枠 */
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &box);
+
+    /* タイトルバー & 閉じるボタン */
+    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+    SDL_RenderFillRect(ren, &title_r);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
+    SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "床パレット" : "Floor Palette",
+                       title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
+    draw_text_centered(ren, font_sm, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
+
+    /* アイコン群 */
+    for (int i = 0; i < FLOOR_PAL_COUNT; i++) {
+        int col = i % cols;
+        int row = i / cols;
+        int ix = gx + col * cell;
+        int iy = gy + row * cell;
+        SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
+        FloorPalItem it = FLOOR_PAL_ITEMS[i];
+        bool is_sel = (it.kind == FBRUSH_VISITED)
+            ? (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE)
+            : (floor_brush_kind == it.kind && (it.kind != FBRUSH_TILE || floor_brush_tile == it.tile));
+        bool is_hov = (i == floor_pal_hover);
+
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &ir);
+
+        if (it.kind == FBRUSH_VISITED) {
+            if (fp_autovisit || floor_brush_kind == FBRUSH_VISITED) {
+                SDL_Rect vr = { ix + 5, iy + 5, cell - 10, cell - 10 };
+                SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
+                SDL_RenderFillRect(ren, &vr);
+            }
+            SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+            draw_equilateral_triangle(ren, ix + cell / 2, iy + cell / 2, 'U', cell / 4);
+        } else if (it.kind == FBRUSH_CLEAR || it.kind == FBRUSH_CLEAR_ALL || it.kind == FBRUSH_CLEAR_VISITED) {
+            SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 255);
+            SDL_RenderDrawLine(ren, ix + 8, iy + 8, ix + cell - 9, iy + cell - 9);
+            SDL_RenderDrawLine(ren, ix + cell - 9, iy + 8, ix + 8, iy + cell - 9);
+            const char *tag = (it.kind == FBRUSH_CLEAR) ? "F" :
+                              (it.kind == FBRUSH_CLEAR_ALL) ? "A" : "V";
+            draw_text_centered(ren, font_xs, tag, ix, iy, cell, cell, th->accent_yellow);
+        } else if (it.kind == FBRUSH_MEMO) {
+            draw_text_centered(ren, font_sm, "M", ix, iy, cell, cell, th->accent_cyan);
+        } else if (it.kind == FBRUSH_MOVE) {
+            SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+            draw_equilateral_triangle(ren, ix + cell / 2, iy + cell / 2, 'U', cell / 4);
+        } else if (it.kind == FBRUSH_TILE && it.tile != TILE_NONE) {
+            draw_tile_sprite(ren, ix + 2, iy + 2, cell - 4, it.tile);
+        }
+
+        if (is_sel) {
+            SDL_Color sel_c = (floor_brush_pinned && it.kind != FBRUSH_VISITED)
+                ? th->accent_red : th->accent_yellow;
+            if (floor_brush_pinned && it.kind != FBRUSH_VISITED) {
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 55);
+                SDL_RenderFillRect(ren, &ir);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            }
+            SDL_SetRenderDrawColor(ren, sel_c.r, sel_c.g, sel_c.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+            SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
+            SDL_RenderDrawRect(ren, &ir2);
+        } else if (is_hov) {
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        } else {
+            SDL_SetRenderDrawColor(ren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        }
+    }
+
+    /* 下部ホバー説明バー */
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderFillRect(ren, &info_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
+
+    const char *lbl = NULL;
+    if (floor_pal_hover >= 0 && floor_pal_hover < FLOOR_PAL_COUNT) {
+        FloorPalItem hit = FLOOR_PAL_ITEMS[floor_pal_hover];
+        int disp_kind = (hit.kind == FBRUSH_VISITED)
+            ? (fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE)
+            : hit.kind;
+        lbl = get_floor_brush_label(disp_kind, hit.tile);
+    } else {
+        lbl = get_floor_brush_label(floor_brush_kind, floor_brush_tile);
+    }
+    draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
+                       (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
+}
+
+void draw_wall_palette(SDL_Renderer *ren) {
+    if (!wall_palette_open) return;
+    const ThemePalette *th = cur_theme();
+    SDL_Rect box, title_r, close_r;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
+
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &box);
+
+    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+    SDL_RenderFillRect(ren, &title_r);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
+    SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "壁パレット" : "Wall Palette",
+                       title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
+    draw_text_centered(ren, font_sm, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
+
+    for (int i = 0; i < WALL_PAL_COUNT; i++) {
+        int col = i % cols;
+        int row = i / cols;
+        int ix = gx + col * cell;
+        int iy = gy + row * cell;
+        SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
+        uint8_t wt = WALL_PAL_ITEMS[i];
+        bool is_sel = (wall_brush_type == wt) || (wt == WALL_SOLID && wall_brush_type == WALL_NONE);
+        bool is_hov = (i == wall_pal_hover);
+
+        SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+        SDL_RenderFillRect(ren, &ir);
+
+        /* 北向きに設置した壁を切り取ったイメージを描画 */
+        int wx1 = ix + 6;
+        int wx2 = ix + cell - 6;
+        int wy = iy + cell / 2;
+        draw_wall_segment(ren, wx1, wy, wx2, wy, wt, true, cell - 8);
+
+        if (is_sel) {
+            SDL_Color sel_c = (wall_brush_pinned && wt != WALL_SOLID)
+                ? th->accent_red : th->accent_yellow;
+            if (wall_brush_pinned && wt != WALL_SOLID) {
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 55);
+                SDL_RenderFillRect(ren, &ir);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            }
+            SDL_SetRenderDrawColor(ren, sel_c.r, sel_c.g, sel_c.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+            SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
+            SDL_RenderDrawRect(ren, &ir2);
+        } else if (is_hov) {
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        } else {
+            SDL_SetRenderDrawColor(ren, th->grid_line.r, th->grid_line.g, th->grid_line.b, 255);
+            SDL_RenderDrawRect(ren, &ir);
+        }
+    }
+
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderFillRect(ren, &info_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
+
+    const char *lbl = (wall_pal_hover >= 0 && wall_pal_hover < WALL_PAL_COUNT)
+        ? get_wall_brush_label(WALL_PAL_ITEMS[wall_pal_hover])
+        : get_wall_brush_label(wall_brush_type);
+    draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
+                       (wall_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
+}
+
+/* =========================================================================
+ * フローティング3D移動ウィンドウ（アイコンのみ・コンパクト）
+ * ========================================================================= */
+
+bool move_pad_open = false;
+int move_pad_x = 560, move_pad_y = 60;
+int move_pad_hover = -1;
+bool move_pad_dragging = false;
+int move_pad_drag_ox = 0, move_pad_drag_oy = 0;
+
+void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect out_btns[MPAD_COUNT]) {
+    int btn = 44;
+    int gap = 6;
+    int pad = 8;
+    int title_h = 22;
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int w = pad * 2 + btn * 3 + gap * 2;
+    int h = title_h + pad * 2 + btn + info_h;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (move_pad_x + w > ww - 4) move_pad_x = ww - w - 4;
+    if (move_pad_y + h > wh - 4) move_pad_y = wh - h - 4;
+    if (move_pad_x < 4) move_pad_x = 4;
+    if (move_pad_y < 4) move_pad_y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ move_pad_x, move_pad_y, w, h };
+    if (out_title) *out_title = (SDL_Rect){ move_pad_x, move_pad_y, w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ move_pad_x + w - title_h, move_pad_y, title_h, title_h };
+    if (out_btns) {
+        int gx = move_pad_x + pad;
+        int gy = move_pad_y + title_h + pad;
+        out_btns[MPAD_NOCLIP]    = (SDL_Rect){ gx + (btn + gap) * 0, gy, btn, btn };
+        out_btns[MPAD_AUTOVISIT] = (SDL_Rect){ gx + (btn + gap) * 1, gy, btn, btn };
+        out_btns[MPAD_DOWN_MODE] = (SDL_Rect){ gx + (btn + gap) * 2, gy, btn, btn };
+    }
+}
+
+int hit_move_pad_btn(int mx, int my) {
+    if (!move_pad_open) return -1;
+    SDL_Rect btns[MPAD_COUNT];
+    get_move_pad_rect(NULL, NULL, NULL, btns);
+    for (int i = 0; i < MPAD_COUNT; i++) {
+        if (point_in_rect(mx, my, btns[i])) return i;
+    }
+    return -1;
+}
+
+void toggle_autovisit_and_sync_brush(void) {
+    fp_autovisit = !fp_autovisit;
+    if (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE) {
+        floor_brush_kind = fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE;
+        floor_brush_tile = TILE_NONE;
+    }
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA
+                 ? (fp_autovisit ? "自動踏破: ON（踏破色ON・現在地移動）" : "自動踏破: OFF（現在地移動）")
+                 : (fp_autovisit ? "AutoVisit: ON (Visited ON & Move)" : "AutoVisit: OFF (Move Cursor)"));
+    needs_redraw = true;
+}
+
+void execute_move_pad_btn(int id) {
+    if (id == MPAD_NOCLIP) {
+        fp_noclip = !fp_noclip;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA
+                     ? (fp_noclip ? "壁すり抜け: ON" : "壁すり抜け: OFF")
+                     : (fp_noclip ? "NoClip: ON" : "NoClip: OFF"));
+    } else if (id == MPAD_AUTOVISIT) {
+        toggle_autovisit_and_sync_brush();
+    } else if (id == MPAD_DOWN_MODE) {
+        fp_down_mode = (fp_down_mode + 1) % FP_DOWN_MODE_COUNT;
+#ifdef __EMSCRIPTEN__
+        save_web_prefs();
+#else
+        save_dir_config();
+#endif
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA
+                     ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "↓動作: 後退（向き維持）"
+                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "↓動作: 振り返って後退"
+                                                              : "↓動作: 後ろを向く（反転）")
+                     : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back (keep dir)"
+                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Down mode: Turn & Back"
+                                                              : "Down mode: Turn 180"));
+    }
+    needs_redraw = true;
+}
+
+static void draw_thick_line(SDL_Renderer *ren, float x1, float y1, float x2, float y2) {
+    int ix1 = (int)(x1 + 0.5f), iy1 = (int)(y1 + 0.5f);
+    int ix2 = (int)(x2 + 0.5f), iy2 = (int)(y2 + 0.5f);
+    SDL_RenderDrawLine(ren, ix1, iy1, ix2, iy2);
+    SDL_RenderDrawLine(ren, ix1 + 1, iy1, ix2 + 1, iy2);
+    SDL_RenderDrawLine(ren, ix1, iy1 + 1, ix2, iy2 + 1);
+}
+
+void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col) {
+    float cx = r.x + r.w * 0.5f - 0.5f;
+    float cy = r.y + r.h * 0.5f - 0.5f;
+    SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, 255);
+
+    if (id == MPAD_FWD) {
+        /* 上向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx, cy - 10, cx - 8, cy - 2);
+        draw_thick_line(ren, cx, cy - 10, cx + 8, cy - 2);
+        draw_thick_line(ren, cx - 8, cy - 2, cx - 3, cy - 2);
+        draw_thick_line(ren, cx + 8, cy - 2, cx + 3, cy - 2);
+        draw_thick_line(ren, cx - 3, cy - 2, cx - 3, cy + 9);
+        draw_thick_line(ren, cx + 3, cy - 2, cx + 3, cy + 9);
+        draw_thick_line(ren, cx - 3, cy + 9, cx + 3, cy + 9);
+    } else if (id == MPAD_BACK) {
+        /* 下向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx, cy + 10, cx - 8, cy + 2);
+        draw_thick_line(ren, cx, cy + 10, cx + 8, cy + 2);
+        draw_thick_line(ren, cx - 8, cy + 2, cx - 3, cy + 2);
+        draw_thick_line(ren, cx + 8, cy + 2, cx + 3, cy + 2);
+        draw_thick_line(ren, cx - 3, cy + 2, cx - 3, cy - 9);
+        draw_thick_line(ren, cx + 3, cy + 2, cx + 3, cy - 9);
+        draw_thick_line(ren, cx - 3, cy - 9, cx + 3, cy - 9);
+    } else if (id == MPAD_STRAFE_L) {
+        /* 左向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx - 10, cy, cx - 2, cy - 8);
+        draw_thick_line(ren, cx - 10, cy, cx - 2, cy + 8);
+        draw_thick_line(ren, cx - 2, cy - 8, cx - 2, cy - 3);
+        draw_thick_line(ren, cx - 2, cy + 8, cx - 2, cy + 3);
+        draw_thick_line(ren, cx - 2, cy - 3, cx + 9, cy - 3);
+        draw_thick_line(ren, cx - 2, cy + 3, cx + 9, cy + 3);
+        draw_thick_line(ren, cx + 9, cy - 3, cx + 9, cy + 3);
+    } else if (id == MPAD_STRAFE_R) {
+        /* 右向き中抜きブロック矢印 */
+        draw_thick_line(ren, cx + 10, cy, cx + 2, cy - 8);
+        draw_thick_line(ren, cx + 10, cy, cx + 2, cy + 8);
+        draw_thick_line(ren, cx + 2, cy - 8, cx + 2, cy - 3);
+        draw_thick_line(ren, cx + 2, cy + 8, cx + 2, cy + 3);
+        draw_thick_line(ren, cx + 2, cy - 3, cx - 9, cy - 3);
+        draw_thick_line(ren, cx + 2, cy + 3, cx - 9, cy + 3);
+        draw_thick_line(ren, cx - 9, cy - 3, cx - 9, cy + 3);
+    } else if (id == MPAD_STRAFE_B) {
+        /* 二重の下向き中抜き三角形（あとずさり） */
+        draw_thick_line(ren, cx - 9, cy - 7, cx + 9, cy - 7);
+        draw_thick_line(ren, cx - 9, cy - 7, cx, cy + 9);
+        draw_thick_line(ren, cx + 9, cy - 7, cx, cy + 9);
+        SDL_RenderDrawLine(ren, (int)(cx - 4), (int)(cy - 4), (int)(cx + 4), (int)(cy - 4));
+        SDL_RenderDrawLine(ren, (int)(cx - 4), (int)(cy - 4), (int)cx, (int)(cy + 3));
+        SDL_RenderDrawLine(ren, (int)(cx + 4), (int)(cy - 4), (int)cx, (int)(cy + 3));
+    } else if (id == MPAD_TURN_L) {
+        /* 左旋回（Uターン左） */
+        float arc_cx = cx + 1.0f, arc_cy = cy + 1.5f, rad = 6.5f;
+        int steps = 10;
+        for (int i = 0; i < steps; i++) {
+            float a0 = -3.14159f * 0.5f + 3.14159f * (float)i / steps;
+            float a1 = -3.14159f * 0.5f + 3.14159f * (float)(i + 1) / steps;
+            draw_thick_line(ren, arc_cx + SDL_cosf(a0) * rad, arc_cy + SDL_sinf(a0) * rad,
+                                 arc_cx + SDL_cosf(a1) * rad, arc_cy + SDL_sinf(a1) * rad);
+        }
+        draw_thick_line(ren, arc_cx, arc_cy - rad, cx - 7, arc_cy - rad);
+        draw_thick_line(ren, cx - 8, arc_cy - rad, cx - 3, arc_cy - rad - 5);
+        draw_thick_line(ren, cx - 8, arc_cy - rad, cx - 3, arc_cy - rad + 5);
+    } else if (id == MPAD_TURN_R) {
+        /* 右旋回（Uターン右） */
+        float arc_cx = cx - 1.0f, arc_cy = cy + 1.5f, rad = 6.5f;
+        int steps = 10;
+        for (int i = 0; i < steps; i++) {
+            float a0 = 3.14159f * 0.5f + 3.14159f * (float)i / steps;
+            float a1 = 3.14159f * 0.5f + 3.14159f * (float)(i + 1) / steps;
+            draw_thick_line(ren, arc_cx + SDL_cosf(a0) * rad, arc_cy + SDL_sinf(a0) * rad,
+                                 arc_cx + SDL_cosf(a1) * rad, arc_cy + SDL_sinf(a1) * rad);
+        }
+        draw_thick_line(ren, arc_cx, arc_cy - rad, cx + 7, arc_cy - rad);
+        draw_thick_line(ren, cx + 8, arc_cy - rad, cx + 3, arc_cy - rad - 5);
+        draw_thick_line(ren, cx + 8, arc_cy - rad, cx + 3, arc_cy - rad + 5);
+    } else if (id == MPAD_TURN_180) {
+        /* 後ろ振り向き（循環アーク2本） */
+        float rad = 7.5f;
+        int steps = 10;
+        /* 上側アーク -> 右端で右向き矢じり */
+        for (int i = 0; i < steps; i++) {
+            float a0 = -3.14159f * 0.90f + 3.14159f * 0.72f * (float)i / steps;
+            float a1 = -3.14159f * 0.90f + 3.14159f * 0.72f * (float)(i + 1) / steps;
+            draw_thick_line(ren, cx + SDL_cosf(a0) * rad, cy + SDL_sinf(a0) * rad,
+                                 cx + SDL_cosf(a1) * rad, cy + SDL_sinf(a1) * rad);
+        }
+        float tx = cx + SDL_cosf(-3.14159f * 0.18f) * rad;
+        float ty = cy + SDL_sinf(-3.14159f * 0.18f) * rad;
+        draw_thick_line(ren, tx, ty, tx - 5, ty);
+        draw_thick_line(ren, tx, ty, tx, ty - 5);
+        /* 下側アーク -> 左端で左向き矢じり */
+        for (int i = 0; i < steps; i++) {
+            float a0 = 3.14159f * 0.10f + 3.14159f * 0.72f * (float)i / steps;
+            float a1 = 3.14159f * 0.10f + 3.14159f * 0.72f * (float)(i + 1) / steps;
+            draw_thick_line(ren, cx + SDL_cosf(a0) * rad, cy + SDL_sinf(a0) * rad,
+                                 cx + SDL_cosf(a1) * rad, cy + SDL_sinf(a1) * rad);
+        }
+        float bx = cx + SDL_cosf(3.14159f * 0.82f) * rad;
+        float by = cy + SDL_sinf(3.14159f * 0.82f) * rad;
+        draw_thick_line(ren, bx, by, bx + 5, by);
+        draw_thick_line(ren, bx, by, bx, by + 5);
+    } else if (id == MPAD_NOCLIP) {
+        /* n: 壁を矢印が通り抜けるアイコン */
+        draw_thick_line(ren, cx, cy - 10, cx, cy + 10);
+        if (fp_noclip) {
+            /* すり抜けON: 矢印が壁を貫通 */
+            draw_thick_line(ren, cx - 11, cy, cx + 10, cy);
+            draw_thick_line(ren, cx + 10, cy, cx + 5, cy - 5);
+            draw_thick_line(ren, cx + 10, cy, cx + 5, cy + 5);
+        } else {
+            /* すり抜けOFF: 矢印が壁の手前で止まる */
+            draw_thick_line(ren, cx - 11, cy, cx - 3, cy);
+            draw_thick_line(ren, cx - 3, cy, cx - 7, cy - 4);
+            draw_thick_line(ren, cx - 3, cy, cx - 7, cy + 4);
+            SDL_RenderDrawLine(ren, (int)(cx + 4), (int)(cy - 6), (int)(cx + 10), (int)(cy + 6));
+            SDL_RenderDrawLine(ren, (int)(cx + 10), (int)(cy - 6), (int)(cx + 4), (int)(cy + 6));
+        }
+    } else if (id == MPAD_DOWN_MODE) {
+        /* x: 向き維持後退 / 反転後退 / 反転のみ */
+        if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+            draw_move_pad_icon(ren, MPAD_STRAFE_B, r, col);
+        } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
+            draw_move_pad_icon(ren, MPAD_BACK, r, col);
+        } else {
+            draw_move_pad_icon(ren, MPAD_TURN_180, r, col);
+        }
+    } else if (id == MPAD_AUTOVISIT) {
+        /* 自動踏破アイコン（枠＋チェック風線画） */
+        SDL_Rect box_i = { (int)(cx - 8), (int)(cy - 8), 16, 16 };
+        SDL_RenderDrawRect(ren, &box_i);
+        if (fp_autovisit) {
+            draw_thick_line(ren, cx - 5, cy, cx - 1, cy + 4);
+            draw_thick_line(ren, cx - 1, cy + 4, cx + 6, cy - 4);
+        } else {
+            SDL_RenderDrawLine(ren, (int)(cx - 5), (int)(cy - 5), (int)(cx + 5), (int)(cy + 5));
+        }
+    }
+}
+
+void draw_move_pad(SDL_Renderer *ren) {
+    if (!move_pad_open) return;
+    const ThemePalette *th = cur_theme();
+    SDL_Rect box, title_r, close_r, btns[MPAD_COUNT];
+    get_move_pad_rect(&box, &title_r, &close_r, btns);
+
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &box);
+
+    /* ドラッグ用タイトルバー & 閉じるボタン */
+    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+    SDL_RenderFillRect(ren, &title_r);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, box.y + title_r.h, box.x + box.w, box.y + title_r.h);
+    SDL_RenderDrawLine(ren, close_r.x, close_r.y, close_r.x, close_r.y + close_r.h);
+    draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "3D MOVE設定" : "3D MOVE CFG",
+                       title_r.x, title_r.y, title_r.w, title_r.h, th->text_main);
+    draw_text_centered(ren, font_xs, "×", close_r.x, close_r.y, close_r.w, close_r.h, th->accent_red);
+
+    for (int i = 0; i < MPAD_COUNT; i++) {
+        SDL_Rect r = btns[i];
+        bool is_hov = (i == move_pad_hover);
+        bool is_on = (i == MPAD_NOCLIP && fp_noclip) ||
+                     (i == MPAD_AUTOVISIT && fp_autovisit) ||
+                     (i == MPAD_DOWN_MODE);
+        SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan :
+                           (fp_down_mode == FP_DOWN_TURN_BACK) ? th->accent_orange : th->accent_green;
+        SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
+                         (i == MPAD_AUTOVISIT) ? th->accent_cyan : down_c;
+        SDL_Color bg = (is_hov || is_on) ? th->list_sel_bg : th->bg;
+        SDL_Color bd = is_hov ? th->accent_yellow : (is_on ? on_c : th->box_border);
+        SDL_Color fg = is_hov ? th->accent_yellow : (is_on ? on_c : th->text_dim);
+        SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
+        SDL_RenderFillRect(ren, &r);
+        SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
+        SDL_RenderDrawRect(ren, &r);
+        draw_move_pad_icon(ren, i, r, fg);
+    }
+
+    int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderFillRect(ren, &info_r);
+    SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
+    SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
+
+    const char *lbl = (ui_lang == LANG_JA) ? "n / v / x 設定" : "n / v / x cfg";
+    if (move_pad_hover == MPAD_NOCLIP) {
+        lbl = ui_lang == LANG_JA ? (fp_noclip ? "n すり抜け:ON" : "n すり抜け:OFF")
+                                 : (fp_noclip ? "n NoClip:ON" : "n NoClip:OFF");
+    } else if (move_pad_hover == MPAD_AUTOVISIT) {
+        lbl = ui_lang == LANG_JA ? (fp_autovisit ? "v 自動踏破:ON" : "v 自動踏破:OFF")
+                                 : (fp_autovisit ? "v AutoVisit:ON" : "v AutoVisit:OFF");
+    } else if (move_pad_hover == MPAD_DOWN_MODE) {
+        lbl = ui_lang == LANG_JA
+            ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x ↓:後退(維持)"
+               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x ↓:反転後退"
+                                                     : "x ↓:反転")
+            : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x Dn:Back"
+               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x Dn:Turn&Back"
+                                                     : "x Dn:Turn180");
+    }
+    draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
+                       (move_pad_hover >= 0) ? th->accent_yellow : th->text_sub);
+}
+

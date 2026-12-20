@@ -1,5 +1,5 @@
 CC      := gcc
-SRCS    := src/kgmap.c src/io_file.c src/export_png.c src/render_3d.c
+SRCS    := src/kgmap.c src/io_file.c src/ui_widgets.c src/export_png.c src/render_3d.c
 OBJS    := $(patsubst src/%.c,build/%.o,$(SRCS))
 CFLAGS  := -O2 -Wall -finput-charset=UTF-8 -fexec-charset=UTF-8 -Isrc
 

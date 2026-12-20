@@ -395,4 +395,148 @@ void save_map(const char *filename);
 void load_map(const char *filename);
 void perform_file_rename(const char *new_raw);
 
+
+/* ui_widgets.c 用 定数・enum・共有ステート */
+#define MAX_UI_BTNS 64
+enum {
+    UIBTN_NONE = 0,
+    UIBTN_MODAL_YES,
+    UIBTN_MODAL_NO,
+    UIBTN_MOUSE_HELP_CLOSE,
+    UIBTN_HDR_MINUS,
+    UIBTN_HDR_PLUS,
+    UIBTN_HDR_RESET,
+    UIBTN_HDR_DONE,
+    UIBTN_CLIP_SEL_CONFIRM,
+    UIBTN_CLIP_SEL_RESET,
+    UIBTN_CLIP_CANCEL,
+    UIBTN_CLIP_ROT_CCW,
+    UIBTN_CLIP_ROT_CW,
+    UIBTN_CLIP_PASTE_EXEC,
+    UIBTN_TP_FLOOR_UP,
+    UIBTN_TP_FLOOR_DN,
+    UIBTN_TP_CONFIRM,
+    UIBTN_TP_CANCEL,
+    UIBTN_WARP_CANCEL,
+    UIBTN_RESET_ITEM,
+    UIBTN_SIZE_ITEM,
+    UIBTN_SIZE_CANCEL,
+    UIBTN_DMENU_ITEM,
+    UIBTN_DMENU_BACK,
+    UIBTN_DMENU_EXEC_DST,
+    UIBTN_LOAD_ITEM,
+    UIBTN_LOAD_OPEN,
+    UIBTN_LOAD_RENAME,
+    UIBTN_LOAD_DELETE,
+    UIBTN_LOAD_IME,
+    UIBTN_LOAD_CANCEL,
+    UIBTN_TEXT_OK,
+    UIBTN_TEXT_CANCEL
+};
+
+enum {
+    OMENU_UNDO = 0,
+    OMENU_REDO,
+    OMENU_FLOOR_PAL,
+    OMENU_WALL_PAL,
+    OMENU_MOVE_PAD,
+    OMENU_VIEW,
+    OMENU_FLOOR,
+    OMENU_EDIT,
+    OMENU_FILE,
+    OMENU_MOUSE_HELP,
+    OMENU_COUNT
+};
+
+typedef struct {
+    SDL_Rect rect;
+    int action;
+    int arg;
+} UiBtn;
+
+enum {
+    FBRUSH_VISITED = 0,
+    FBRUSH_CLEAR,
+    FBRUSH_CLEAR_ALL,
+    FBRUSH_CLEAR_VISITED,
+    FBRUSH_MEMO,
+    FBRUSH_MOVE,
+    FBRUSH_TILE
+};
+
+typedef struct {
+    int kind;
+    uint8_t tile;
+} FloorPalItem;
+
+extern UiBtn ui_btns[MAX_UI_BTNS];
+extern int ui_btn_count;
+extern const FloorPalItem FLOOR_PAL_ITEMS[];
+#define FLOOR_PAL_COUNT 23
+extern const uint8_t WALL_PAL_ITEMS[];
+#define WALL_PAL_COUNT 9
+
+extern SDL_Renderer *g_ren;
+extern bool clip_select_waiting_first;
+extern bool clip_dragging;
+extern Uint32 last_load_click_tick;
+extern int last_load_click_idx;
+extern int other_menu_hover;
+extern int other_menu_sub_hover;
+extern bool floor_palette_open;
+extern int floor_pal_x, floor_pal_y;
+extern int floor_pal_hover;
+extern bool floor_pal_dragging;
+extern int floor_pal_drag_ox, floor_pal_drag_oy;
+extern bool wall_palette_open;
+extern int wall_pal_x, wall_pal_y;
+extern int wall_pal_hover;
+extern bool wall_pal_dragging;
+extern int wall_pal_drag_ox, wall_pal_drag_oy;
+extern bool move_pad_open;
+extern int move_pad_x, move_pad_y;
+extern int move_pad_hover;
+extern bool move_pad_dragging;
+extern int move_pad_drag_ox, move_pad_drag_oy;
+extern int floor_brush_kind;
+extern uint8_t floor_brush_tile;
+extern bool floor_brush_pinned;
+extern bool wall_brush_pinned;
+extern uint8_t wall_brush_type;
+
+/* kgmap.c -> ui_widgets.c */
+const char *get_floor_brush_label(int kind, uint8_t tile);
+const char *get_wall_brush_label(uint8_t wtype);
+void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile);
+void draw_equilateral_triangle(SDL_Renderer *ren, int mx, int my, char dir, int r);
+
+/* ui_widgets.c 公開関数 */
+void ui_btns_clear(void);
+void ui_btn_add(SDL_Rect r, int action, int arg);
+void draw_ui_button(SDL_Renderer *ren, SDL_Rect r, const char *label,
+                    SDL_Color bg, SDL_Color border, SDL_Color txt,
+                    int action, int arg);
+int get_other_sub_count(int main_idx);
+const char **get_other_menu_labels(void);
+const char **get_other_submenu_labels(int main_idx);
+SDL_Rect get_other_menu_rect(void);
+SDL_Rect get_other_submenu_rect(int main_idx);
+void open_other_menu(int px, int py);
+void close_other_menu(void);
+void update_other_menu_hover(int mx, int my);
+void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                        int *out_cell, int *out_cols, int *out_gx, int *out_gy);
+void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
+                       int *out_cell, int *out_cols, int *out_gx, int *out_gy);
+bool point_in_rect(int px, int py, SDL_Rect r);
+int hit_floor_palette_item(int mx, int my);
+int hit_wall_palette_item(int mx, int my);
+void draw_floor_palette(SDL_Renderer *ren);
+void draw_wall_palette(SDL_Renderer *ren);
+void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect out_btns[MPAD_COUNT]);
+int hit_move_pad_btn(int mx, int my);
+void toggle_autovisit_and_sync_brush(void);
+void execute_move_pad_btn(int id);
+void draw_move_pad(SDL_Renderer *ren);
+
 #endif /* KGMAP_H */
