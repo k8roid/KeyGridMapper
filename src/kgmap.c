@@ -2194,18 +2194,23 @@ static void process_event(SDL_Event *ev_ptr) {
                     if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (point_in_rect(ev.button.x, ev.button.y, close_r)) {
                             map2d_float_open = false;
+                            g_running = running;
+                            return;
                         } else if (point_in_rect(ev.button.x, ev.button.y, map2d_float_resize_rect)) {
                             map2d_float_resizing = true;
                             map2d_float_drag_ox = ev.button.x - map2d_float_w;
                             map2d_float_drag_oy = ev.button.y - map2d_float_h;
+                            g_running = running;
+                            return;
                         } else if (point_in_rect(ev.button.x, ev.button.y, title)) {
                             map2d_float_dragging = true;
                             map2d_float_drag_ox = ev.button.x - map2d_float_x;
                             map2d_float_drag_oy = ev.button.y - map2d_float_y;
+                            g_running = running;
+                            return;
                         }
                     }
-                    g_running = running;
-                    return;
+                    /* body 内のクリックは本来の2Dグリッド操作（範囲選択・貼付・ワープ先指定等）へ通す */
                 }
             }
         }
@@ -2365,10 +2370,13 @@ static void process_event(SDL_Event *ev_ptr) {
                     get_view3d_float_rects(&box, &title, &close_r, &body);
                     if (point_in_rect(ev.motion.x, ev.motion.y, box)) over_float = true;
                 }
-                if (map2d_float_open) {
+                if (map2d_float_open && !over_float) {
                     SDL_Rect box, title, close_r, body;
                     get_map2d_float_rects(&box, &title, &close_r, &body);
-                    if (point_in_rect(ev.motion.x, ev.motion.y, box)) over_float = true;
+                    if (point_in_rect(ev.motion.x, ev.motion.y, box) &&
+                        !point_in_rect(ev.motion.x, ev.motion.y, body)) {
+                        over_float = true;
+                    }
                 }
                 if (over_float) {
                     hover_kind = HOVER_NONE;
