@@ -5321,8 +5321,7 @@ static const FloorPalItem FLOOR_PAL_ITEMS[] = {
     { FBRUSH_TILE,          TILE_CONV_E },
     { FBRUSH_TILE,          TILE_CONV_S },
     { FBRUSH_TILE,          TILE_CONV_W },
-    { FBRUSH_MEMO,          TILE_NONE },
-    { FBRUSH_MOVE,          TILE_NONE }
+    { FBRUSH_MEMO,          TILE_NONE }
 };
 #define FLOOR_PAL_COUNT ((int)(sizeof(FLOOR_PAL_ITEMS) / sizeof(FLOOR_PAL_ITEMS[0])))
 
@@ -5453,16 +5452,22 @@ static void draw_floor_palette(SDL_Renderer *ren) {
         int iy = gy + row * cell;
         SDL_Rect ir = { ix + 1, iy + 1, cell - 2, cell - 2 };
         FloorPalItem it = FLOOR_PAL_ITEMS[i];
-        bool is_sel = (floor_brush_kind == it.kind && (it.kind != FBRUSH_TILE || floor_brush_tile == it.tile));
+        bool is_sel = (it.kind == FBRUSH_VISITED)
+            ? (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE)
+            : (floor_brush_kind == it.kind && (it.kind != FBRUSH_TILE || floor_brush_tile == it.tile));
         bool is_hov = (i == floor_pal_hover);
 
         SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
         SDL_RenderFillRect(ren, &ir);
 
         if (it.kind == FBRUSH_VISITED) {
-            SDL_Rect vr = { ix + 5, iy + 5, cell - 10, cell - 10 };
-            SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
-            SDL_RenderFillRect(ren, &vr);
+            if (fp_autovisit || floor_brush_kind == FBRUSH_VISITED) {
+                SDL_Rect vr = { ix + 5, iy + 5, cell - 10, cell - 10 };
+                SDL_SetRenderDrawColor(ren, th->cell_visited.r, th->cell_visited.g, th->cell_visited.b, 255);
+                SDL_RenderFillRect(ren, &vr);
+            }
+            SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+            draw_equilateral_triangle(ren, ix + cell / 2, iy + cell / 2, 'U', cell / 4);
         } else if (it.kind == FBRUSH_CLEAR || it.kind == FBRUSH_CLEAR_ALL || it.kind == FBRUSH_CLEAR_VISITED) {
             SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 255);
             SDL_RenderDrawLine(ren, ix + 8, iy + 8, ix + cell - 9, iy + cell - 9);
@@ -5501,9 +5506,16 @@ static void draw_floor_palette(SDL_Renderer *ren) {
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
 
-    const char *lbl = (floor_pal_hover >= 0 && floor_pal_hover < FLOOR_PAL_COUNT)
-        ? get_floor_brush_label(FLOOR_PAL_ITEMS[floor_pal_hover].kind, FLOOR_PAL_ITEMS[floor_pal_hover].tile)
-        : get_floor_brush_label(floor_brush_kind, floor_brush_tile);
+    const char *lbl = NULL;
+    if (floor_pal_hover >= 0 && floor_pal_hover < FLOOR_PAL_COUNT) {
+        FloorPalItem hit = FLOOR_PAL_ITEMS[floor_pal_hover];
+        int disp_kind = (hit.kind == FBRUSH_VISITED)
+            ? (fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE)
+            : hit.kind;
+        lbl = get_floor_brush_label(disp_kind, hit.tile);
+    } else {
+        lbl = get_floor_brush_label(floor_brush_kind, floor_brush_tile);
+    }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
 }
@@ -5640,6 +5652,19 @@ static int hit_move_pad_btn(int mx, int my) {
     return -1;
 }
 
+static void toggle_autovisit_and_sync_brush(void) {
+    fp_autovisit = !fp_autovisit;
+    if (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE) {
+        floor_brush_kind = fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE;
+        floor_brush_tile = TILE_NONE;
+    }
+    snprintf(status_msg, sizeof(status_msg),
+             ui_lang == LANG_JA
+                 ? (fp_autovisit ? "自動踏破: ON（踏破色ON・現在地移動）" : "自動踏破: OFF（現在地移動）")
+                 : (fp_autovisit ? "AutoVisit: ON (Visited ON & Move)" : "AutoVisit: OFF (Move Cursor)"));
+    needs_redraw = true;
+}
+
 static void execute_move_pad_btn(int id) {
     if (id == MPAD_FWD) {
         step_forward(1);
@@ -5656,11 +5681,7 @@ static void execute_move_pad_btn(int id) {
     } else if (id == MPAD_TURN_180) {
         map.dir = (map.dir + 2) % 4;
     } else if (id == MPAD_AUTOVISIT) {
-        fp_autovisit = !fp_autovisit;
-        snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA
-                     ? (fp_autovisit ? "自動踏破: ON" : "自動踏破: OFF")
-                     : (fp_autovisit ? "AutoVisit: ON" : "AutoVisit: OFF"));
+        toggle_autovisit_and_sync_brush();
     }
     needs_redraw = true;
 }
@@ -8397,7 +8418,17 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (point_in_rect(ev.button.x, ev.button.y, fbox)) {
                     int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
                     if (fi >= 0) {
-                        set_floor_brush_pinned(FLOOR_PAL_ITEMS[fi].kind, FLOOR_PAL_ITEMS[fi].tile);
+                        FloorPalItem hit = FLOOR_PAL_ITEMS[fi];
+                        if (hit.kind == FBRUSH_VISITED) {
+                            if (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE) {
+                                toggle_autovisit_and_sync_brush();
+                            } else {
+                                int target_kind = fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE;
+                                set_floor_brush_pinned(target_kind, TILE_NONE);
+                            }
+                        } else {
+                            set_floor_brush_pinned(hit.kind, hit.tile);
+                        }
                         needs_redraw = true;
                     }
                     g_running = running;
