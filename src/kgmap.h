@@ -361,6 +361,8 @@ extern int active_dungeon_idx;
 #ifdef __EMSCRIPTEN__
 extern bool g_exiting_web;
 extern bool web_ime_active;
+extern bool header_adjust_mode;
+extern int header_top_pad;
 void save_web_prefs(void);
 void load_web_last_file(void);
 void load_web_prefs(void);
@@ -550,5 +552,94 @@ void draw_help_lines(SDL_Renderer *ren, const char **help, int sx, int *sy_ptr,
                      SDL_Color hdr_col, SDL_Color key_col, SDL_Color desc_col);
 void draw_warp_link_2d(SDL_Renderer *ren, int ox, int oy, int cell_px,
                        int src_x, int src_y, int dst_x, int dst_y);
+
+
+/* render_main.c 用 共有プロトタイプ */
+void render(SDL_Renderer *ren);
+
+
+/* render_main.c 用 enum・共有ステート・関数宣言 */
+enum { CLIP_NONE = 0, CLIP_SELECT = 1, CLIP_PASTE = 2 };
+
+enum { HOVER_NONE = 0, HOVER_CELL = 1, HOVER_WALL = 2 };
+
+enum {
+    WMENU_DOOR = 0,
+    WMENU_LOCKED,
+    WMENU_SECRET,
+    WMENU_GRATE,
+    WMENU_BARRED,
+    WMENU_ONEWAY,
+    WMENU_COUNT
+};
+
+enum {
+    FMENU_CLEAR = 0,
+    FMENU_ENEMY,
+    FMENU_EVENT,
+    FMENU_FLOOR,
+    FMENU_TRAP,
+    FMENU_SPECIAL,
+    FMENU_CONVEYOR,
+    FMENU_OTHER,
+    FMENU_MEMO,
+    FMENU_COUNT
+};
+
+enum {
+    DMENU_MAIN = 0,
+    DMENU_SWITCH,
+    DMENU_DELETE,
+    DMENU_REORDER_SRC,
+    DMENU_REORDER_DST,
+    DMENU_COPY_SRC,
+    DMENU_COPY_DST_FILE,
+    DMENU_MOVE_SRC,
+    DMENU_MOVE_DST_FILE
+};
+
+
+extern int fullscreen_stage;
+extern int last_grid_ox, last_grid_oy, last_grid_cell_px;
+extern SDL_Rect last_fp_rect;
+extern bool last_fp_visible;
+extern int clip_mode;
+extern bool clip_is_cut;
+extern int clip_x1, clip_y1;
+extern int clip_rot;
+extern int warp_orig_x, warp_orig_y;
+extern int tp_orig_f, tp_orig_x, tp_orig_y;
+extern int hover_kind;
+extern int hover_x, hover_y;
+extern int hover_dir;
+extern int pending_wall;
+extern int confirm_warp_x, confirm_warp_y;
+extern int confirm_del_dungeon_idx;
+extern char confirm_del_file_disp[128];
+extern int dmenu_stage;
+extern int dmenu_sel;
+extern int dmenu_reorder_step;
+extern bool dmenu_reorder_used[MAX_DUNGEONS];
+extern int reset_menu_sel;
+extern int size_menu_sel;
+extern int wall_menu_dir;
+extern int wall_menu_hover;
+extern int wall_menu_sub_hover;
+extern int floor_menu_hover;
+extern int floor_menu_sub_hover;
+
+extern const char *PENDING_NAMES_EN[];
+extern const char *PENDING_NAMES_JA[];
+extern const char *TILE_NAMES_EN[];
+extern const char *TILE_NAMES_JA[];
+
+int wrap_coord(int v, int sz);
+void get_clip_rotated_dims(int *rw, int *rh);
+void get_clip_rotated_cell(int rdx, int rdy, Cell *out_c, WarpDest *out_w);
+SDL_Rect get_wall_menu_rect(void);
+SDL_Rect get_wall_submenu_rect(int main_idx);
+SDL_Rect get_floor_menu_rect(void);
+SDL_Rect get_floor_submenu_rect(int main_idx);
+int get_floor_sub_count(int main_idx);
 
 #endif /* KGMAP_H */
