@@ -548,6 +548,8 @@ static int fp_hover_zone = FPZ_NONE;
 static bool fp_press_active = false;
 static int fp_press_zone = FPZ_NONE;
 static int fp_press_x = 0, fp_press_y = 0;
+static int fp_drag_flash_zone = FPZ_NONE;
+static Uint32 fp_drag_flash_until = 0;
 
 static void execute_fp_zone_action(int fpz);
 static bool other_menu_open = false;
@@ -4945,6 +4947,42 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     }
 
+    /* ドラッグ移動直後の一瞬矢印フィードバック */
+    if (fp_drag_flash_zone != FPZ_NONE) {
+        Uint32 now_f = SDL_GetTicks();
+        if (now_f < fp_drag_flash_until) {
+            Uint32 rem = fp_drag_flash_until - now_f;
+            float alpha_ratio = (float)rem / 300.0f;
+            if (alpha_ratio > 1.0f) alpha_ratio = 1.0f;
+            int bg_a = (int)(190.0f * alpha_ratio);
+            int fg_a = (int)(255.0f * alpha_ratio);
+
+            int icon_id = MPAD_FWD;
+            SDL_Color ic = th->accent_cyan;
+            if (fp_drag_flash_zone == FPZ_MOVE_BACK) {
+                icon_id = fp_down_turns ? MPAD_TURN_180 : MPAD_BACK;
+                ic = fp_down_turns ? th->accent_green : th->accent_orange;
+            } else if (fp_drag_flash_zone == FPZ_TURN_L) {
+                icon_id = MPAD_TURN_L;
+                ic = th->text_main;
+            } else if (fp_drag_flash_zone == FPZ_TURN_R) {
+                icon_id = MPAD_TURN_R;
+                ic = th->text_main;
+            }
+            SDL_Rect fr = { vx + vw / 2 - 28, vy + vh / 2 - 28, 56, 56 };
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, bg_a);
+            SDL_RenderFillRect(ren, &fr);
+            SDL_SetRenderDrawColor(ren, ic.r, ic.g, ic.b, fg_a);
+            SDL_RenderDrawRect(ren, &fr);
+            ic.a = (Uint8)fg_a;
+            draw_move_pad_icon(ren, icon_id, fr, ic);
+            SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        } else {
+            fp_drag_flash_zone = FPZ_NONE;
+        }
+    }
+
     SDL_RenderSetClipRect(ren, NULL);
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawRect(ren, &vp);
@@ -9112,6 +9150,8 @@ static void process_event(SDL_Event *ev_ptr) {
                     } else {
                         act_zone = (dx < 0) ? FPZ_TURN_L : FPZ_TURN_R;
                     }
+                    fp_drag_flash_zone = act_zone;
+                    fp_drag_flash_until = SDL_GetTicks() + 300;
                 } else {
                     int rel_zone = hit_fp_zone(ev.button.x, ev.button.y);
                     if (rel_zone != FPZ_NONE) act_zone = rel_zone;
@@ -10799,6 +10839,9 @@ int main(int argc, char *argv[]) {
         SDL_Event ev;
         if (SDL_WaitEventTimeout(&ev, 50)) {
             process_event(&ev);
+        }
+        if (fp_drag_flash_zone != FPZ_NONE) {
+            needs_redraw = true;
         }
         if (fpal_press_active && !fpal_lp_fired && (SDL_GetTicks() - fpal_press_start) >= 450) {
             if (fpal_press_idx >= 0 && fpal_press_idx < FLOOR_PAL_COUNT) {
