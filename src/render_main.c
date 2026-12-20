@@ -1,53 +1,26 @@
 #include "kgmap.h"
 
-void render(SDL_Renderer *ren) {
+void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h) {
     const ThemePalette *th = cur_theme();
-    int win_w = DEFAULT_WIN_W;
-    int win_h = DEFAULT_WIN_H;
-    SDL_GetRendererOutputSize(ren, &win_w, &win_h);
-    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
-    update_fonts_for_size(win_w, win_h, portrait);
-    ui_btns_clear();
-
-    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
-    SDL_RenderClear(ren);
-
     int sz = map.size;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
-
-    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
-    int cell_px, grid_px, ox, oy;
-
-    if (portrait) {
-        int left_pad = lbl_off + 8;
-        int right_pad = 8;
-        int top_margin = 8;
-        int max_grid_w = win_w - (left_pad + right_pad);
-        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
-        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
-        cell_px = avail_px / sz;
-        if (cell_px < 12) cell_px = 12;
-        grid_px = cell_px * sz;
-        ox = left_pad + (max_grid_w - grid_px) / 2;
-        oy = top_margin;
-    } else {
-        int margin_left = lbl_off + 8;
-        int margin_top = 4;
-        int margin_bottom = lbl_off + 12;
-        int max_grid_h = win_h - margin_top - margin_bottom;
-        int max_grid_w = (win_w * 61) / 100 - margin_left;
-        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
-        cell_px = avail_px / sz;
-        if (cell_px < 14) cell_px = 14;
-        grid_px = cell_px * sz;
-        ox = margin_left;
-        oy = margin_top + (max_grid_h - grid_px) / 2;
-    }
+    int lbl_off = (loaded_font_base > 0) ? loaded_font_base : 14;
+    int left_pad = lbl_off + 8;
+    int top_pad = 4;
+    int bottom_pad = lbl_off + 10;
+    int right_pad = 4;
+    int max_w = area_w - left_pad - right_pad;
+    int max_h = area_h - top_pad - bottom_pad;
+    int avail = (max_h < max_w) ? max_h : max_w;
+    int cell_px = (sz > 0) ? (avail / sz) : 12;
+    if (cell_px < 8) cell_px = 8;
+    int grid_px = cell_px * sz;
+    int ox = area_x + left_pad + (max_w - grid_px) / 2;
+    int oy = area_y + top_pad + (max_h - grid_px) / 2;
     last_grid_ox = ox;
     last_grid_oy = oy;
     last_grid_cell_px = cell_px;
-    last_fp_visible = false;
 
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
@@ -315,6 +288,61 @@ void render(SDL_Renderer *ren) {
     }
 
     /* 情報・操作パネル (横長:右側 / 縦長全画面:下部) */
+}
+
+void render(SDL_Renderer *ren) {
+    const ThemePalette *th = cur_theme();
+    int win_w = DEFAULT_WIN_W;
+    int win_h = DEFAULT_WIN_H;
+    SDL_GetRendererOutputSize(ren, &win_w, &win_h);
+    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
+    update_fonts_for_size(win_w, win_h, portrait);
+    ui_btns_clear();
+
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderClear(ren);
+
+    int sz = map.size;
+    int f = map.cur_floor;
+    Cell *cur_c = &map.grid[f][map.cy][map.cx];
+
+    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
+    int cell_px, grid_px, ox, oy;
+
+    if (portrait) {
+        int left_pad = lbl_off + 8;
+        int right_pad = 8;
+        int top_margin = 8;
+        int max_grid_w = win_w - (left_pad + right_pad);
+        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 12) cell_px = 12;
+        grid_px = cell_px * sz;
+        ox = left_pad + (max_grid_w - grid_px) / 2;
+        oy = top_margin;
+    } else {
+        int margin_left = lbl_off + 8;
+        int margin_top = 4;
+        int margin_bottom = lbl_off + 12;
+        int max_grid_h = win_h - margin_top - margin_bottom;
+        int max_grid_w = (win_w * 61) / 100 - margin_left;
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / sz;
+        if (cell_px < 14) cell_px = 14;
+        grid_px = cell_px * sz;
+        ox = margin_left;
+        oy = margin_top + (max_grid_h - grid_px) / 2;
+    }
+    last_grid_ox = ox;
+    last_grid_oy = oy;
+    last_grid_cell_px = cell_px;
+    last_fp_visible = false;
+
+    if (!map2d_float_open) {
+        draw_2d_map_grid(ren, ox - (lbl_off + 8), oy - 4, grid_px + lbl_off + 12, grid_px + lbl_off + 14);
+    }
+
     int sx, sy, panel_w;
     if (portrait) {
         sx = 14;
@@ -1357,9 +1385,13 @@ void render(SDL_Renderer *ren) {
         int fp_h = area_h;
         int max_fp_h = (panel_w * 94) / 100;
         if (fp_h > max_fp_h) fp_h = max_fp_h;
-        last_fp_rect = (SDL_Rect){ sx, sy, panel_w, fp_h };
-        last_fp_visible = true;
-        render_first_person_view(ren, sx, sy, panel_w, fp_h);
+        if (!view3d_float_open) {
+            last_fp_rect = (SDL_Rect){ sx, sy, panel_w, fp_h };
+            last_fp_visible = true;
+            render_first_person_view(ren, sx, sy, panel_w, fp_h);
+        } else {
+            last_fp_visible = false;
+        }
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
@@ -1950,6 +1982,8 @@ void render(SDL_Renderer *ren) {
                        UIBTN_MOUSE_HELP_CLOSE, 0);
     }
 
+    draw_floating_2d_window(ren);
+    draw_floating_3d_window(ren);
     draw_floor_palette(ren);
     draw_wall_palette(ren);
     draw_move_pad(ren);

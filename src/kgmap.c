@@ -1845,6 +1845,18 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
                          ui_lang == LANG_JA ? "貼り付けデータがありません" : "Clipboard is empty");
             }
         }
+    } else if (main_idx == OMENU_DETACH_2D) {
+        map2d_float_open = !map2d_float_open;
+        other_menu_open = false;
+        snprintf(status_msg, sizeof(status_msg), "%s", map2d_float_open
+            ? (ui_lang == LANG_JA ? "2Dマップを別窓表示にしました" : "2D map floated")
+            : (ui_lang == LANG_JA ? "2Dマップを元の位置に戻しました" : "2D map docked"));
+    } else if (main_idx == OMENU_DETACH_3D) {
+        view3d_float_open = !view3d_float_open;
+        other_menu_open = false;
+        snprintf(status_msg, sizeof(status_msg), "%s", view3d_float_open
+            ? (ui_lang == LANG_JA ? "3Dビューを別窓表示にしました" : "3D view floated")
+            : (ui_lang == LANG_JA ? "3Dビューを元の位置に戻しました" : "3D view docked"));
     } else if (main_idx == OMENU_FILE) {
         if (sub_idx == 0) {
             save_map(current_file);
@@ -2149,8 +2161,150 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
         if (ev.type == SDL_QUIT) {
             running = false;
-        } else if (ev.type == SDL_MOUSEMOTION) {
-            if (floor_pal_dragging) {
+        }
+        if (ev.type == SDL_MOUSEBUTTONDOWN && (view3d_float_open || map2d_float_open)) {
+            if (view3d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_view3d_float_rects(&box, &title, &close_r, &body);
+                if (ev.button.button == SDL_BUTTON_LEFT) {
+                    if (point_in_rect(ev.button.x, ev.button.y, close_r)) {
+                        view3d_float_open = false;
+                        g_running = running;
+                        return;
+                    } else if (point_in_rect(ev.button.x, ev.button.y, view3d_float_resize_rect)) {
+                        view3d_float_resizing = true;
+                        view3d_float_drag_ox = ev.button.x - view3d_float_w;
+                        view3d_float_drag_oy = ev.button.y - view3d_float_h;
+                        g_running = running;
+                        return;
+                    } else if (point_in_rect(ev.button.x, ev.button.y, title)) {
+                        view3d_float_dragging = true;
+                        view3d_float_drag_ox = ev.button.x - view3d_float_x;
+                        view3d_float_drag_oy = ev.button.y - view3d_float_y;
+                        g_running = running;
+                        return;
+                    }
+                }
+                /* body 内のクリックは本来の3D操作（移動・壁/床設置等）へ通す */
+            }
+            if (map2d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_map2d_float_rects(&box, &title, &close_r, &body);
+                if (point_in_rect(ev.button.x, ev.button.y, box)) {
+                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                        if (point_in_rect(ev.button.x, ev.button.y, close_r)) {
+                            map2d_float_open = false;
+                        } else if (point_in_rect(ev.button.x, ev.button.y, map2d_float_resize_rect)) {
+                            map2d_float_resizing = true;
+                            map2d_float_drag_ox = ev.button.x - map2d_float_w;
+                            map2d_float_drag_oy = ev.button.y - map2d_float_h;
+                        } else if (point_in_rect(ev.button.x, ev.button.y, title)) {
+                            map2d_float_dragging = true;
+                            map2d_float_drag_ox = ev.button.x - map2d_float_x;
+                            map2d_float_drag_oy = ev.button.y - map2d_float_y;
+                        }
+                    }
+                    g_running = running;
+                    return;
+                }
+            }
+        }
+        if (ev.type == SDL_MOUSEBUTTONUP && (view3d_float_dragging || view3d_float_resizing || map2d_float_dragging || map2d_float_resizing)) {
+            bool consumed = false;
+            if (view3d_float_dragging || view3d_float_resizing ||
+                map2d_float_dragging || map2d_float_resizing) {
+                view3d_float_dragging = false;
+                view3d_float_resizing = false;
+                map2d_float_dragging = false;
+                map2d_float_resizing = false;
+                fp_press_active = false;
+                fp_press_zone = FPZ_NONE;
+                needs_redraw = true;
+                consumed = true;
+            }
+            if (view3d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_view3d_float_rects(&box, &title, &close_r, &body);
+                if (point_in_rect(ev.button.x, ev.button.y, box)) consumed = true;
+            }
+            if (map2d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_map2d_float_rects(&box, &title, &close_r, &body);
+                if (point_in_rect(ev.button.x, ev.button.y, box)) consumed = true;
+            }
+            if (consumed) {
+                g_running = running;
+                return;
+            }
+        }
+        if (ev.type == SDL_MOUSEWHEEL && (view3d_float_open || map2d_float_open)) {
+            int mx = 0, my = 0;
+            SDL_GetMouseState(&mx, &my);
+            if (view3d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_view3d_float_rects(&box, &title, &close_r, &body);
+                if (point_in_rect(mx, my, box)) {
+                    g_running = running;
+                    return;
+                }
+            }
+            if (map2d_float_open) {
+                SDL_Rect box, title, close_r, body;
+                get_map2d_float_rects(&box, &title, &close_r, &body);
+                if (point_in_rect(mx, my, box)) {
+                    g_running = running;
+                    return;
+                }
+            }
+        }
+        if (ev.type == SDL_MOUSEMOTION) {
+            if (view3d_float_resizing) {
+            view3d_float_w = ev.motion.x - view3d_float_drag_ox;
+            view3d_float_h = ev.motion.y - view3d_float_drag_oy;
+            needs_redraw = true;
+            g_running = running;
+            return;
+        }
+        if (view3d_float_dragging) {
+            view3d_float_x = ev.motion.x - view3d_float_drag_ox;
+            view3d_float_y = ev.motion.y - view3d_float_drag_oy;
+            needs_redraw = true;
+            g_running = running;
+            return;
+        }
+        if (map2d_float_resizing) {
+            map2d_float_w = ev.motion.x - map2d_float_drag_ox;
+            map2d_float_h = ev.motion.y - map2d_float_drag_oy;
+            needs_redraw = true;
+            g_running = running;
+            return;
+        }
+        if (map2d_float_dragging) {
+            map2d_float_x = ev.motion.x - map2d_float_drag_ox;
+            map2d_float_y = ev.motion.y - map2d_float_drag_oy;
+            needs_redraw = true;
+            g_running = running;
+            return;
+        }
+        if (floor_pal_resizing) {
+            int dx = ev.motion.x - pal_resize_start_x;
+            int dy = ev.motion.y - pal_resize_start_y;
+            float ns = pal_resize_start_scale + (float)(dx + dy) / 240.0f;
+            if (ns < 0.7f) ns = 0.7f;
+            if (ns > 2.0f) ns = 2.0f;
+            floor_pal_scale = ns;
+            return;
+        }
+        if (wall_pal_resizing) {
+            int dx = ev.motion.x - pal_resize_start_x;
+            int dy = ev.motion.y - pal_resize_start_y;
+            float ns = pal_resize_start_scale + (float)(dx + dy) / 240.0f;
+            if (ns < 0.7f) ns = 0.7f;
+            if (ns > 2.0f) ns = 2.0f;
+            wall_pal_scale = ns;
+            return;
+        }
+        if (floor_pal_dragging) {
                 floor_pal_x = ev.motion.x - floor_pal_drag_ox;
                 floor_pal_y = ev.motion.y - floor_pal_drag_oy;
                 needs_redraw = true;
@@ -2205,7 +2359,22 @@ static void process_event(SDL_Event *ev_ptr) {
                     fp_hover_zone = new_fpz;
                     needs_redraw = true;
                 }
-                update_hover_from_mouse(ev.motion.x, ev.motion.y);
+                bool over_float = false;
+                if (view3d_float_open) {
+                    SDL_Rect box, title, close_r, body;
+                    get_view3d_float_rects(&box, &title, &close_r, &body);
+                    if (point_in_rect(ev.motion.x, ev.motion.y, box)) over_float = true;
+                }
+                if (map2d_float_open) {
+                    SDL_Rect box, title, close_r, body;
+                    get_map2d_float_rects(&box, &title, &close_r, &body);
+                    if (point_in_rect(ev.motion.x, ev.motion.y, box)) over_float = true;
+                }
+                if (over_float) {
+                    hover_kind = HOVER_NONE;
+                } else {
+                    update_hover_from_mouse(ev.motion.x, ev.motion.y);
+                }
                 if (wall_press_active &&
                     (hover_kind != HOVER_WALL || hover_x != wall_press_x ||
                      hover_y != wall_press_y || hover_dir != wall_press_dir)) {
@@ -2317,6 +2486,14 @@ static void process_event(SDL_Event *ev_ptr) {
                     g_running = running;
                     return;
                 }
+                if (point_in_rect(ev.button.x, ev.button.y, wall_pal_resize_rect)) {
+                    wall_pal_resizing = true;
+                    pal_resize_start_x = ev.button.x;
+                    pal_resize_start_y = ev.button.y;
+                    pal_resize_start_scale = wall_pal_scale;
+                    g_running = running;
+                    return;
+                }
                 if (point_in_rect(ev.button.x, ev.button.y, wtitle)) {
                     wall_pal_dragging = true;
                     wall_pal_drag_ox = ev.button.x - wall_pal_x;
@@ -2360,6 +2537,14 @@ static void process_event(SDL_Event *ev_ptr) {
                     floor_palette_open = false;
                     floor_pal_hover = -1;
                     needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, floor_pal_resize_rect)) {
+                    floor_pal_resizing = true;
+                    pal_resize_start_x = ev.button.x;
+                    pal_resize_start_y = ev.button.y;
+                    pal_resize_start_scale = floor_pal_scale;
                     g_running = running;
                     return;
                 }
@@ -2609,7 +2794,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 return;
             }
 #endif
-            if (hover_kind == HOVER_NONE && input_mode == INPUT_NONE) {
+            if (input_mode == INPUT_NONE && (hover_kind == HOVER_NONE || view3d_float_open)) {
                 int fpz = hit_fp_zone(ev.button.x, ev.button.y);
                 if (fpz != FPZ_NONE) {
                     fp_hover_zone = fpz;
@@ -2731,8 +2916,17 @@ static void process_event(SDL_Event *ev_ptr) {
                 g_running = running;
                 return;
             }
-            if (floor_pal_dragging || wall_pal_dragging || move_pad_dragging) {
-                floor_pal_dragging = false;
+            if (floor_pal_dragging || wall_pal_dragging || move_pad_dragging ||
+                floor_pal_resizing || wall_pal_resizing ||
+                view3d_float_dragging || view3d_float_resizing ||
+                map2d_float_dragging || map2d_float_resizing) {
+                floor_pal_resizing = false;
+            view3d_float_resizing = false;
+            view3d_float_dragging = false;
+            map2d_float_resizing = false;
+            map2d_float_dragging = false;
+            wall_pal_resizing = false;
+            floor_pal_dragging = false;
                 wall_pal_dragging = false;
                 move_pad_dragging = false;
                 needs_redraw = true;
@@ -4481,3 +4675,5 @@ int main(int argc, char *argv[]) {
 #endif
     return 0;
 }
+
+

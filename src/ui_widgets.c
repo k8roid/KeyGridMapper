@@ -61,6 +61,8 @@ const char **get_other_menu_labels(void) {
         "階層・移動",
         "編集",
         "ファイル・データ",
+        "2Dマップ別窓",
+        "3Dビュー別窓",
         "マウス操作方法一覧"
     };
     static const char *labels_en[OMENU_COUNT] = {
@@ -252,6 +254,15 @@ int floor_pal_x = 40, floor_pal_y = 60;
 int floor_pal_hover = -1;
 bool floor_pal_dragging = false;
 int floor_pal_drag_ox = 0, floor_pal_drag_oy = 0;
+float floor_pal_scale = 1.0f;
+float wall_pal_scale = 1.0f;
+bool floor_pal_resizing = false;
+bool wall_pal_resizing = false;
+int pal_resize_start_x = 0, pal_resize_start_y = 0;
+float pal_resize_start_scale = 1.0f;
+SDL_Rect floor_pal_resize_rect = { 0, 0, 0, 0 };
+SDL_Rect wall_pal_resize_rect = { 0, 0, 0, 0 };
+
 
 bool wall_palette_open = false;
 int wall_pal_x = 300, wall_pal_y = 60;
@@ -301,7 +312,9 @@ const uint8_t WALL_PAL_ITEMS[] = {
 void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
                                int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
     int cols = 6;
-    int cell = 36;
+    int cell = (int)(36.0f * floor_pal_scale);
+    if (cell < 24) cell = 24;
+    if (cell > 72) cell = 72;
     int pad = 8;
     int title_h = 24;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
@@ -326,7 +339,9 @@ void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_cl
 void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
                               int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
     int cols = 5;
-    int cell = 44;
+    int cell = (int)(44.0f * wall_pal_scale);
+    if (cell < 28) cell = 28;
+    if (cell > 88) cell = 88;
     int pad = 8;
     int title_h = 24;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
@@ -378,6 +393,17 @@ int hit_wall_palette_item(int mx, int my) {
     if (col >= cols) return -1;
     int idx = row * cols + col;
     return (idx >= 0 && idx < WALL_PAL_COUNT) ? idx : -1;
+}
+
+static void draw_resize_grip(SDL_Renderer *ren, SDL_Rect *out_grip, SDL_Rect box, SDL_Color border) {
+    int g = 16;
+    SDL_Rect gr = { box.x + box.w - g, box.y + box.h - g, g, g };
+    if (out_grip) *out_grip = gr;
+    SDL_SetRenderDrawColor(ren, border.r, border.g, border.b, 220);
+    for (int i = 0; i < 3; i++) {
+        int off = 4 + i * 4;
+        SDL_RenderDrawLine(ren, gr.x + off, gr.y + g - 3, gr.x + g - 3, gr.y + off);
+    }
 }
 
 void draw_floor_palette(SDL_Renderer *ren) {
@@ -486,6 +512,8 @@ void draw_floor_palette(SDL_Renderer *ren) {
     }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
+    draw_resize_grip(ren, &floor_pal_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+
 }
 
 void draw_wall_palette(SDL_Renderer *ren) {
@@ -563,6 +591,8 @@ void draw_wall_palette(SDL_Renderer *ren) {
         : get_wall_brush_label(wall_brush_type);
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (wall_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
+    draw_resize_grip(ren, &wall_pal_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+
 }
 
 /* =========================================================================
@@ -868,3 +898,83 @@ void draw_move_pad(SDL_Renderer *ren) {
                        (move_pad_hover >= 0) ? th->accent_yellow : th->text_sub);
 }
 
+
+
+
+/* === アプリ内フローティング窓 (2Dマップ / 3Dビュー) === */
+bool map2d_float_open = false;
+int map2d_float_x = 40, map2d_float_y = 60, map2d_float_w = 420, map2d_float_h = 444;
+bool map2d_float_dragging = false, map2d_float_resizing = false;
+int map2d_float_drag_ox = 0, map2d_float_drag_oy = 0;
+SDL_Rect map2d_float_resize_rect = { 0, 0, 0, 0 };
+
+bool view3d_float_open = false;
+int view3d_float_x = 480, view3d_float_y = 80, view3d_float_w = 440, view3d_float_h = 340;
+bool view3d_float_dragging = false, view3d_float_resizing = false;
+int view3d_float_drag_ox = 0, view3d_float_drag_oy = 0;
+SDL_Rect view3d_float_resize_rect = { 0, 0, 0, 0 };
+
+static void get_float_rects_common(int *x, int *y, int *w, int *h, int min_w, int min_h,
+                                   SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
+    int title_h = 24;
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    if (*w < min_w) *w = min_w;
+    if (*h < min_h) *h = min_h;
+    if (*w > ww - 8) *w = (ww > min_w + 8) ? (ww - 8) : min_w;
+    if (*h > wh - 8) *h = (wh > min_h + 8) ? (wh - 8) : min_h;
+    if (*x + *w > ww - 4) *x = ww - *w - 4;
+    if (*y + *h > wh - 4) *y = wh - *h - 4;
+    if (*x < 4) *x = 4;
+    if (*y < 4) *y = 4;
+    if (out_box)   *out_box   = (SDL_Rect){ *x, *y, *w, *h };
+    if (out_title) *out_title = (SDL_Rect){ *x, *y, *w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ *x + *w - title_h, *y, title_h, title_h };
+    if (out_body)  *out_body  = (SDL_Rect){ *x + 2, *y + title_h + 2, *w - 4, *h - title_h - 4 };
+}
+
+void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
+    get_float_rects_common(&map2d_float_x, &map2d_float_y, &map2d_float_w, &map2d_float_h,
+                           240, 260, out_box, out_title, out_close, out_body);
+}
+
+void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
+    get_float_rects_common(&view3d_float_x, &view3d_float_y, &view3d_float_w, &view3d_float_h,
+                           240, 200, out_box, out_title, out_close, out_body);
+}
+
+static void draw_float_frame(SDL_Renderer *ren, SDL_Rect box, SDL_Rect title, SDL_Rect close_r,
+                             const char *label, SDL_Rect *out_resize) {
+    SDL_Color fg = { 235, 240, 248, 255 };
+    SDL_SetRenderDrawColor(ren, 12, 16, 24, 245);
+    SDL_RenderFillRect(ren, &box);
+    SDL_SetRenderDrawColor(ren, 40, 95, 165, 255);
+    SDL_RenderFillRect(ren, &title);
+    SDL_SetRenderDrawColor(ren, 160, 50, 50, 255);
+    SDL_RenderFillRect(ren, &close_r);
+    SDL_SetRenderDrawColor(ren, 120, 170, 220, 255);
+    SDL_RenderDrawRect(ren, &box);
+    draw_text_centered(ren, font_sm, label, title.x, title.y, title.w, title.h, fg);
+    draw_text_centered(ren, font_sm, "x", close_r.x, close_r.y, close_r.w, close_r.h, fg);
+    draw_resize_grip(ren, out_resize, box, (SDL_Color){ 160, 175, 200, 220 });
+}
+
+void draw_floating_3d_window(SDL_Renderer *ren) {
+    if (!view3d_float_open) return;
+    SDL_Rect box, title, close_r, body;
+    get_view3d_float_rects(&box, &title, &close_r, &body);
+    draw_float_frame(ren, box, title, close_r, ui_lang == LANG_JA ? "3Dビュー" : "3D View", &view3d_float_resize_rect);
+    last_fp_rect = body;
+    last_fp_visible = true;
+    render_first_person_view(ren, body.x, body.y, body.w, body.h);
+    draw_resize_grip(ren, &view3d_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+}
+
+void draw_floating_2d_window(SDL_Renderer *ren) {
+    if (!map2d_float_open) return;
+    SDL_Rect box, title, close_r, body;
+    get_map2d_float_rects(&box, &title, &close_r, &body);
+    draw_float_frame(ren, box, title, close_r, ui_lang == LANG_JA ? "2Dマップ" : "2D Map", &map2d_float_resize_rect);
+    draw_2d_map_grid(ren, body.x, body.y, body.w, body.h);
+    draw_resize_grip(ren, &map2d_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+}

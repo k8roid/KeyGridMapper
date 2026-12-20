@@ -446,6 +446,8 @@ enum {
     OMENU_FLOOR,
     OMENU_EDIT,
     OMENU_FILE,
+    OMENU_DETACH_2D,
+    OMENU_DETACH_3D,
     OMENU_MOUSE_HELP,
     OMENU_COUNT
 };
@@ -641,5 +643,35 @@ SDL_Rect get_wall_submenu_rect(int main_idx);
 SDL_Rect get_floor_menu_rect(void);
 SDL_Rect get_floor_submenu_rect(int main_idx);
 int get_floor_sub_count(int main_idx);
+
+
+/* パレット拡大縮小 & 2D/3D 別ウィンドウ化 */
+extern float floor_pal_scale;
+extern float wall_pal_scale;
+extern bool floor_pal_resizing;
+extern bool wall_pal_resizing;
+extern int pal_resize_start_x, pal_resize_start_y;
+extern float pal_resize_start_scale;
+extern SDL_Rect floor_pal_resize_rect;
+extern SDL_Rect wall_pal_resize_rect;
+
+/* アプリ内フローティング窓 (2Dマップ / 3Dビュー) */
+extern bool map2d_float_open;
+extern int map2d_float_x, map2d_float_y, map2d_float_w, map2d_float_h;
+extern bool map2d_float_dragging, map2d_float_resizing;
+extern int map2d_float_drag_ox, map2d_float_drag_oy;
+extern SDL_Rect map2d_float_resize_rect;
+
+extern bool view3d_float_open;
+extern int view3d_float_x, view3d_float_y, view3d_float_w, view3d_float_h;
+extern bool view3d_float_dragging, view3d_float_resizing;
+extern int view3d_float_drag_ox, view3d_float_drag_oy;
+extern SDL_Rect view3d_float_resize_rect;
+
+void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
+void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
+void draw_floating_3d_window(SDL_Renderer *ren);
+void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h);
+void draw_floating_2d_window(SDL_Renderer *ren);
 
 #endif /* KGMAP_H */
