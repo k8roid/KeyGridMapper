@@ -569,11 +569,11 @@ static int hit_fp_zone(int mx, int my) {
     float ny = (float)(my - last_fp_rect.y) / (float)last_fp_rect.h;
     if (ny < 0.18f) return FPZ_MOVE_FWD;
     if (ny > 0.82f) return FPZ_MOVE_BACK;
-    if (nx < 0.18f) return FPZ_TURN_L;
-    if (nx > 0.82f) return FPZ_TURN_R;
+    if (nx < 0.12f) return FPZ_TURN_L;
+    if (nx > 0.88f) return FPZ_TURN_R;
     if (ny < 0.42f) return FPZ_PLACE_WALL_F;
-    if (nx < 0.36f) return FPZ_PLACE_WALL_L;
-    if (nx > 0.64f) return FPZ_PLACE_WALL_R;
+    if (nx < 0.38f) return FPZ_PLACE_WALL_L;
+    if (nx > 0.62f) return FPZ_PLACE_WALL_R;
     return FPZ_PLACE_FLOOR;
 }
 
