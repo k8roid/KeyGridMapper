@@ -8141,10 +8141,12 @@ void render(SDL_Renderer *ren) {
     SDL_RenderPresent(ren);
 }
 
+static bool is_pomera_mouse_disabled(void);
+
 static void update_fullscreen_cursor(SDL_Window *win, bool fullscreen) {
     (void)win;
     (void)fullscreen;
-    SDL_ShowCursor(SDL_ENABLE);
+    SDL_ShowCursor(is_pomera_mouse_disabled() ? SDL_DISABLE : SDL_ENABLE);
 }
 
 static bool is_modifier_key(SDL_Keycode k) {
@@ -8153,6 +8155,63 @@ static bool is_modifier_key(SDL_Keycode k) {
             k == SDLK_LALT   || k == SDLK_RALT   ||
             k == SDLK_LGUI   || k == SDLK_RGUI   ||
             k == SDLK_CAPSLOCK || k == SDLK_NUMLOCKCLEAR);
+}
+
+static bool is_pomera_mouse_disabled(void) {
+#ifdef __EMSCRIPTEN__
+    return false;
+#else
+    static int cached = -1;
+    if (cached != -1) return cached == 1;
+
+    const char *env_override = getenv("KGMAP_NO_MOUSE");
+    if (env_override && env_override[0] != '\0') {
+        if (strcmp(env_override, "1") == 0 || strcasecmp(env_override, "true") == 0) {
+            cached = 1;
+            return true;
+        }
+        if (strcmp(env_override, "0") == 0 || strcasecmp(env_override, "false") == 0) {
+            cached = 0;
+            return false;
+        }
+    }
+
+    const char *dt_paths[] = {
+        "/proc/device-tree/model",
+        "/sys/firmware/devicetree/base/model",
+        NULL
+    };
+    for (int i = 0; dt_paths[i]; i++) {
+        FILE *fp = fopen(dt_paths[i], "rb");
+        if (!fp) continue;
+        char buf[128] = {0};
+        size_t n = fread(buf, 1, sizeof(buf) - 1, fp);
+        fclose(fp);
+        for (size_t j = 0; j < n; j++) {
+            buf[j] = (char)tolower((unsigned char)buf[j]);
+        }
+        if (strstr(buf, "pomera") || strstr(buf, "dm250") || strstr(buf, "kingjim")) {
+            cached = 1;
+            return true;
+        }
+    }
+
+#ifndef _WIN32
+    char host[128] = {0};
+    if (gethostname(host, sizeof(host) - 1) == 0) {
+        for (size_t j = 0; host[j]; j++) {
+            host[j] = (char)tolower((unsigned char)host[j]);
+        }
+        if (strstr(host, "pomera")) {
+            cached = 1;
+            return true;
+        }
+    }
+#endif
+
+    cached = 0;
+    return false;
+#endif
 }
 
 static SDL_Window *g_win = NULL;
@@ -8609,6 +8668,19 @@ static void execute_fp_zone_action(int fpz) {
 static void process_event(SDL_Event *ev_ptr) {
     SDL_Event ev = *ev_ptr;
     bool running = g_running;
+    if (is_pomera_mouse_disabled()) {
+        static bool pomera_cursor_hidden = false;
+        if (!pomera_cursor_hidden) {
+            SDL_ShowCursor(SDL_DISABLE);
+            pomera_cursor_hidden = true;
+        }
+        if (ev.type == SDL_MOUSEMOTION ||
+            ev.type == SDL_MOUSEBUTTONDOWN ||
+            ev.type == SDL_MOUSEBUTTONUP ||
+            ev.type == SDL_MOUSEWHEEL) {
+            return;
+        }
+    }
 #ifdef __EMSCRIPTEN__
     if (web_ime_active && (ev.type == SDL_KEYDOWN || ev.type == SDL_TEXTINPUT || ev.type == SDL_TEXTEDITING)) {
         return;
