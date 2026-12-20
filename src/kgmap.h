@@ -332,4 +332,67 @@ void web_trigger_binary_export(const char *path_ptr, const char *filename_ptr, c
 void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh);
 void export_floor_png(void);
 
+
+/* io_file.c 用 共有ステート・構造体 */
+#ifndef MAX_DUNGEONS
+#define MAX_DUNGEONS 20
+#endif
+extern bool map_dirty;
+extern bool needs_redraw;
+extern int ui_theme;
+extern bool fp_show_help;
+extern char input_buf[256];
+extern char composition_buf[MEMO_LEN];
+extern char rename_src_path[512];
+extern char rename_src_disp[128];
+extern FileListItem file_list[MAX_FILE_LIST];
+extern int file_list_count;
+extern int file_list_sel;
+typedef struct {
+    char name[DUNGEON_NAME_LEN];
+    int size;
+    int cur_floor;
+} DungeonHeader;
+
+extern DungeonHeader dungeon_headers[MAX_DUNGEONS];
+extern int dungeon_count;
+extern int active_dungeon_idx;
+
+#ifdef __EMSCRIPTEN__
+extern bool g_exiting_web;
+extern bool web_ime_active;
+void save_web_prefs(void);
+void load_web_last_file(void);
+void load_web_prefs(void);
+void web_open_text_input(const char *label, const char *initial);
+#else
+extern char custom_save_dir[512];
+extern char last_used_file[512];
+void save_dir_config(void);
+void load_dir_config(void);
+void record_last_used_file(const char *filepath);
+bool is_valid_directory(const char *path);
+void expand_dir_path(const char *raw, char *out, size_t out_sz);
+#endif
+
+/* kgmap.c -> io_file.c */
+void init_map(int size);
+void mark_clean(void);
+void history_clear(void);
+void history_push(void);
+
+/* io_file.c 公開関数 */
+void normalize_filepath(const char *raw_name, char *out, size_t out_sz);
+void scan_saved_files(void);
+void reset_dungeon_headers_single(void);
+void sync_active_dungeon_header(void);
+int scan_file_dungeon_headers(const char *filename, DungeonHeader *out_hdrs, int max_hdrs, int *out_active);
+bool load_single_dungeon_from_file(const char *filename, int target_idx, MapData *out_map);
+bool rewrite_multi_dungeon_file(const char *src_filename, const char *dst_filename,
+                                int new_count, const int *order_map, int new_active_idx,
+                                int override_slot, const MapData *override_data);
+void save_map(const char *filename);
+void load_map(const char *filename);
+void perform_file_rename(const char *new_raw);
+
 #endif /* KGMAP_H */
