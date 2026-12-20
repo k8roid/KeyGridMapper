@@ -545,6 +545,11 @@ static SDL_Rect last_fp_frame0 = { 0, 0, 0, 0 };
 static SDL_Rect last_fp_frame1 = { 0, 0, 0, 0 };
 static bool last_fp_visible = false;
 static int fp_hover_zone = FPZ_NONE;
+static bool fp_press_active = false;
+static int fp_press_zone = FPZ_NONE;
+static int fp_press_x = 0, fp_press_y = 0;
+
+static void execute_fp_zone_action(int fpz);
 static bool other_menu_open = false;
 static bool mouse_help_open = false;
 enum {
@@ -8425,6 +8430,56 @@ static bool handle_ui_button_click(int mx, int my) {
     return false;
 }
 
+static void execute_fp_zone_action(int fpz) {
+    if (fpz == FPZ_MOVE_FWD) {
+        step_forward(1);
+    } else if (fpz == FPZ_MOVE_BACK) {
+        if (fp_down_turns) {
+            map.dir = (map.dir + 2) % 4;
+        } else {
+            map.dir = (map.dir + 2) % 4;
+            step_forward(1);
+        }
+    } else if (fpz == FPZ_TURN_L) {
+        map.dir = (map.dir + 3) % 4;
+    } else if (fpz == FPZ_TURN_R) {
+        map.dir = (map.dir + 1) % 4;
+    } else if (fpz == FPZ_PLACE_FLOOR) {
+        apply_floor_action_at(map.cur_floor, map.cx, map.cy, floor_brush_kind, floor_brush_tile);
+        if (!floor_brush_pinned &&
+            floor_brush_kind != FBRUSH_VISITED &&
+            floor_brush_kind != FBRUSH_MOVE) {
+            reset_floor_brush_to_default();
+        }
+    } else if (fpz == FPZ_PLACE_WALL_F || fpz == FPZ_PLACE_WALL_L || fpz == FPZ_PLACE_WALL_R) {
+        int target_dir = map.dir;
+        if (fpz == FPZ_PLACE_WALL_L) target_dir = (map.dir + 3) % 4;
+        else if (fpz == FPZ_PLACE_WALL_R) target_dir = (map.dir + 1) % 4;
+        if (wall_brush_type != WALL_NONE) {
+            history_push();
+            uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][map.cy][map.cx], target_dir);
+            uint8_t next_w = wall_brush_type;
+            bool cycled_brush = false;
+            if (cur_w == wall_brush_type) {
+                if (wall_brush_type == WALL_DOOR)             { next_w = WALL_SECRET;     cycled_brush = true; }
+                else if (wall_brush_type == WALL_SECRET)      { next_w = WALL_DOOR;       cycled_brush = true; }
+                else if (wall_brush_type == WALL_ONEWAY_POS)  { next_w = WALL_ONEWAY_NEG; cycled_brush = true; }
+                else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
+                else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
+                else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
+            }
+            set_wall_edge(map.cur_floor, map.cx, map.cy, target_dir, next_w);
+            if (!wall_brush_pinned) {
+                reset_wall_brush_to_default();
+            } else if (cycled_brush) {
+                wall_brush_type = next_w;
+            }
+        } else {
+            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+        }
+    }
+}
+
 static void process_event(SDL_Event *ev_ptr) {
     SDL_Event ev = *ev_ptr;
     bool running = g_running;
@@ -8898,54 +8953,10 @@ static void process_event(SDL_Event *ev_ptr) {
             if (hover_kind == HOVER_NONE && input_mode == INPUT_NONE) {
                 int fpz = hit_fp_zone(ev.button.x, ev.button.y);
                 if (fpz != FPZ_NONE) {
-                    if (fpz == FPZ_MOVE_FWD) {
-                        step_forward(1);
-                    } else if (fpz == FPZ_MOVE_BACK) {
-                        if (fp_down_turns) {
-                            map.dir = (map.dir + 2) % 4;
-                        } else {
-                            map.dir = (map.dir + 2) % 4;
-                            step_forward(1);
-                        }
-                    } else if (fpz == FPZ_TURN_L) {
-                        map.dir = (map.dir + 3) % 4;
-                    } else if (fpz == FPZ_TURN_R) {
-                        map.dir = (map.dir + 1) % 4;
-                    } else if (fpz == FPZ_PLACE_FLOOR) {
-                        apply_floor_action_at(map.cur_floor, map.cx, map.cy, floor_brush_kind, floor_brush_tile);
-                        if (!floor_brush_pinned &&
-                            floor_brush_kind != FBRUSH_VISITED &&
-                            floor_brush_kind != FBRUSH_MOVE) {
-                            reset_floor_brush_to_default();
-                        }
-                    } else {
-                        int target_dir = map.dir;
-                        if (fpz == FPZ_PLACE_WALL_L) target_dir = (map.dir + 3) % 4;
-                        else if (fpz == FPZ_PLACE_WALL_R) target_dir = (map.dir + 1) % 4;
-                        if (wall_brush_type != WALL_NONE) {
-                            history_push();
-                            uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][map.cy][map.cx], target_dir);
-                            uint8_t next_w = wall_brush_type;
-                            bool cycled_brush = false;
-                            if (cur_w == wall_brush_type) {
-                                if (wall_brush_type == WALL_DOOR)             { next_w = WALL_SECRET;     cycled_brush = true; }
-                                else if (wall_brush_type == WALL_SECRET)      { next_w = WALL_DOOR;       cycled_brush = true; }
-                                else if (wall_brush_type == WALL_ONEWAY_POS)  { next_w = WALL_ONEWAY_NEG; cycled_brush = true; }
-                                else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
-                                else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
-                                else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
-                            }
-                            set_wall_edge(map.cur_floor, map.cx, map.cy, target_dir, next_w);
-                            if (!wall_brush_pinned) {
-                                reset_wall_brush_to_default();
-                            } else if (cycled_brush) {
-                                wall_brush_type = next_w;
-                            }
-                        } else {
-                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
-                        }
-                    }
-                    needs_redraw = true;
+                    fp_press_active = true;
+                    fp_press_zone = fpz;
+                    fp_press_x = ev.button.x;
+                    fp_press_y = ev.button.y;
                     g_running = running;
                     return;
                 }
@@ -9031,6 +9042,29 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
             fpal_press_active = false;
             wpal_press_active = false;
+            if (fp_press_active) {
+                int dx = ev.button.x - fp_press_x;
+                int dy = ev.button.y - fp_press_y;
+                int adx = (dx < 0) ? -dx : dx;
+                int ady = (dy < 0) ? -dy : dy;
+                const int drag_thresh = 28;
+                int act_zone = fp_press_zone;
+                if (adx >= drag_thresh || ady >= drag_thresh) {
+                    if (ady >= adx) {
+                        act_zone = (dy < 0) ? FPZ_MOVE_FWD : FPZ_MOVE_BACK;
+                    } else {
+                        act_zone = (dx < 0) ? FPZ_TURN_L : FPZ_TURN_R;
+                    }
+                }
+                fp_press_active = false;
+                fp_press_zone = FPZ_NONE;
+                if (input_mode == INPUT_NONE) {
+                    execute_fp_zone_action(act_zone);
+                    needs_redraw = true;
+                }
+                g_running = running;
+                return;
+            }
             if (floor_pal_dragging || wall_pal_dragging || move_pad_dragging) {
                 floor_pal_dragging = false;
                 wall_pal_dragging = false;
