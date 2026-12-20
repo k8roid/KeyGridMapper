@@ -539,4 +539,16 @@ void toggle_autovisit_and_sync_brush(void);
 void execute_move_pad_btn(int id);
 void draw_move_pad(SDL_Renderer *ren);
 
+
+/* render_common.c 公開関数 */
+void clear_tile_tex_cache(void);
+void draw_tile_sprite_alpha(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile, Uint8 alpha);
+void update_fonts_for_size(int win_w, int win_h, bool portrait);
+void free_shrunk_font_cache(void);
+void draw_help_lines(SDL_Renderer *ren, const char **help, int sx, int *sy_ptr,
+                     int help_bottom_limit, int panel_w, int line_sm,
+                     SDL_Color hdr_col, SDL_Color key_col, SDL_Color desc_col);
+void draw_warp_link_2d(SDL_Renderer *ren, int ox, int oy, int cell_px,
+                       int src_x, int src_y, int dst_x, int dst_y);
+
 #endif /* KGMAP_H */

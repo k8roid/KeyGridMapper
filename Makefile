@@ -1,5 +1,5 @@
 CC      := gcc
-SRCS    := src/kgmap.c src/io_file.c src/ui_widgets.c src/export_png.c src/render_3d.c
+SRCS    := src/kgmap.c src/io_file.c src/ui_widgets.c src/render_common.c src/export_png.c src/render_3d.c
 OBJS    := $(patsubst src/%.c,build/%.o,$(SRCS))
 CFLAGS  := -O2 -Wall -finput-charset=UTF-8 -fexec-charset=UTF-8 -Isrc
 
@@ -23,7 +23,7 @@ $(TARGET): $(OBJS)
 build/%.o: src/%.c src/kgmap.h | build
 	$(CC) $(CFLAGS) $(SDL_CFLG) -c $< -o $@
 
-build/kgmap.o: src/tile_icons.h
+build/render_common.o: src/tile_icons.h
 
 build:
 	mkdir -p build
