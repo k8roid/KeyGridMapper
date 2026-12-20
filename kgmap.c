@@ -9112,6 +9112,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 fp_press_zone = FPZ_NONE;
                 if (input_mode == INPUT_NONE) {
                     execute_fp_zone_action(act_zone);
+                    fp_hover_zone = hit_fp_zone(ev.button.x, ev.button.y);
                     needs_redraw = true;
                 }
                 g_running = running;
