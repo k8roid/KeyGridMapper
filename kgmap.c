@@ -4643,20 +4643,13 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     static const int dy[4] = { 1, 0, -1, 0 };
 
     Cell *here = &map.grid[f][map.cy][map.cx];
-    if (here->tile == TILE_DARK || here->tile == TILE_ROCK) {
-        if (here->tile == TILE_DARK) {
-            SDL_SetRenderDrawColor(ren, 12, 10, 18, 255);
-            SDL_RenderFillRect(ren, &vp);
-            SDL_Color col_dark = {160, 130, 205, 255};
-            const char *msg = (ui_lang == LANG_JA) ? "真っ暗で何も見えない！" : "IT IS PITCH DARK!";
-            draw_text_centered(ren, font_sm, msg, vx, vy, vw, vh, col_dark);
-        } else {
-            SDL_SetRenderDrawColor(ren, 20, 22, 26, 255);
-            SDL_RenderFillRect(ren, &vp);
-            SDL_Color col_rock = {195, 202, 212, 255};
-            const char *msg = (ui_lang == LANG_JA) ? "＊ いしのなかにいる ＊" : "** YOU ARE IN ROCK **";
-            draw_text_centered(ren, font_sm, msg, vx, vy, vw, vh, col_rock);
-        }
+    bool in_dark = (here->tile == TILE_DARK);
+    if (here->tile == TILE_ROCK) {
+        SDL_SetRenderDrawColor(ren, 20, 22, 26, 255);
+        SDL_RenderFillRect(ren, &vp);
+        SDL_Color col_rock = {195, 202, 212, 255};
+        const char *msg = (ui_lang == LANG_JA) ? "＊ いしのなかにいる ＊" : "** YOU ARE IN ROCK **";
+        draw_text_centered(ren, font_sm, msg, vx, vy, vw, vh, col_rock);
         SDL_RenderSetClipRect(ren, NULL);
         SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
         SDL_RenderDrawRect(ren, &vp);
@@ -4838,6 +4831,17 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
                 }
             }
         }
+    }
+
+    /* ダークゾーン滞在中は3D描画の上に半透明の暗幕を被せてうっすら見せる */
+    if (in_dark) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 10, 8, 16, 190);
+        SDL_RenderFillRect(ren, &vp);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        SDL_Color col_dark = {175, 145, 220, 255};
+        const char *msg = (ui_lang == LANG_JA) ? "ダークゾーン（視界不良）" : "DARK ZONE (DIM)";
+        draw_text_centered(ren, font_xs, msg, vx, vy + vh - bot_h - loaded_font_base - 8, vw, loaded_font_base + 6, col_dark);
     }
 
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
