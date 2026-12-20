@@ -541,6 +541,8 @@ enum {
     FPZ_PLACE_WALL_R
 };
 static SDL_Rect last_fp_rect = { 0, 0, 0, 0 };
+static SDL_Rect last_fp_frame0 = { 0, 0, 0, 0 };
+static SDL_Rect last_fp_frame1 = { 0, 0, 0, 0 };
 static bool last_fp_visible = false;
 static int fp_hover_zone = FPZ_NONE;
 static bool other_menu_open = false;
@@ -565,15 +567,34 @@ static int hit_fp_zone(int mx, int my) {
         my < last_fp_rect.y || my >= last_fp_rect.y + last_fp_rect.h) {
         return FPZ_NONE;
     }
-    float nx = (float)(mx - last_fp_rect.x) / (float)last_fp_rect.w;
-    float ny = (float)(my - last_fp_rect.y) / (float)last_fp_rect.h;
-    if (ny < 0.18f) return FPZ_MOVE_FWD;
-    if (ny > 0.82f) return FPZ_MOVE_BACK;
-    if (nx < 0.12f) return FPZ_TURN_L;
-    if (nx > 0.88f) return FPZ_TURN_R;
-    if (ny < 0.42f) return FPZ_PLACE_WALL_F;
-    if (nx < 0.38f) return FPZ_PLACE_WALL_L;
-    if (nx > 0.62f) return FPZ_PLACE_WALL_R;
+    SDL_Rect f0 = last_fp_frame0;
+    SDL_Rect f1 = last_fp_frame1;
+    if (f1.w <= 0 || f1.h <= 0) return FPZ_NONE;
+
+    int turn_margin = last_fp_rect.w / 12;
+    if (turn_margin < 24) turn_margin = 24;
+
+    /* 1. 左右端の狭い旋回ゾーン */
+    if (mx < last_fp_rect.x + turn_margin) return FPZ_TURN_L;
+    if (mx >= last_fp_rect.x + last_fp_rect.w - turn_margin) return FPZ_TURN_R;
+
+    /* 2. 上下の移動ゾーン（実際の奥枠 frame[1] の上下端を境目にする） */
+    if (my < f1.y) return FPZ_MOVE_FWD;
+    if (my >= f1.y + f1.h) return FPZ_MOVE_BACK;
+
+    /* 3. 左右の壁設置ゾーン（実際の奥枠 frame[1] の左右端を境目にする） */
+    if (mx < f1.x) {
+        /* f0 〜 f1 の範囲内ならそのまま左壁 */
+        if (mx >= f0.x) return FPZ_PLACE_WALL_L;
+        return FPZ_TURN_L;
+    }
+    if (mx >= f1.x + f1.w) {
+        if (mx < f0.x + f0.w) return FPZ_PLACE_WALL_R;
+        return FPZ_TURN_R;
+    }
+
+    /* 4. 奥枠 frame[1] の内側: 上側は前壁、下側は床 */
+    if (my < f1.y + (f1.h * 45) / 100) return FPZ_PLACE_WALL_F;
     return FPZ_PLACE_FLOOR;
 }
 
@@ -4676,6 +4697,9 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
         frame[i].w = fw;
         frame[i].h = f_ceil + f_floor;
     }
+
+    last_fp_frame0 = frame[0];
+    last_fp_frame1 = frame[1];
 
     /* 最奥の消失点帯 */
     SDL_Rect horizon_band = { vx, frame[max_depth].y, vw, frame[max_depth].h };
