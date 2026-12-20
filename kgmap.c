@@ -588,13 +588,11 @@ static int hit_fp_zone(int mx, int my) {
     if (mx < last_fp_rect.x + turn_margin) return FPZ_TURN_L;
     if (mx >= last_fp_rect.x + last_fp_rect.w - turn_margin) return FPZ_TURN_R;
 
-    /* 2. 上下の移動ゾーン（実際の奥枠 frame[1] の上下端を境目にする） */
+    /* 2. 上端（奥枠 frame[1] より上）は前進 */
     if (my < f1.y) return FPZ_MOVE_FWD;
-    if (my >= f1.y + f1.h) return FPZ_MOVE_BACK;
 
     /* 3. 左右の壁設置ゾーン（実際の奥枠 frame[1] の左右端を境目にする） */
     if (mx < f1.x) {
-        /* f0 〜 f1 の範囲内ならそのまま左壁 */
         if (mx >= f0.x) return FPZ_PLACE_WALL_L;
         return FPZ_TURN_L;
     }
@@ -603,9 +601,15 @@ static int hit_fp_zone(int mx, int my) {
         return FPZ_TURN_R;
     }
 
-    /* 4. 奥枠 frame[1] の内側: 上側は前壁、下側は床 */
-    if (my < f1.y + (f1.h * 45) / 100) return FPZ_PLACE_WALL_F;
-    return FPZ_PLACE_FLOOR;
+    /* 4. 奥枠 frame[1] の内側全体 = 前壁 */
+    int f1_bot = f1.y + f1.h;
+    if (my < f1_bot) return FPZ_PLACE_WALL_F;
+
+    /* 5. 奥枠より下の床面: 上側(55%)は床設置、下側(45%)は後退/反転 */
+    int f0_bot = f0.y + f0.h;
+    int floor_split = f1_bot + ((f0_bot - f1_bot) * 55) / 100;
+    if (my < floor_split) return FPZ_PLACE_FLOOR;
+    return FPZ_MOVE_BACK;
 }
 
 /* 壁長押し / ダブルクリック用サブメニュー */
