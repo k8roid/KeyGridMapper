@@ -26,6 +26,7 @@
   #include <windows.h>
 #else
   #include <dirent.h>
+  #include <unistd.h>
 #endif
 
 #define APP_TITLE "KeyGridMapper"
