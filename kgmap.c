@@ -528,6 +528,55 @@ static int hover_x = -1, hover_y = -1;
 static int hover_dir = DIR_N;
 static int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
 
+/* 3Dビュー直接操作用ステート */
+enum {
+    FPZ_NONE = 0,
+    FPZ_MOVE_FWD,
+    FPZ_MOVE_BACK,
+    FPZ_TURN_L,
+    FPZ_TURN_R,
+    FPZ_PLACE_FLOOR,
+    FPZ_PLACE_WALL_F,
+    FPZ_PLACE_WALL_L,
+    FPZ_PLACE_WALL_R
+};
+static SDL_Rect last_fp_rect = { 0, 0, 0, 0 };
+static bool last_fp_visible = false;
+static int fp_hover_zone = FPZ_NONE;
+static bool other_menu_open = false;
+static bool mouse_help_open = false;
+enum {
+    MPAD_FWD = 0,
+    MPAD_TURN_L,
+    MPAD_BACK,
+    MPAD_TURN_R,
+    MPAD_STRAFE_L,
+    MPAD_STRAFE_B,
+    MPAD_STRAFE_R,
+    MPAD_TURN_180,
+    MPAD_AUTOVISIT,
+    MPAD_COUNT
+};
+static void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col);
+
+static int hit_fp_zone(int mx, int my) {
+    if (!last_fp_visible || last_fp_rect.w <= 0 || last_fp_rect.h <= 0) return FPZ_NONE;
+    if (mx < last_fp_rect.x || mx >= last_fp_rect.x + last_fp_rect.w ||
+        my < last_fp_rect.y || my >= last_fp_rect.y + last_fp_rect.h) {
+        return FPZ_NONE;
+    }
+    float nx = (float)(mx - last_fp_rect.x) / (float)last_fp_rect.w;
+    float ny = (float)(my - last_fp_rect.y) / (float)last_fp_rect.h;
+    if (ny < 0.18f) return FPZ_MOVE_FWD;
+    if (ny > 0.82f) return FPZ_MOVE_BACK;
+    if (nx < 0.18f) return FPZ_TURN_L;
+    if (nx > 0.82f) return FPZ_TURN_R;
+    if (ny < 0.42f) return FPZ_PLACE_WALL_F;
+    if (nx < 0.36f) return FPZ_PLACE_WALL_L;
+    if (nx > 0.64f) return FPZ_PLACE_WALL_R;
+    return FPZ_PLACE_FLOOR;
+}
+
 /* 壁長押し / ダブルクリック用サブメニュー */
 enum {
     WMENU_DOOR = 0,
@@ -4793,6 +4842,71 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
     }
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
 
+    /* 3D画面直接操作のマウスオーバー表示 */
+    if (fp_hover_zone != FPZ_NONE && input_mode == INPUT_NONE &&
+        !other_menu_open && !mouse_help_open && !wall_menu_open && !floor_menu_open) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        if (fp_hover_zone == FPZ_MOVE_FWD || fp_hover_zone == FPZ_MOVE_BACK ||
+            fp_hover_zone == FPZ_TURN_L || fp_hover_zone == FPZ_TURN_R) {
+            SDL_Rect btn_r = { 0, 0, 44, 44 };
+            int icon_id = MPAD_FWD;
+            SDL_Color ic = th->accent_cyan;
+            if (fp_hover_zone == FPZ_MOVE_FWD) {
+                btn_r.x = vx + vw / 2 - 22;
+                btn_r.y = vy + top_h + 6;
+                icon_id = MPAD_FWD;
+                ic = th->accent_cyan;
+            } else if (fp_hover_zone == FPZ_MOVE_BACK) {
+                btn_r.x = vx + vw / 2 - 22;
+                btn_r.y = vy + vh - bot_h - 50;
+                icon_id = fp_down_turns ? MPAD_TURN_180 : MPAD_BACK;
+                ic = fp_down_turns ? th->accent_green : th->accent_orange;
+            } else if (fp_hover_zone == FPZ_TURN_L) {
+                btn_r.x = vx + 8;
+                btn_r.y = vy + vh / 2 - 22;
+                icon_id = MPAD_TURN_L;
+                ic = th->text_main;
+            } else {
+                btn_r.x = vx + vw - 52;
+                btn_r.y = vy + vh / 2 - 22;
+                icon_id = MPAD_TURN_R;
+                ic = th->text_main;
+            }
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 185);
+            SDL_RenderFillRect(ren, &btn_r);
+            SDL_SetRenderDrawColor(ren, ic.r, ic.g, ic.b, 220);
+            SDL_RenderDrawRect(ren, &btn_r);
+            draw_move_pad_icon(ren, icon_id, btn_r, ic);
+        } else if (fp_hover_zone == FPZ_PLACE_FLOOR) {
+            SDL_Color pc = th->accent_cyan;
+            SDL_Rect fn = frame[0], ff = frame[1];
+            float fn_y = (float)(fn.y + fn.h);
+            float ff_y = (float)(ff.y + ff.h);
+            SDL_Color fill_c = { pc.r, pc.g, pc.b, 55 };
+            fill_quad(ren, (float)fn.x + 6, fn_y - 1, (float)ff.x + 2, ff_y + 1,
+                           (float)(ff.x + ff.w) - 2, ff_y + 1, (float)(fn.x + fn.w) - 6, fn_y - 1, fill_c);
+            SDL_SetRenderDrawColor(ren, pc.r, pc.g, pc.b, 165);
+            SDL_RenderDrawLine(ren, ff.x + 2, (int)ff_y, ff.x + ff.w - 2, (int)ff_y);
+        } else if (fp_hover_zone == FPZ_PLACE_WALL_F) {
+            SDL_Rect fr = frame[1];
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 70);
+            SDL_RenderFillRect(ren, &fr);
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 200);
+            SDL_RenderDrawRect(ren, &fr);
+        } else if (fp_hover_zone == FPZ_PLACE_WALL_L) {
+            SDL_Rect fn = frame[0], ff = frame[1];
+            SDL_Color fc = { th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 70 };
+            fill_quad(ren, (float)fn.x, (float)fn.y, (float)ff.x, (float)ff.y,
+                           (float)ff.x, (float)(ff.y + ff.h), (float)fn.x, (float)(fn.y + fn.h), fc);
+        } else if (fp_hover_zone == FPZ_PLACE_WALL_R) {
+            SDL_Rect fn = frame[0], ff = frame[1];
+            SDL_Color fc = { th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 70 };
+            fill_quad(ren, (float)(fn.x + fn.w), (float)fn.y, (float)(ff.x + ff.w), (float)ff.y,
+                           (float)(ff.x + ff.w), (float)(ff.y + ff.h), (float)(fn.x + fn.w), (float)(fn.y + fn.h), fc);
+        }
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+    }
+
     SDL_RenderSetClipRect(ren, NULL);
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawRect(ren, &vp);
@@ -5081,7 +5195,6 @@ typedef struct {
 static UiBtn ui_btns[MAX_UI_BTNS];
 static int ui_btn_count = 0;
 
-static bool mouse_help_open = false;
 static bool clip_select_waiting_first = false;
 static bool clip_dragging = false;
 static Uint32 last_load_click_tick = 0;
@@ -5125,7 +5238,6 @@ enum {
     OMENU_MOUSE_HELP,
     OMENU_COUNT
 };
-static bool other_menu_open = false;
 static int other_menu_px = 0, other_menu_py = 0;
 static int other_menu_hover = -1;
 static int other_menu_sub_hover = -1;
@@ -5664,18 +5776,6 @@ static void draw_wall_palette(SDL_Renderer *ren) {
 /* =========================================================================
  * フローティング3D移動ウィンドウ（アイコンのみ・コンパクト）
  * ========================================================================= */
-enum {
-    MPAD_FWD = 0,
-    MPAD_TURN_L,
-    MPAD_BACK,
-    MPAD_TURN_R,
-    MPAD_STRAFE_L,
-    MPAD_STRAFE_B,
-    MPAD_STRAFE_R,
-    MPAD_TURN_180,
-    MPAD_AUTOVISIT,
-    MPAD_COUNT
-};
 
 static bool move_pad_open = false;
 static int move_pad_x = 560, move_pad_y = 60;
@@ -5967,6 +6067,7 @@ void render(SDL_Renderer *ren) {
     last_grid_ox = ox;
     last_grid_oy = oy;
     last_grid_cell_px = cell_px;
+    last_fp_visible = false;
 
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
@@ -7276,6 +7377,8 @@ void render(SDL_Renderer *ren) {
         int fp_h = area_h;
         int max_fp_h = (panel_w * 94) / 100;
         if (fp_h > max_fp_h) fp_h = max_fp_h;
+        last_fp_rect = (SDL_Rect){ sx, sy, panel_w, fp_h };
+        last_fp_visible = true;
         render_first_person_view(ren, sx, sy, panel_w, fp_h);
     } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
@@ -8359,6 +8462,11 @@ static void process_event(SDL_Event *ev_ptr) {
                     int nh = hit_move_pad_btn(ev.motion.x, ev.motion.y);
                     if (nh != move_pad_hover) { move_pad_hover = nh; needs_redraw = true; }
                 }
+                int new_fpz = hit_fp_zone(ev.motion.x, ev.motion.y);
+                if (new_fpz != fp_hover_zone) {
+                    fp_hover_zone = new_fpz;
+                    needs_redraw = true;
+                }
                 update_hover_from_mouse(ev.motion.x, ev.motion.y);
                 if (wall_press_active &&
                     (hover_kind != HOVER_WALL || hover_x != wall_press_x ||
@@ -8764,6 +8872,55 @@ static void process_event(SDL_Event *ev_ptr) {
             }
 #endif
             if (hover_kind == HOVER_NONE && input_mode == INPUT_NONE) {
+                int fpz = hit_fp_zone(ev.button.x, ev.button.y);
+                if (fpz != FPZ_NONE) {
+                    if (fpz == FPZ_MOVE_FWD) {
+                        step_forward(1);
+                    } else if (fpz == FPZ_MOVE_BACK) {
+                        if (fp_down_turns) map.dir = (map.dir + 2) % 4;
+                        else step_forward(-1);
+                    } else if (fpz == FPZ_TURN_L) {
+                        map.dir = (map.dir + 3) % 4;
+                    } else if (fpz == FPZ_TURN_R) {
+                        map.dir = (map.dir + 1) % 4;
+                    } else if (fpz == FPZ_PLACE_FLOOR) {
+                        apply_floor_action_at(map.cur_floor, map.cx, map.cy, floor_brush_kind, floor_brush_tile);
+                        if (!floor_brush_pinned &&
+                            floor_brush_kind != FBRUSH_VISITED &&
+                            floor_brush_kind != FBRUSH_MOVE) {
+                            reset_floor_brush_to_default();
+                        }
+                    } else {
+                        int target_dir = map.dir;
+                        if (fpz == FPZ_PLACE_WALL_L) target_dir = (map.dir + 3) % 4;
+                        else if (fpz == FPZ_PLACE_WALL_R) target_dir = (map.dir + 1) % 4;
+                        if (wall_brush_type != WALL_NONE) {
+                            history_push();
+                            uint8_t cur_w = get_cell_wall(&map.grid[map.cur_floor][map.cy][map.cx], target_dir);
+                            uint8_t next_w = wall_brush_type;
+                            bool cycled_brush = false;
+                            if (cur_w == wall_brush_type) {
+                                if (wall_brush_type == WALL_DOOR)             { next_w = WALL_SECRET;     cycled_brush = true; }
+                                else if (wall_brush_type == WALL_SECRET)      { next_w = WALL_DOOR;       cycled_brush = true; }
+                                else if (wall_brush_type == WALL_ONEWAY_POS)  { next_w = WALL_ONEWAY_NEG; cycled_brush = true; }
+                                else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
+                                else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
+                                else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
+                            }
+                            set_wall_edge(map.cur_floor, map.cx, map.cy, target_dir, next_w);
+                            if (!wall_brush_pinned) {
+                                reset_wall_brush_to_default();
+                            } else if (cycled_brush) {
+                                wall_brush_type = next_w;
+                            }
+                        } else {
+                            toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
+                        }
+                    }
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
                 open_other_menu(ev.button.x, ev.button.y);
                 return;
             }
