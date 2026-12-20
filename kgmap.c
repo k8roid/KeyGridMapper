@@ -8880,29 +8880,7 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             wmenu_item_press = false;
             wmenu_item_lp_fired = false;
-            if (fpal_press_active && !fpal_lp_fired && (SDL_GetTicks() - fpal_press_start) >= 450) {
-        if (fpal_press_idx >= 0 && fpal_press_idx < FLOOR_PAL_COUNT) {
-            FloorPalItem hit = FLOOR_PAL_ITEMS[fpal_press_idx];
-            if (hit.kind != FBRUSH_VISITED) {
-                set_floor_brush_mode(hit.kind, hit.tile, true);
-                needs_redraw = true;
-            }
-        }
-        fpal_lp_fired = true;
-        fpal_press_active = false;
-    }
-    if (wpal_press_active && !wpal_lp_fired && (SDL_GetTicks() - wpal_press_start) >= 450) {
-        if (wpal_press_idx >= 0 && wpal_press_idx < WALL_PAL_COUNT) {
-            uint8_t wt = WALL_PAL_ITEMS[wpal_press_idx];
-            if (wt != WALL_SOLID) {
-                set_wall_brush_mode(wt, true);
-                needs_redraw = true;
-            }
-        }
-        wpal_lp_fired = true;
-        wpal_press_active = false;
-    }
-    if (floor_press_active && !floor_longpress_fired) {
+            if (floor_press_active && !floor_longpress_fired) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
@@ -10541,6 +10519,28 @@ int main(int argc, char *argv[]) {
         SDL_Event ev;
         if (SDL_WaitEventTimeout(&ev, 50)) {
             process_event(&ev);
+        }
+        if (fpal_press_active && !fpal_lp_fired && (SDL_GetTicks() - fpal_press_start) >= 450) {
+            if (fpal_press_idx >= 0 && fpal_press_idx < FLOOR_PAL_COUNT) {
+                FloorPalItem hit = FLOOR_PAL_ITEMS[fpal_press_idx];
+                if (hit.kind != FBRUSH_VISITED) {
+                    set_floor_brush_mode(hit.kind, hit.tile, true);
+                    needs_redraw = true;
+                }
+            }
+            fpal_lp_fired = true;
+            fpal_press_active = false;
+        }
+        if (wpal_press_active && !wpal_lp_fired && (SDL_GetTicks() - wpal_press_start) >= 450) {
+            if (wpal_press_idx >= 0 && wpal_press_idx < WALL_PAL_COUNT) {
+                uint8_t wt = WALL_PAL_ITEMS[wpal_press_idx];
+                if (wt != WALL_SOLID) {
+                    set_wall_brush_mode(wt, true);
+                    needs_redraw = true;
+                }
+            }
+            wpal_lp_fired = true;
+            wpal_press_active = false;
         }
     if (floor_press_active && !floor_longpress_fired && !floor_menu_open) {
         if (SDL_GetTicks() - floor_press_start >= 450) {
