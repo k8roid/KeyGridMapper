@@ -2292,21 +2292,19 @@ static void process_event(SDL_Event *ev_ptr) {
             return;
         }
         if (floor_pal_resizing) {
-            int dx = ev.motion.x - pal_resize_start_x;
-            int dy = ev.motion.y - pal_resize_start_y;
-            float ns = pal_resize_start_scale + (float)(dx + dy) / 240.0f;
-            if (ns < 0.7f) ns = 0.7f;
-            if (ns > 2.0f) ns = 2.0f;
-            floor_pal_scale = ns;
+            floor_pal_w = ev.motion.x - pal_resize_start_x;
+            floor_pal_h = ev.motion.y - pal_resize_start_y;
+            if (floor_pal_w < 64) floor_pal_w = 64;
+            if (floor_pal_h < 80) floor_pal_h = 80;
+            needs_redraw = true;
             return;
         }
         if (wall_pal_resizing) {
-            int dx = ev.motion.x - pal_resize_start_x;
-            int dy = ev.motion.y - pal_resize_start_y;
-            float ns = pal_resize_start_scale + (float)(dx + dy) / 240.0f;
-            if (ns < 0.7f) ns = 0.7f;
-            if (ns > 2.0f) ns = 2.0f;
-            wall_pal_scale = ns;
+            wall_pal_w = ev.motion.x - pal_resize_start_x;
+            wall_pal_h = ev.motion.y - pal_resize_start_y;
+            if (wall_pal_w < 64) wall_pal_w = 64;
+            if (wall_pal_h < 80) wall_pal_h = 80;
+            needs_redraw = true;
             return;
         }
         if (floor_pal_dragging) {
@@ -2496,9 +2494,8 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, wall_pal_resize_rect)) {
                     wall_pal_resizing = true;
-                    pal_resize_start_x = ev.button.x;
-                    pal_resize_start_y = ev.button.y;
-                    pal_resize_start_scale = wall_pal_scale;
+                    pal_resize_start_x = ev.button.x - wall_pal_w;
+                    pal_resize_start_y = ev.button.y - wall_pal_h;
                     g_running = running;
                     return;
                 }
@@ -2550,9 +2547,8 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, floor_pal_resize_rect)) {
                     floor_pal_resizing = true;
-                    pal_resize_start_x = ev.button.x;
-                    pal_resize_start_y = ev.button.y;
-                    pal_resize_start_scale = floor_pal_scale;
+                    pal_resize_start_x = ev.button.x - floor_pal_w;
+                    pal_resize_start_y = ev.button.y - floor_pal_h;
                     g_running = running;
                     return;
                 }

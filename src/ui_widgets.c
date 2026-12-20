@@ -56,13 +56,13 @@ const char **get_other_menu_labels(void) {
         "やり直す",
         "床パレット",
         "壁パレット",
+        "2Dマップ別窓",
+        "3Dビュー別窓",
         "3D MOVE設定",
         "表示・視点",
         "階層・移動",
         "編集",
         "ファイル・データ",
-        "2Dマップ別窓",
-        "3Dビュー別窓",
         "マウス操作方法一覧"
     };
     static const char *labels_en[OMENU_COUNT] = {
@@ -70,6 +70,8 @@ const char **get_other_menu_labels(void) {
         "Redo",
         "Floor Palette",
         "Wall Palette",
+        "2D Map Window",
+        "3D View Window",
         "3D Move Config",
         "View",
         "Floor & Move",
@@ -256,6 +258,44 @@ bool floor_pal_dragging = false;
 int floor_pal_drag_ox = 0, floor_pal_drag_oy = 0;
 float floor_pal_scale = 1.0f;
 float wall_pal_scale = 1.0f;
+int floor_pal_w = 232, floor_pal_h = 200;
+int wall_pal_w = 180, wall_pal_h = 156;
+
+static void calc_best_pal_layout(int count, int area_w, int area_h, int *out_cols, int *out_rows, int *out_cell) {
+    if (area_w < 20) area_w = 20;
+    if (area_h < 20) area_h = 20;
+    int best_cols = 1, best_rows = count, best_cell = 20;
+    bool found_fit = false;
+    for (int c = 1; c <= count; c++) {
+        int r = (count + c - 1) / c;
+        int cw = area_w / c;
+        int ch = area_h / r;
+        int cell = (cw < ch) ? cw : ch;
+        if (cell >= 20) {
+            if (!found_fit || cell > best_cell) {
+                found_fit = true;
+                best_cell = cell;
+                best_cols = c;
+                best_rows = r;
+            }
+        }
+    }
+    /* どの列数でも cell>=20 で枠に収まらない場合、指定された高さ area_h に収まる最小の列数へ逃がす */
+    if (!found_fit) {
+        int max_rows = area_h / 20;
+        if (max_rows < 1) max_rows = 1;
+        best_cols = (count + max_rows - 1) / max_rows;
+        if (best_cols < 1) best_cols = 1;
+        if (best_cols > count) best_cols = count;
+        best_rows = (count + best_cols - 1) / best_cols;
+        best_cell = 20;
+    }
+    if (best_cell < 20) best_cell = 20;
+    if (best_cell > 72) best_cell = 72;
+    if (out_cols) *out_cols = best_cols;
+    if (out_rows) *out_rows = best_rows;
+    if (out_cell) *out_cell = best_cell;
+}
 bool floor_pal_resizing = false;
 bool wall_pal_resizing = false;
 int pal_resize_start_x = 0, pal_resize_start_y = 0;
@@ -311,16 +351,21 @@ const uint8_t WALL_PAL_ITEMS[] = {
 
 void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
                                int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
-    int cols = 6;
-    int cell = (int)(36.0f * floor_pal_scale);
-    if (cell < 24) cell = 24;
-    if (cell > 72) cell = 72;
     int pad = 8;
     int title_h = 24;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int rows = (FLOOR_PAL_COUNT + cols - 1) / cols;
-    int w = pad * 2 + cols * cell;
-    int h = title_h + pad + rows * cell + pad + info_h;
+    int min_w = pad * 2 + 48;
+    int min_h = title_h + pad + 24 + pad + info_h;
+    int w = floor_pal_w;
+    int h = floor_pal_h;
+    if (w < min_w) w = min_w;
+    if (h < min_h) h = min_h;
+    int cols, rows, cell;
+    calc_best_pal_layout(FLOOR_PAL_COUNT, w - pad * 2, h - title_h - pad * 2 - info_h, &cols, &rows, &cell);
+    int req_w = pad * 2 + cols * cell;
+    int req_h = title_h + pad * 2 + rows * cell + info_h;
+    if (w < req_w) w = req_w;
+    if (h < req_h) h = req_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (floor_pal_x + w > ww - 4) floor_pal_x = ww - w - 4;
@@ -338,16 +383,21 @@ void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_cl
 
 void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
                               int *out_cell, int *out_cols, int *out_gx, int *out_gy) {
-    int cols = 5;
-    int cell = (int)(44.0f * wall_pal_scale);
-    if (cell < 28) cell = 28;
-    if (cell > 88) cell = 88;
     int pad = 8;
     int title_h = 24;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int rows = (WALL_PAL_COUNT + cols - 1) / cols;
-    int w = pad * 2 + cols * cell;
-    int h = title_h + pad + rows * cell + pad + info_h;
+    int min_w = pad * 2 + 48;
+    int min_h = title_h + pad + 24 + pad + info_h;
+    int w = wall_pal_w;
+    int h = wall_pal_h;
+    if (w < min_w) w = min_w;
+    if (h < min_h) h = min_h;
+    int cols, rows, cell;
+    calc_best_pal_layout(WALL_PAL_COUNT, w - pad * 2, h - title_h - pad * 2 - info_h, &cols, &rows, &cell);
+    int req_w = pad * 2 + cols * cell;
+    int req_h = title_h + pad * 2 + rows * cell + info_h;
+    if (w < req_w) w = req_w;
+    if (h < req_h) h = req_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (wall_pal_x + w > ww - 4) wall_pal_x = ww - w - 4;

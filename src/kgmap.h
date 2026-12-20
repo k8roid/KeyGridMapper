@@ -441,13 +441,13 @@ enum {
     OMENU_REDO,
     OMENU_FLOOR_PAL,
     OMENU_WALL_PAL,
+    OMENU_DETACH_2D,
+    OMENU_DETACH_3D,
     OMENU_MOVE_PAD,
     OMENU_VIEW,
     OMENU_FLOOR,
     OMENU_EDIT,
     OMENU_FILE,
-    OMENU_DETACH_2D,
-    OMENU_DETACH_3D,
     OMENU_MOUSE_HELP,
     OMENU_COUNT
 };
@@ -648,6 +648,8 @@ int get_floor_sub_count(int main_idx);
 /* パレット拡大縮小 & 2D/3D 別ウィンドウ化 */
 extern float floor_pal_scale;
 extern float wall_pal_scale;
+extern int floor_pal_w, floor_pal_h;
+extern int wall_pal_w, wall_pal_h;
 extern bool floor_pal_resizing;
 extern bool wall_pal_resizing;
 extern int pal_resize_start_x, pal_resize_start_y;
