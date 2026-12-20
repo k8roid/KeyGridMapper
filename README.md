@@ -204,3 +204,20 @@ emcc -O1 kgmap.c -o index.html \
 
 - **Source Code (`kgmap.c`, `tile_icons.h`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
 - **Bundled Font (`font.ttf`)**: Custom version based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with vertical/position adjustments to prevent descender clipping such as `g`, plus small-size hinting adjustments on `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt). / SOROEMONO（JetBrains Mono と BIZ UDGothic を組み合わせたフォント）をベースに、`g` などの下部が切れないよう表示位置を調整し、`U+5143`（「元」）に小サイズ向けヒンティング調整を加えたカスタム版（SIL Open Font License 1.1）。
+## モジュール構成 (`src/`)
+
+- `src/kgmap.h`: 共有型・定数・グローバル状態・関数宣言
+- `src/tile_icons.h`: タイル用ドット絵データ
+- `src/kgmap.c`: マップ操作・履歴・イベント処理・`main`
+- `src/io_file.c`: 保存・読込・設定・複数ダンジョン操作・Web 連携
+- `src/ui_widgets.c`: ボタン管理・パレット・メニュー・MOVE パッド
+- `src/render_common.c`: フォント・テキスト・スプライト・2D 補助描画
+- `src/render_main.c`: 全体レイアウト・2D グリッド・モーダル描画
+- `src/render_3d.c`: 主観 3D ダンジョン描画
+- `src/export_png.c`: PNG エンコード・フロア出力
+
+## ビルド方法
+
+- Windows (MSYS2 UCRT64): `make clean && make`（`kgmap.exe` を生成、`build/` は `.gitignore` 対象）
+- Linux / Pomera DM250 (armhf): `make`
+- WebAssembly (Emscripten): `./update.sh "<commit message>"` で `docs/` へ出力し、変更ファイルをステージして反映
