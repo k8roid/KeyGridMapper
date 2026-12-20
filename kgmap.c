@@ -588,6 +588,22 @@ enum {
 };
 static int floor_brush_kind = FBRUSH_VISITED;
 static uint8_t floor_brush_tile = TILE_NONE;
+static bool floor_brush_pinned = false;
+static bool wall_brush_pinned = false;
+
+static bool fpal_press_active = false;
+static bool fpal_lp_fired = false;
+static Uint32 fpal_press_start = 0;
+static int fpal_press_idx = -1;
+static Uint32 last_fpal_click_tick = 0;
+static int last_fpal_click_idx = -1;
+
+static bool wpal_press_active = false;
+static bool wpal_lp_fired = false;
+static Uint32 wpal_press_start = 0;
+static int wpal_press_idx = -1;
+static Uint32 last_wpal_click_tick = 0;
+static int last_wpal_click_idx = -1;
 
 static bool floor_menu_open = false;
 static int floor_menu_x = 0, floor_menu_y = 0;
@@ -884,13 +900,32 @@ static const char *get_floor_brush_label(int kind, uint8_t tile) {
     return (ui_lang == LANG_JA) ? "なし" : "None";
 }
 
-static void set_floor_brush_pinned(int kind, uint8_t tile) {
+static void set_floor_brush_mode(int kind, uint8_t tile, bool pinned) {
+    if (kind == FBRUSH_VISITED || kind == FBRUSH_MOVE) pinned = false;
     floor_brush_kind = kind;
     floor_brush_tile = tile;
-    snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "床パレットを「%s」に設定しました"
-                                : "Floor palette set to: %s",
-             get_floor_brush_label(kind, tile));
+    floor_brush_pinned = pinned;
+    if (pinned) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "床パレットを「%s」に固定しました"
+                                    : "Floor palette pinned to: %s",
+                 get_floor_brush_label(kind, tile));
+    } else {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "床パレットを「%s」に設定しました"
+                                    : "Floor palette set to: %s",
+                 get_floor_brush_label(kind, tile));
+    }
+}
+
+static void set_floor_brush_pinned(int kind, uint8_t tile) {
+    set_floor_brush_mode(kind, tile, true);
+}
+
+static void reset_floor_brush_to_default(void) {
+    floor_brush_pinned = false;
+    floor_brush_kind = fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE;
+    floor_brush_tile = TILE_NONE;
 }
 
 static void commit_floor_menu_selection(int main_idx, int sub_idx, bool pin_brush) {
@@ -981,12 +1016,33 @@ static const char *get_wall_brush_label(uint8_t wtype) {
     }
 }
 
-static void set_wall_brush_pinned(uint8_t wtype) {
+static void set_wall_brush_mode(uint8_t wtype, bool pinned) {
+    if (wtype == WALL_NONE || wtype == WALL_SOLID) {
+        wtype = WALL_NONE;
+        pinned = false;
+    }
     wall_brush_type = wtype;
-    snprintf(status_msg, sizeof(status_msg),
-             ui_lang == LANG_JA ? "壁パレットを「%s」に設定しました"
-                                : "Wall palette set to: %s",
-             get_wall_brush_label(wtype));
+    wall_brush_pinned = pinned;
+    if (pinned) {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "壁パレットを「%s」に固定しました"
+                                    : "Wall palette pinned to: %s",
+                 get_wall_brush_label(wtype));
+    } else {
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "壁パレットを「%s」に設定しました"
+                                    : "Wall palette set to: %s",
+                 get_wall_brush_label(wtype));
+    }
+}
+
+static void set_wall_brush_pinned(uint8_t wtype) {
+    set_wall_brush_mode(wtype, true);
+}
+
+static void reset_wall_brush_to_default(void) {
+    wall_brush_pinned = false;
+    wall_brush_type = WALL_NONE;
 }
 
 static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py) {
@@ -5485,7 +5541,15 @@ static void draw_floor_palette(SDL_Renderer *ren) {
         }
 
         if (is_sel) {
-            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_Color sel_c = (floor_brush_pinned && it.kind != FBRUSH_VISITED)
+                ? th->accent_red : th->accent_yellow;
+            if (floor_brush_pinned && it.kind != FBRUSH_VISITED) {
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 55);
+                SDL_RenderFillRect(ren, &ir);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            }
+            SDL_SetRenderDrawColor(ren, sel_c.r, sel_c.g, sel_c.b, 255);
             SDL_RenderDrawRect(ren, &ir);
             SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
             SDL_RenderDrawRect(ren, &ir2);
@@ -5562,7 +5626,15 @@ static void draw_wall_palette(SDL_Renderer *ren) {
         draw_wall_segment(ren, wx1, wy, wx2, wy, wt, true, cell - 8);
 
         if (is_sel) {
-            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_Color sel_c = (wall_brush_pinned && wt != WALL_SOLID)
+                ? th->accent_red : th->accent_yellow;
+            if (wall_brush_pinned && wt != WALL_SOLID) {
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(ren, th->accent_red.r, th->accent_red.g, th->accent_red.b, 55);
+                SDL_RenderFillRect(ren, &ir);
+                SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+            }
+            SDL_SetRenderDrawColor(ren, sel_c.r, sel_c.g, sel_c.b, 255);
             SDL_RenderDrawRect(ren, &ir);
             SDL_Rect ir2 = { ix + 2, iy + 2, cell - 4, cell - 4 };
             SDL_RenderDrawRect(ren, &ir2);
@@ -8312,6 +8384,32 @@ static void process_event(SDL_Event *ev_ptr) {
                 g_running = running;
                 return;
             }
+            if (wall_palette_open) {
+                int wi = hit_wall_palette_item(ev.button.x, ev.button.y);
+                if (wi >= 0) {
+                    uint8_t wt = WALL_PAL_ITEMS[wi];
+                    if (wt != WALL_SOLID) {
+                        set_wall_brush_mode(wt, true);
+                    } else {
+                        set_wall_brush_mode(WALL_NONE, false);
+                    }
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+            }
+            if (floor_palette_open) {
+                int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
+                if (fi >= 0) {
+                    FloorPalItem hit = FLOOR_PAL_ITEMS[fi];
+                    if (hit.kind != FBRUSH_VISITED) {
+                        set_floor_brush_mode(hit.kind, hit.tile, true);
+                        needs_redraw = true;
+                    }
+                    g_running = running;
+                    return;
+                }
+            }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
                 clear_floor_only(map.cur_floor, hover_x, hover_y);
@@ -8384,13 +8482,24 @@ static void process_event(SDL_Event *ev_ptr) {
                     int wi = hit_wall_palette_item(ev.button.x, ev.button.y);
                     if (wi >= 0) {
                         uint8_t wt = WALL_PAL_ITEMS[wi];
+                        Uint32 now = SDL_GetTicks();
                         if (wt == WALL_SOLID) {
-                            wall_brush_type = WALL_NONE;
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "壁パレットを「通常壁ON / 各種壁OFF」に設定しました"
-                                                        : "Wall palette set to: Solid / Clear");
+                            set_wall_brush_mode(WALL_NONE, false);
+                            last_wpal_click_tick = 0;
+                            wpal_press_active = false;
+                        } else if (wi == last_wpal_click_idx && (now - last_wpal_click_tick) <= 350) {
+                            set_wall_brush_mode(wt, true);
+                            last_wpal_click_tick = 0;
+                            wpal_press_active = false;
+                            wpal_lp_fired = true;
                         } else {
-                            set_wall_brush_pinned(wt);
+                            set_wall_brush_mode(wt, false);
+                            last_wpal_click_tick = now;
+                            last_wpal_click_idx = wi;
+                            wpal_press_active = true;
+                            wpal_lp_fired = false;
+                            wpal_press_start = now;
+                            wpal_press_idx = wi;
                         }
                         needs_redraw = true;
                     }
@@ -8419,15 +8528,29 @@ static void process_event(SDL_Event *ev_ptr) {
                     int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
                     if (fi >= 0) {
                         FloorPalItem hit = FLOOR_PAL_ITEMS[fi];
+                        Uint32 now = SDL_GetTicks();
                         if (hit.kind == FBRUSH_VISITED) {
                             if (floor_brush_kind == FBRUSH_VISITED || floor_brush_kind == FBRUSH_MOVE) {
                                 toggle_autovisit_and_sync_brush();
                             } else {
                                 int target_kind = fp_autovisit ? FBRUSH_VISITED : FBRUSH_MOVE;
-                                set_floor_brush_pinned(target_kind, TILE_NONE);
+                                set_floor_brush_mode(target_kind, TILE_NONE, false);
                             }
+                            last_fpal_click_tick = 0;
+                            fpal_press_active = false;
+                        } else if (fi == last_fpal_click_idx && (now - last_fpal_click_tick) <= 350) {
+                            set_floor_brush_mode(hit.kind, hit.tile, true);
+                            last_fpal_click_tick = 0;
+                            fpal_press_active = false;
+                            fpal_lp_fired = true;
                         } else {
-                            set_floor_brush_pinned(hit.kind, hit.tile);
+                            set_floor_brush_mode(hit.kind, hit.tile, false);
+                            last_fpal_click_tick = now;
+                            last_fpal_click_idx = fi;
+                            fpal_press_active = true;
+                            fpal_lp_fired = false;
+                            fpal_press_start = now;
+                            fpal_press_idx = fi;
                         }
                         needs_redraw = true;
                     }
@@ -8721,6 +8844,8 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
+            fpal_press_active = false;
+            wpal_press_active = false;
             if (floor_pal_dragging || wall_pal_dragging || move_pad_dragging) {
                 floor_pal_dragging = false;
                 wall_pal_dragging = false;
@@ -8755,12 +8880,39 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             wmenu_item_press = false;
             wmenu_item_lp_fired = false;
-            if (floor_press_active && !floor_longpress_fired) {
+            if (fpal_press_active && !fpal_lp_fired && (SDL_GetTicks() - fpal_press_start) >= 450) {
+        if (fpal_press_idx >= 0 && fpal_press_idx < FLOOR_PAL_COUNT) {
+            FloorPalItem hit = FLOOR_PAL_ITEMS[fpal_press_idx];
+            if (hit.kind != FBRUSH_VISITED) {
+                set_floor_brush_mode(hit.kind, hit.tile, true);
+                needs_redraw = true;
+            }
+        }
+        fpal_lp_fired = true;
+        fpal_press_active = false;
+    }
+    if (wpal_press_active && !wpal_lp_fired && (SDL_GetTicks() - wpal_press_start) >= 450) {
+        if (wpal_press_idx >= 0 && wpal_press_idx < WALL_PAL_COUNT) {
+            uint8_t wt = WALL_PAL_ITEMS[wpal_press_idx];
+            if (wt != WALL_SOLID) {
+                set_wall_brush_mode(wt, true);
+                needs_redraw = true;
+            }
+        }
+        wpal_lp_fired = true;
+        wpal_press_active = false;
+    }
+    if (floor_press_active && !floor_longpress_fired) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
                     int prev_undo_pos = undo_pos;
                     apply_floor_action_at(map.cur_floor, hover_x, hover_y, floor_brush_kind, floor_brush_tile);
+                    if (!floor_brush_pinned &&
+                        floor_brush_kind != FBRUSH_VISITED &&
+                        floor_brush_kind != FBRUSH_MOVE) {
+                        reset_floor_brush_to_default();
+                    }
                     last_click_modified_floor = (undo_pos != prev_undo_pos);
                     last_click_modified_wall = false;
                 }
@@ -8787,7 +8939,9 @@ static void process_event(SDL_Event *ev_ptr) {
                             else                                          { next_w = wall_brush_type; }
                         }
                         set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, next_w);
-                        if (cycled_brush) {
+                        if (!wall_brush_pinned) {
+                            reset_wall_brush_to_default();
+                        } else if (cycled_brush) {
                             wall_brush_type = next_w;
                             snprintf(status_msg, sizeof(status_msg),
                                      ui_lang == LANG_JA ? "壁パレットを「%s」に切替しました"
