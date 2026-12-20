@@ -8877,8 +8877,12 @@ static void process_event(SDL_Event *ev_ptr) {
                     if (fpz == FPZ_MOVE_FWD) {
                         step_forward(1);
                     } else if (fpz == FPZ_MOVE_BACK) {
-                        if (fp_down_turns) map.dir = (map.dir + 2) % 4;
-                        else step_forward(-1);
+                        if (fp_down_turns) {
+                            map.dir = (map.dir + 2) % 4;
+                        } else {
+                            map.dir = (map.dir + 2) % 4;
+                            step_forward(1);
+                        }
                     } else if (fpz == FPZ_TURN_L) {
                         map.dir = (map.dir + 3) % 4;
                     } else if (fpz == FPZ_TURN_R) {
