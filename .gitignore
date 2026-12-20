@@ -27,3 +27,4 @@ kgmap_dir.cfg
 
 # Windows ランタイム DLL
 *.dll
+build/

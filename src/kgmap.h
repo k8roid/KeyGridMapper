@@ -1,0 +1,335 @@
+#ifndef KGMAP_H
+#define KGMAP_H
+
+#if __has_include(<SDL2/SDL.h>)
+  #include <SDL2/SDL.h>
+  #include <SDL2/SDL_ttf.h>
+#else
+  #include "SDL.h"
+  #include "SDL_ttf.h"
+#endif
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <ctype.h>
+
+#ifdef __EMSCRIPTEN__
+  #include <emscripten.h>
+  #include <emscripten/html5.h>
+#endif
+
+#ifndef EMSCRIPTEN_KEEPALIVE
+  #define EMSCRIPTEN_KEEPALIVE
+#endif
+
+#ifdef _WIN32
+  #include <windows.h>
+#else
+  #include <dirent.h>
+  #include <unistd.h>
+#endif
+
+#define APP_TITLE "KeyGridMapper"
+#define DEFAULT_FILENAME "default.kgm"
+#define FILE_MAGIC "KEYGRIDMAPPER_TXT"
+
+#define MAX_SIZE 24
+#define MAX_FLOORS 20
+#define MEMO_LEN 128
+#define DUNGEON_NAME_LEN 128
+#define MAX_HISTORY 64
+#define MAX_FILE_LIST 128
+#define DEFAULT_WIN_W 1024
+#define DEFAULT_WIN_H 600
+
+/* 言語設定 */
+enum { LANG_EN = 0, LANG_JA = 1 };
+
+/* 視点モード */
+enum { MODE_OVERVIEW = 0, MODE_FIRSTPERSON = 1 };
+
+/* カラーテーマ種別 (7キーで循環切替) */
+enum {
+    THEME_DARK = 0,
+    THEME_LIGHT,
+    THEME_SEPIA,
+    THEME_GREEN_CRT,
+    THEME_HIGH_CONTRAST,
+    THEME_MAX
+};
+
+/* プレイヤー向き (時計回り: 0=北, 1=東, 2=南, 3=西) */
+enum {
+    DIR_N = 0,
+    DIR_E = 1,
+    DIR_S = 2,
+    DIR_W = 3
+};
+
+/* テキスト入力・確認モード種別 */
+enum {
+    INPUT_NONE = 0,
+    INPUT_MEMO,
+    INPUT_DUNGEON_NAME,
+    INPUT_SAVE_AS,
+    INPUT_LOAD_AS,
+    INPUT_CONFIRM_RESET,
+    INPUT_CONFIRM_RESET_CUR_MAP,
+    INPUT_CONFIRM_RESET_CUR_VISITED,
+    INPUT_CONFIRM_RESET_MAP,
+    INPUT_CONFIRM_RESET_VISITED,
+    INPUT_CONFIRM_QUIT,
+    INPUT_SELECT_SIZE,
+    INPUT_CONFIRM_WARP,
+    INPUT_CONFIRM_TP,
+    INPUT_CONFIRM_LOCKED,
+    INPUT_DUNGEON_MENU,
+    INPUT_CHANGE_DIR,
+    INPUT_CONFIRM_DELETE_DUNGEON,
+    INPUT_CONFIRM_DELETE_FILE,
+    INPUT_RENAME_FILE
+};
+
+/* 壁種別:
+ * 0=なし, 1=通常壁, 2=扉, 3=隠し扉,
+ * 4=一方通行A(北/東へ通過可), 5=一方通行B(南/西へ通過可), 6=鉄格子
+ */
+enum {
+    WALL_NONE = 0,
+    WALL_SOLID,
+    WALL_DOOR,
+    WALL_SECRET,
+    WALL_ONEWAY_POS,
+    WALL_ONEWAY_NEG,
+    WALL_GRATE,
+    WALL_BARRED_POS,
+    WALL_BARRED_NEG,
+    WALL_LOCKED,
+    WALL_MAX
+};
+
+/* 2タッチ配置待機中の種別 */
+enum {
+    PENDING_NONE = 0,
+    PENDING_DOOR,       /* d -> 矢印 (扉 / 隠し扉循環) */
+    PENDING_ONEWAY,     /* o -> 矢印 (一方通行 / 反転) */
+    PENDING_GRATE,      /* i -> 矢印 */
+    PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
+    PENDING_BARRED,     /* b -> 矢印 (閂扉) */
+    PENDING_LOCKED,     /* l -> 矢印 (鍵付き扉) */
+    PENDING_MAX
+};
+
+/* 床・イベント種別 (既存ID 0..11 は互換性維持) */
+enum {
+    TILE_NONE = 0,
+    TILE_STAIR_UP,   /* f: 上り階段 */
+    TILE_STAIR_DN,   /* f: 下り階段 */
+    TILE_ELEVATOR,   /* f: エレベーター */
+    TILE_WARP,       /* w: ワープ */
+    TILE_DARK,       /* z: ダークゾーン */
+    TILE_SPINNER,    /* s: 回転床 */
+    TILE_PIT,        /* p: ピット */
+    TILE_ANTIMAGIC,  /* a: 魔法禁止 */
+    TILE_SWITCH,     /* s: スイッチ */
+    TILE_EVENT,      /* e: イベント */
+    TILE_MSG,        /* m: メッセージ床 */
+    TILE_CHUTE,      /* p: シュート */
+    TILE_ENEMY,      /* e: 玄室 */
+    TILE_CONV_N,     /* c + ↑: コンベア(北) */
+    TILE_CONV_E,     /* c + →: コンベア(東) */
+    TILE_CONV_S,     /* c + ↓: コンベア(南) */
+    TILE_CONV_W,     /* c + ←: コンベア(西) */
+    TILE_ROCK,       /* r: 石 (Rock) */
+    TILE_MAX
+};
+
+typedef struct {
+    uint8_t n, s, w, e;
+    uint8_t tile;
+    uint8_t visited;    /* 0=未踏破, 1=踏破済み (Spaceキーで背景色切替) */
+    char memo[MEMO_LEN];
+} Cell;
+
+/* ワープ先座標 (Cell・memoから独立した領域に保持) */
+typedef struct {
+    uint8_t active;
+    uint8_t dest_x;
+    uint8_t dest_y;
+} WarpDest;
+
+typedef struct {
+    char dungeon_name[DUNGEON_NAME_LEN];
+    int size;           /* 16, 20, 24 */
+    int cur_floor;      /* 0..MAX_FLOORS-1 */
+    int cx, cy;         /* 左下原点 (0..size-1) */
+    int dir;            /* 0=N, 1=E, 2=S, 3=W */
+    Cell grid[MAX_FLOORS][MAX_SIZE][MAX_SIZE];
+    WarpDest warps[MAX_FLOORS][MAX_SIZE][MAX_SIZE];
+} MapData;
+
+typedef struct {
+    char base_name[128];
+    char dungeon_name[DUNGEON_NAME_LEN];
+} FileListItem;
+
+typedef struct {
+    Uint8 r, g, b;
+} RgbColor;
+
+typedef struct {
+    const char *name_ja;
+    const char *name_en;
+    SDL_Color bg;
+    SDL_Color grid_line;
+    SDL_Color cell_visited;
+    SDL_Color cell_dark;
+    SDL_Color box_bg;
+    SDL_Color box_border;
+    SDL_Color list_sel_bg;
+    SDL_Color text_main;
+    SDL_Color text_sub;
+    SDL_Color text_dim;
+    SDL_Color accent_cyan;
+    SDL_Color accent_yellow;
+    SDL_Color accent_green;
+    SDL_Color accent_orange;
+    SDL_Color accent_red;
+    SDL_Color wall_solid;
+    SDL_Color wall_door;
+    SDL_Color wall_secret;
+    SDL_Color wall_oneway;
+    SDL_Color wall_grate;
+    SDL_Color fp_sky_far;
+    SDL_Color fp_sky_near;
+    SDL_Color fp_floor_far;
+    SDL_Color fp_floor_near;
+    SDL_Color fp_wall_base;
+    SDL_Color fp_wall_edge;
+    SDL_Color fp_wall_seam;
+} ThemePalette;
+
+enum {
+    FP_DOWN_STRAFE_BACK = 0, /* 前方を向いたまま後退 */
+    FP_DOWN_TURN_BACK   = 1, /* 後ろを振り返って後退 */
+    FP_DOWN_TURN_ONLY   = 2, /* その場で後ろを向く（反転） */
+    FP_DOWN_MODE_COUNT  = 3
+};
+
+enum {
+    FPZ_NONE = 0,
+    FPZ_MOVE_FWD,
+    FPZ_MOVE_BACK,
+    FPZ_TURN_L,
+    FPZ_TURN_R,
+    FPZ_PLACE_FLOOR,
+    FPZ_PLACE_WALL_F,
+    FPZ_PLACE_WALL_L,
+    FPZ_PLACE_WALL_R
+};
+
+enum {
+    MPAD_NOCLIP = 0,
+    MPAD_AUTOVISIT,
+    MPAD_DOWN_MODE,
+    MPAD_COUNT
+};
+/* render_first_person_view 内のオーバーレイ描画用エイリアス */
+enum {
+    MPAD_FWD = 100,
+    MPAD_BACK = 101,
+    MPAD_TURN_L = 102,
+    MPAD_TURN_R = 103,
+    MPAD_TURN_180 = 104,
+    MPAD_STRAFE_L = 105,
+    MPAD_STRAFE_R = 106,
+    MPAD_STRAFE_B = 107
+};
+
+#define TILE_SPR_16 35
+#define TILE_SPR_20 28
+#define TILE_SPR_24 23
+#define TILE_SPR_MAX 40
+
+typedef struct {
+    bool active;
+    uint8_t px16[TILE_SPR_16][TILE_SPR_16]; /* 0:透明, 1..216:Webセーフカラー */
+    uint8_t px20[TILE_SPR_20][TILE_SPR_20];
+    uint8_t px24[TILE_SPR_24][TILE_SPR_24];
+} TileIconDef;
+
+static inline RgbColor websafe_color(uint8_t idx) {
+    if (idx == 0 || idx > 216) {
+        RgbColor z = {0, 0, 0};
+        return z;
+    }
+    int k = (int)idx - 1;
+    RgbColor c = {
+        (uint8_t)((k / 36) * 51),
+        (uint8_t)(((k / 6) % 6) * 51),
+        (uint8_t)((k % 6) * 51)
+    };
+    return c;
+}
+
+
+/* 共有ステート (定義: src/kgmap.c) */
+extern MapData map;
+extern TTF_Font *font_xs;
+extern TTF_Font *font_sm;
+extern TTF_Font *font_md;
+extern int loaded_font_base;
+extern int ui_lang;
+extern int view_mode;
+extern bool fp_noclip;
+extern bool fp_autovisit;
+extern int fp_down_mode;
+extern bool tp_mode;
+extern bool warp_select_mode;
+extern char current_file[512];
+extern char status_msg[256];
+extern int input_mode;
+extern SDL_Rect last_fp_frame0;
+extern SDL_Rect last_fp_frame1;
+extern int fp_hover_zone;
+extern int fp_drag_flash_zone;
+extern Uint32 fp_drag_flash_until;
+extern bool other_menu_open;
+extern bool mouse_help_open;
+extern bool wall_menu_open;
+extern bool floor_menu_open;
+extern const char *DIR_CHARS;
+extern const char *DIR_NAMES_JA[4];
+extern const char *DIR_NAMES_EN[4];
+
+/* 共有関数プロトタイプ (定義: src/kgmap.c) */
+const ThemePalette *cur_theme(void);
+int calc_shortest_delta(int from, int to, int sz);
+int get_conveyor_dir(uint8_t tile);
+bool has_valid_warp_dest(int f, int x, int y);
+const TileIconDef *get_tile_icon(uint8_t tile);
+uint8_t sample_icon_pixel(const TileIconDef *icon, int spr_n, int rot, int r, int c);
+void draw_tile_sprite_direct(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile);
+void extract_display_name(const char *filepath, char *out, size_t out_sz);
+void get_save_dir(char *out_dir, size_t out_sz);
+uint8_t get_cell_wall(const Cell *c, int abs_dir);
+TTF_Font *get_shrunk_font_cached(int ptsize);
+void draw_text(SDL_Renderer *ren, TTF_Font *f, const char *str, int x, int y, SDL_Color col);
+void draw_text_centered(SDL_Renderer *ren, TTF_Font *f, const char *str,
+                        int bx, int by, int bw, int bh, SDL_Color col);
+void draw_arrow_triangle(SDL_Renderer *ren, int mx, int my, char dir, int sz);
+void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_t type, bool horiz, int cell_px);
+void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col);
+
+#ifdef __EMSCRIPTEN__
+void web_trigger_binary_export(const char *path_ptr, const char *filename_ptr, const char *mime_ptr);
+#endif
+
+/* 分割モジュール公開関数 */
+void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh);
+void export_floor_png(void);
+
+#endif /* KGMAP_H */
