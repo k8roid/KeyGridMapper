@@ -9005,6 +9005,7 @@ static void process_event(SDL_Event *ev_ptr) {
             if (hover_kind == HOVER_NONE && input_mode == INPUT_NONE) {
                 int fpz = hit_fp_zone(ev.button.x, ev.button.y);
                 if (fpz != FPZ_NONE) {
+                    fp_hover_zone = fpz;
                     fp_press_active = true;
                     fp_press_zone = fpz;
                     fp_press_x = ev.button.x;
@@ -9107,6 +9108,9 @@ static void process_event(SDL_Event *ev_ptr) {
                     } else {
                         act_zone = (dx < 0) ? FPZ_TURN_L : FPZ_TURN_R;
                     }
+                } else {
+                    int rel_zone = hit_fp_zone(ev.button.x, ev.button.y);
+                    if (rel_zone != FPZ_NONE) act_zone = rel_zone;
                 }
                 fp_press_active = false;
                 fp_press_zone = FPZ_NONE;
