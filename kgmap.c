@@ -10410,7 +10410,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     }
                     case SDLK_x:
-                        if (!ctrl && !shift && view_mode == MODE_FIRSTPERSON) {
+                        if (!ctrl && !shift) {
                             fp_down_turns = !fp_down_turns;
 #ifdef __EMSCRIPTEN__
                             save_web_prefs();
@@ -10418,11 +10418,9 @@ static void process_event(SDL_Event *ev_ptr) {
                             save_dir_config();
 #endif
                             snprintf(status_msg, sizeof(status_msg),
-                                     fp_down_turns
-                                         ? (ui_lang == LANG_JA ? "↓キー動作: 後ろを向く (Ctrl+↓で後退)"
-                                                               : "Down key: Turn 180 (Ctrl+Down: Back)")
-                                         : (ui_lang == LANG_JA ? "↓キー動作: 後退 (Ctrl+↓で後ろを向く)"
-                                                               : "Down key: Step Back (Ctrl+Down: Turn 180)"));
+                                     ui_lang == LANG_JA
+                                         ? (fp_down_turns ? "↓動作: 後ろを向く（反転）" : "↓動作: 振り返って後退")
+                                         : (fp_down_turns ? "Down mode: Turn 180" : "Down mode: Turn & Back"));
                         }
                         break;
                     case SDLK_DOWN: {
