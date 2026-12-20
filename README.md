@@ -54,6 +54,8 @@ gcc -O2 -finput-charset=UTF-8 -fexec-charset=UTF-8 kgmap.c -o kgmap $(sdl2-confi
 ./kgmap dungeon1.kgm
 ```
 
+> **Pomera DM250 実行時の自動調整:** デバイスツリーまたはホスト名から Pomera 環境を検出すると、動作の軽量化および誤入力防止のため、マウス操作の無効化・マウスカーソルの非表示・`Shift` 押下中の `Esc` 無視（高速な `Shift`+矢印入力時の誤発生対策）が自動で有効になります。一時的にマウス操作を有効化したい場合は `KGMAP_NO_MOUSE=0 ./kgmap` で起動してください。
+
 **X11（Xfce 等）のアプリケーションメニューへ登録する場合:**
 メニューから直接起動する場合でも同梱の `font.ttf` や保存データを正しく参照できるよう、`Path` にビルドしたディレクトリを指定した `.desktop` ファイルを作成します（以下は `~/src/KeyGridMapper` に配置した例です）。
 
