@@ -307,7 +307,13 @@ static int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
 static bool fp_show_help = true;           /* 主観モード中に3で操作キー表示トグル */
 static bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 static bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
-static bool fp_down_turns = false;          /* 主観モード中にxで↓動作切替 (false:後退, true:後ろを向く) */
+enum {
+    FP_DOWN_STRAFE_BACK = 0, /* 前方を向いたまま後退 */
+    FP_DOWN_TURN_BACK   = 1, /* 後ろを振り返って後退 */
+    FP_DOWN_TURN_ONLY   = 2, /* その場で後ろを向く（反転） */
+    FP_DOWN_MODE_COUNT  = 3
+};
+static int fp_down_mode = FP_DOWN_STRAFE_BACK; /* xで↓動作を3種循環切替 */
 static int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 static bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 static int tp_orig_f = 0;
@@ -1279,11 +1285,11 @@ static void save_web_prefs(void) {
                 ui_theme: $1,
                 header_top_pad: $2,
                 last_file: UTF8ToString($3),
-                fp_down_turns: $4 ? 1 : 0,
+                fp_down_mode: $4,
                 fp_3d_view: $5 ? 1 : 0
             }));
         } catch (e) {}
-    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_turns ? 1 : 0, !fp_show_help ? 1 : 0);
+    }, ui_lang, ui_theme, header_top_pad, current_file, fp_down_mode, !fp_show_help ? 1 : 0);
 }
 
 static void load_web_last_file(void) {
@@ -1348,14 +1354,16 @@ static void load_web_prefs(void) {
         header_top_pad = loaded_pad;
         apply_web_header_pad();
     }
-    int loaded_down_turns = EM_ASM_INT({
+    int loaded_down_mode = EM_ASM_INT({
         try {
             var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}');
-            return (typeof p.fp_down_turns === 'number') ? p.fp_down_turns : -1;
+            if (typeof p.fp_down_mode === 'number') return p.fp_down_mode;
+            if (typeof p.fp_down_turns === 'number') return p.fp_down_turns ? 2 : 0;
+            return -1;
         } catch (e) { return -1; }
     });
-    if (loaded_down_turns == 0 || loaded_down_turns == 1) {
-        fp_down_turns = (loaded_down_turns == 1);
+    if (loaded_down_mode >= 0 && loaded_down_mode < FP_DOWN_MODE_COUNT) {
+        fp_down_mode = loaded_down_mode;
     }
     int loaded_3d = EM_ASM_INT({
         try {
@@ -1940,7 +1948,7 @@ static void save_dir_config(void) {
     fprintf(fp, "%s\n", last_used_file);
     fprintf(fp, "THEME=%d\n", ui_theme);
     fprintf(fp, "LANG=%d\n", ui_lang);
-    fprintf(fp, "FP_DOWN_TURNS=%d\n", fp_down_turns ? 1 : 0);
+    fprintf(fp, "FP_DOWN_MODE=%d\n", fp_down_mode);
     fprintf(fp, "FP_3D_VIEW=%d\n", !fp_show_help ? 1 : 0);
     fclose(fp);
 }
@@ -1967,8 +1975,10 @@ static void load_dir_config(void) {
             if (v >= 0 && v < THEME_MAX) ui_theme = v;
         } else if (sscanf(line, "LANG=%d", &v) == 1) {
             if (v == LANG_EN || v == LANG_JA) ui_lang = v;
+        } else if (sscanf(line, "FP_DOWN_MODE=%d", &v) == 1) {
+            if (v >= 0 && v < FP_DOWN_MODE_COUNT) fp_down_mode = v;
         } else if (sscanf(line, "FP_DOWN_TURNS=%d", &v) == 1) {
-            fp_down_turns = (v != 0);
+            fp_down_mode = (v != 0) ? FP_DOWN_TURN_ONLY : FP_DOWN_STRAFE_BACK;
         } else if (sscanf(line, "FP_3D_VIEW=%d", &v) == 1) {
             fp_show_help = (v == 0);
         } else if (line_idx == 0) {
@@ -4871,9 +4881,11 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
         const char *visit_lbl = fp_autovisit
             ? (ui_lang == LANG_JA ? "自動踏破:ON" : "AutoVisit:ON")
             : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
-        const char *down_lbl = fp_down_turns
-            ? (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180")
-            : (ui_lang == LANG_JA ? "↓:後退" : "Dn:Back");
+        const char *down_lbl = (fp_down_mode == FP_DOWN_STRAFE_BACK)
+            ? (ui_lang == LANG_JA ? "↓:後退(維持)" : "Dn:Back")
+            : ((fp_down_mode == FP_DOWN_TURN_BACK)
+                ? (ui_lang == LANG_JA ? "↓:反転後退" : "Dn:Turn&Back")
+                : (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180"));
         snprintf(compass, sizeof(compass), "[%c] %s | %s | %s | %s",
                  DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
                  clip_lbl, visit_lbl, down_lbl);
@@ -4903,8 +4915,16 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
             } else if (fp_hover_zone == FPZ_MOVE_BACK) {
                 btn_r.x = vx + vw / 2 - 22;
                 btn_r.y = vy + vh - bot_h - 50;
-                icon_id = fp_down_turns ? MPAD_TURN_180 : MPAD_BACK;
-                ic = fp_down_turns ? th->accent_green : th->accent_orange;
+                if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+                    icon_id = MPAD_STRAFE_B;
+                    ic = th->accent_cyan;
+                } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
+                    icon_id = MPAD_BACK;
+                    ic = th->accent_orange;
+                } else {
+                    icon_id = MPAD_TURN_180;
+                    ic = th->accent_green;
+                }
             } else if (fp_hover_zone == FPZ_TURN_L) {
                 btn_r.x = vx + 8;
                 btn_r.y = vy + vh / 2 - 22;
@@ -4964,8 +4984,16 @@ static void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, 
             int icon_id = MPAD_FWD;
             SDL_Color ic = th->accent_cyan;
             if (fp_drag_flash_zone == FPZ_MOVE_BACK) {
-                icon_id = fp_down_turns ? MPAD_TURN_180 : MPAD_BACK;
-                ic = fp_down_turns ? th->accent_green : th->accent_orange;
+                if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+                    icon_id = MPAD_STRAFE_B;
+                    ic = th->accent_cyan;
+                } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
+                    icon_id = MPAD_BACK;
+                    ic = th->accent_orange;
+                } else {
+                    icon_id = MPAD_TURN_180;
+                    ic = th->accent_green;
+                }
             } else if (fp_drag_flash_zone == FPZ_TURN_L) {
                 icon_id = MPAD_TURN_L;
                 ic = th->text_main;
@@ -5922,7 +5950,7 @@ static void execute_move_pad_btn(int id) {
     } else if (id == MPAD_AUTOVISIT) {
         toggle_autovisit_and_sync_brush();
     } else if (id == MPAD_DOWN_MODE) {
-        fp_down_turns = !fp_down_turns;
+        fp_down_mode = (fp_down_mode + 1) % FP_DOWN_MODE_COUNT;
 #ifdef __EMSCRIPTEN__
         save_web_prefs();
 #else
@@ -5930,8 +5958,12 @@ static void execute_move_pad_btn(int id) {
 #endif
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA
-                     ? (fp_down_turns ? "↓動作: 後ろを向く（反転）" : "↓動作: 振り返って後退")
-                     : (fp_down_turns ? "Down mode: Turn 180" : "Down mode: Turn & Back"));
+                     ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "↓動作: 後退（向き維持）"
+                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "↓動作: 振り返って後退"
+                                                              : "↓動作: 後ろを向く（反転）")
+                     : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back (keep dir)"
+                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Down mode: Turn & Back"
+                                                              : "Down mode: Turn 180"));
     }
     needs_redraw = true;
 }
@@ -6062,11 +6094,13 @@ static void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color 
             SDL_RenderDrawLine(ren, (int)(cx + 10), (int)(cy - 6), (int)(cx + 4), (int)(cy + 6));
         }
     } else if (id == MPAD_DOWN_MODE) {
-        /* x: 後ろを向く(反転) / 後退 */
-        if (fp_down_turns) {
-            draw_move_pad_icon(ren, MPAD_TURN_180, r, col);
-        } else {
+        /* x: 向き維持後退 / 反転後退 / 反転のみ */
+        if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+            draw_move_pad_icon(ren, MPAD_STRAFE_B, r, col);
+        } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
             draw_move_pad_icon(ren, MPAD_BACK, r, col);
+        } else {
+            draw_move_pad_icon(ren, MPAD_TURN_180, r, col);
         }
     } else if (id == MPAD_AUTOVISIT) {
         /* 自動踏破アイコン（枠＋チェック風線画） */
@@ -6108,16 +6142,14 @@ static void draw_move_pad(SDL_Renderer *ren) {
         bool is_hov = (i == move_pad_hover);
         bool is_on = (i == MPAD_NOCLIP && fp_noclip) ||
                      (i == MPAD_AUTOVISIT && fp_autovisit) ||
-                     (i == MPAD_DOWN_MODE && fp_down_turns);
+                     (i == MPAD_DOWN_MODE);
+        SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan :
+                           (fp_down_mode == FP_DOWN_TURN_BACK) ? th->accent_orange : th->accent_green;
         SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
-                         (i == MPAD_AUTOVISIT) ? th->accent_cyan : th->accent_green;
+                         (i == MPAD_AUTOVISIT) ? th->accent_cyan : down_c;
         SDL_Color bg = (is_hov || is_on) ? th->list_sel_bg : th->bg;
         SDL_Color bd = is_hov ? th->accent_yellow : (is_on ? on_c : th->box_border);
         SDL_Color fg = is_hov ? th->accent_yellow : (is_on ? on_c : th->text_dim);
-        if (i == MPAD_DOWN_MODE && !fp_down_turns && !is_hov) {
-            fg = th->accent_orange;
-            bd = th->box_border;
-        }
         SDL_SetRenderDrawColor(ren, bg.r, bg.g, bg.b, 255);
         SDL_RenderFillRect(ren, &r);
         SDL_SetRenderDrawColor(ren, bd.r, bd.g, bd.b, 255);
@@ -6140,8 +6172,13 @@ static void draw_move_pad(SDL_Renderer *ren) {
         lbl = ui_lang == LANG_JA ? (fp_autovisit ? "v 自動踏破:ON" : "v 自動踏破:OFF")
                                  : (fp_autovisit ? "v AutoVisit:ON" : "v AutoVisit:OFF");
     } else if (move_pad_hover == MPAD_DOWN_MODE) {
-        lbl = ui_lang == LANG_JA ? (fp_down_turns ? "x ↓:反転" : "x ↓:後退")
-                                 : (fp_down_turns ? "x Dn:Turn180" : "x Dn:Back");
+        lbl = ui_lang == LANG_JA
+            ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x ↓:後退(維持)"
+               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x ↓:反転後退"
+                                                     : "x ↓:反転")
+            : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x Dn:Back"
+               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x Dn:Turn&Back"
+                                                     : "x Dn:Turn180");
     }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (move_pad_hover >= 0) ? th->accent_yellow : th->text_sub);
@@ -7511,10 +7548,10 @@ void render(SDL_Renderer *ren) {
         int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
         const char *help_fp_en[] = {
             "[1st-Person Controls] (3: Back to 3D)",
-            fp_down_turns ? "Up/Dn / L/R     : Move Fwd/180 / Turn L,R"
-                          : "Up/Dn / L/R     : Move Fwd/Back / Turn L,R",
-            fp_down_turns ? "Ctrl+Arr,/ \\,x  : Strafe / Back / DnMode"
-                          : "Ctrl+Arr,/ \\,x  : Strafe / 180 / DnMode",
+            (fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Up/Dn / L/R     : Move Fwd/Back / Turn L,R"
+            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Up/Dn / L/R     : Fwd/Turn&Back / Turn L,R"
+                                                  : "Up/Dn / L/R     : Move Fwd/180 / Turn L,R",
+            "Ctrl+Arr,/ \\,x  : Strafe / DnMode (3-way)",
             "Shift+Arrows    : Wall ON / Any Wall OFF",
             "d b l o i c->Arr: Door/Bar/Lock/1Way/Grate/Conv",
             "PgUp/Dn / < >   : Go Floor Up / Floor Down",
@@ -7535,10 +7572,10 @@ void render(SDL_Renderer *ren) {
         };
         const char *help_fp_ja[] = {
             "[主観モード操作] (3: 3D画面へ戻る)",
-            fp_down_turns ? "上下 / 左右     : 前進・反転 / 左・右旋回"
-                          : "上下 / 左右     : 前進・後退 / 左・右旋回",
-            fp_down_turns ? "Ctrl+矢,/ \\,x   : 蟹歩き/後退/↓動作切替"
-                          : "Ctrl+矢,/ \\,x   : 蟹歩き/反転/↓動作切替",
+            (fp_down_mode == FP_DOWN_STRAFE_BACK) ? "上下 / 左右     : 前進・後退(維持) / 旋回"
+            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "上下 / 左右     : 前進・反転後退 / 旋回"
+                                                  : "上下 / 左右     : 前進・反転 / 左・右旋回",
+            "Ctrl+矢,/ \\,x   : 蟹歩き / ↓動作切替(3種)",
             "Shift+矢印      : 通常壁ON / 各種壁OFF",
             "d b l o i c->矢 : 扉/閂扉/鍵扉/一通/鉄格/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
@@ -8532,11 +8569,13 @@ static void execute_fp_zone_action(int fpz) {
     if (fpz == FPZ_MOVE_FWD) {
         step_forward(1);
     } else if (fpz == FPZ_MOVE_BACK) {
-        if (fp_down_turns) {
-            map.dir = (map.dir + 2) % 4;
-        } else {
+        if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+            step_forward(-1);
+        } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
             map.dir = (map.dir + 2) % 4;
             step_forward(1);
+        } else {
+            map.dir = (map.dir + 2) % 4;
         }
     } else if (fpz == FPZ_TURN_L) {
         map.dir = (map.dir + 3) % 4;
@@ -10292,7 +10331,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         if (k == SDLK_UP) {
                             step_forward(1);
                         } else if (k == SDLK_DOWN) {
-                            bool do_turn180 = !fp_down_turns;
+                            bool do_turn180 = (fp_down_mode != FP_DOWN_TURN_ONLY);
                             if (do_turn180) {
                                 map.dir = (map.dir + 2) % 4;
                                 snprintf(status_msg, sizeof(status_msg),
@@ -10415,7 +10454,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                     case SDLK_x:
                         if (!ctrl && !shift) {
-                            fp_down_turns = !fp_down_turns;
+                            fp_down_mode = (fp_down_mode + 1) % FP_DOWN_MODE_COUNT;
 #ifdef __EMSCRIPTEN__
                             save_web_prefs();
 #else
@@ -10423,8 +10462,12 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
                             snprintf(status_msg, sizeof(status_msg),
                                      ui_lang == LANG_JA
-                                         ? (fp_down_turns ? "↓動作: 後ろを向く（反転）" : "↓動作: 振り返って後退")
-                                         : (fp_down_turns ? "Down mode: Turn 180" : "Down mode: Turn & Back"));
+                                         ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "↓動作: 後退（向き維持）"
+                                            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "↓動作: 振り返って後退"
+                                                                                  : "↓動作: 後ろを向く（反転）")
+                                         : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back (keep dir)"
+                                            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Down mode: Turn & Back"
+                                                                                  : "Down mode: Turn 180"));
                         }
                         break;
                     case SDLK_DOWN: {
@@ -10435,13 +10478,16 @@ static void process_event(SDL_Event *ev_ptr) {
                         } else if (shift) {
                             toggle_solid_or_clear_wall(map.cur_floor, map.cx, map.cy, target_dir);
                         } else if (view_mode == MODE_FIRSTPERSON) {
-                            if (fp_down_turns) {
+                            if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
+                                step_forward(-1);
+                            } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
+                                map.dir = (map.dir + 2) % 4;
+                                step_forward(1);
+                            } else {
                                 map.dir = (map.dir + 2) % 4;
                                 snprintf(status_msg, sizeof(status_msg),
                                          ui_lang == LANG_JA ? "後ろを向きました (%s)" : "Turned around (%s)",
                                          ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
-                            } else {
-                                step_forward(-1);
                             }
                         } else {
                             map.cy = (map.cy - 1 + sz) % sz;
