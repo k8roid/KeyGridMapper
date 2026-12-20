@@ -8681,6 +8681,11 @@ static void process_event(SDL_Event *ev_ptr) {
             ev.type == SDL_MOUSEWHEEL) {
             return;
         }
+        /* Pomera DM250: Shift+矢印の高速入力時に誤発生する ESC を無視 */
+        if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE &&
+            ((ev.key.keysym.mod & KMOD_SHIFT) || (SDL_GetModState() & KMOD_SHIFT))) {
+            return;
+        }
     }
 #ifdef __EMSCRIPTEN__
     if (web_ime_active && (ev.type == SDL_KEYDOWN || ev.type == SDL_TEXTINPUT || ev.type == SDL_TEXTEDITING)) {
