@@ -636,11 +636,33 @@ SDL_Rect get_floor_submenu_rect(int main_idx) {
     return (SDL_Rect){ sx, sy, sw, sh };
 }
 
-static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
+static void set_floor_brush_mode(int kind, uint8_t tile, bool pinned);
+
+static void handle_floor_secondary_action_ex(int gx, int gy, int px, int py, bool pinned) {
     (void)px;
     (void)py;
-    clear_floor_only(map.cur_floor, gx, gy);
+    if (gx < 0 || gx >= map.size || gy < 0 || gy >= map.size) return;
+    Cell *c = &map.grid[map.cur_floor][gy][gx];
+    floor_palette_open = true;
+    floor_pal_hover = -1;
+    if (c->tile != TILE_NONE) {
+        set_floor_brush_mode(FBRUSH_TILE, c->tile, pinned);
+    } else if (c->memo[0] != '\0') {
+        set_floor_brush_mode(FBRUSH_MEMO, TILE_NONE, pinned);
+    } else if (c->visited) {
+        set_floor_brush_mode(FBRUSH_VISITED, TILE_NONE, false);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "スポイト: 踏破色" : "Eyedropper: Visited");
+    } else {
+        set_floor_brush_mode(FBRUSH_CLEAR, TILE_NONE, false);
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "スポイト: 床なし(消去)" : "Eyedropper: Empty (Clear)");
+    }
     needs_redraw = true;
+}
+
+static void handle_floor_secondary_action(int gx, int gy, int px, int py) {
+    handle_floor_secondary_action_ex(gx, gy, px, py, true);
 }
 
 static void close_floor_menu(void) {
@@ -856,16 +878,27 @@ static void reset_wall_brush_to_default(void) {
     wall_brush_type = WALL_NONE;
 }
 
-static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py) {
+static void handle_wall_secondary_action_ex(int gx, int gy, int dir, int px, int py, bool pinned) {
     (void)px;
     (void)py;
-    if (get_cell_wall(&map.grid[map.cur_floor][gy][gx], dir) != WALL_NONE) {
-        history_push();
-        set_wall_edge(map.cur_floor, gx, gy, dir, WALL_NONE);
+    if (gx < 0 || gx >= map.size || gy < 0 || gy >= map.size) return;
+    uint8_t w = get_cell_wall(&map.grid[map.cur_floor][gy][gx], dir);
+    wall_palette_open = true;
+    wall_pal_hover = -1;
+    if (w == WALL_NONE || w == WALL_SOLID) {
+        set_wall_brush_mode(WALL_NONE, false);
         snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "壁を削除しました" : "Wall deleted");
-        needs_redraw = true;
+                 ui_lang == LANG_JA
+                     ? (w == WALL_SOLID ? "スポイト: 通常壁" : "スポイト: 壁なし")
+                     : (w == WALL_SOLID ? "Eyedropper: Solid Wall" : "Eyedropper: No Wall"));
+    } else {
+        set_wall_brush_mode(w, pinned);
     }
+    needs_redraw = true;
+}
+
+static void handle_wall_secondary_action(int gx, int gy, int dir, int px, int py) {
+    handle_wall_secondary_action_ex(gx, gy, dir, px, py, true);
 }
 
 static void close_wall_menu(void) {
@@ -2411,7 +2444,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (wi >= 0) {
                     uint8_t wt = WALL_PAL_ITEMS[wi];
                     if (wt != WALL_SOLID) {
-                        set_wall_brush_mode(wt, true);
+                        set_wall_brush_mode(wt, false);
                     } else {
                         set_wall_brush_mode(WALL_NONE, false);
                     }
@@ -2425,7 +2458,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 if (fi >= 0) {
                     FloorPalItem hit = FLOOR_PAL_ITEMS[fi];
                     if (hit.kind != FBRUSH_VISITED) {
-                        set_floor_brush_mode(hit.kind, hit.tile, true);
+                        set_floor_brush_mode(hit.kind, hit.tile, false);
                         needs_redraw = true;
                     }
                     g_running = running;
@@ -2434,16 +2467,9 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                clear_floor_only(map.cur_floor, hover_x, hover_y);
-                needs_redraw = true;
+                handle_floor_secondary_action_ex(hover_x, hover_y, ev.button.x, ev.button.y, false);
             } else if (hover_kind == HOVER_WALL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                if (get_cell_wall(&map.grid[map.cur_floor][hover_y][hover_x], hover_dir) != WALL_NONE) {
-                    history_push();
-                    set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, WALL_NONE);
-                    snprintf(status_msg, sizeof(status_msg),
-                             ui_lang == LANG_JA ? "壁を削除しました" : "Wall deleted");
-                    needs_redraw = true;
-                }
+                handle_wall_secondary_action_ex(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y, false);
             }
             g_running = running;
             return;
