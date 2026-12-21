@@ -605,7 +605,7 @@ static void apply_floor_action_at(int f, int x, int y, int kind, uint8_t tile) {
     } else if (kind == FBRUSH_TILE) {
         uint8_t next_t = tile;
         bool cycled_brush = false;
-        ui_ghost_mode = true;
+        set_all_pal_ghost(true);
         if (cell->tile == tile) {
             if (tile == TILE_STAIR_UP)      { next_t = TILE_STAIR_DN; cycled_brush = true; }
             else if (tile == TILE_STAIR_DN) { next_t = TILE_STAIR_UP; cycled_brush = true; }
@@ -2199,7 +2199,7 @@ static void execute_fp_zone_action(int fpz) {
     } else if (fpz == FPZ_TURN_R) {
         map.dir = (map.dir + 1) % 4;
     } else if (fpz == FPZ_PLACE_FLOOR) {
-        ui_ghost_mode = true;
+        set_all_pal_ghost(true);
         apply_floor_action_at(map.cur_floor, map.cx, map.cy, floor_brush_kind, floor_brush_tile);
         if (!floor_brush_pinned &&
             floor_brush_kind != FBRUSH_VISITED &&
@@ -2207,7 +2207,7 @@ static void execute_fp_zone_action(int fpz) {
             reset_floor_brush_to_default();
         }
     } else if (fpz == FPZ_PLACE_WALL_F || fpz == FPZ_PLACE_WALL_L || fpz == FPZ_PLACE_WALL_R) {
-        ui_ghost_mode = true;
+        set_all_pal_ghost(true);
         int target_dir = map.dir;
         if (fpz == FPZ_PLACE_WALL_L) target_dir = (map.dir + 3) % 4;
         else if (fpz == FPZ_PLACE_WALL_R) target_dir = (map.dir + 1) % 4;
@@ -2252,8 +2252,8 @@ static void process_event(SDL_Event *ev_ptr) {
             return;
         }
         /* Pomera DM250: Shift+矢印の高速入力時に誤発生する ESC を無視 */
-        if (ev.type == SDL_KEYDOWN && ui_ghost_mode) {
-            ui_ghost_mode = false;
+        if (ev.type == SDL_KEYDOWN && (floor_pal_ghost || wall_pal_ghost || move_pad_ghost)) {
+            set_all_pal_ghost(false);
             needs_redraw = true;
         }
         if (ev.type == SDL_KEYDOWN && ev.key.keysym.sym == SDLK_ESCAPE &&
@@ -2408,6 +2408,42 @@ static void process_event(SDL_Event *ev_ptr) {
             }
         }
         if (ev.type == SDL_MOUSEMOTION) {
+            if (floor_palette_open && !floor_pal_edit_mode &&
+                !floor_pal_dragging && !floor_pal_resizing && !floor_pal_resizing_left) {
+                if (floor_pal_ghost) {
+                    if (is_point_over_floor_pal_icons(ev.motion.x, ev.motion.y)) {
+                        floor_pal_ghost = false;
+                        needs_redraw = true;
+                    }
+                } else if (!is_point_over_floor_pal_box(ev.motion.x, ev.motion.y)) {
+                    floor_pal_ghost = true;
+                    needs_redraw = true;
+                }
+            }
+            if (wall_palette_open && !wall_pal_edit_mode &&
+                !wall_pal_dragging && !wall_pal_resizing && !wall_pal_resizing_left) {
+                if (wall_pal_ghost) {
+                    if (is_point_over_wall_pal_icons(ev.motion.x, ev.motion.y)) {
+                        wall_pal_ghost = false;
+                        needs_redraw = true;
+                    }
+                } else if (!is_point_over_wall_pal_box(ev.motion.x, ev.motion.y)) {
+                    wall_pal_ghost = true;
+                    needs_redraw = true;
+                }
+            }
+            if (move_pad_open &&
+                !move_pad_dragging && !move_pad_resizing && !move_pad_resizing_left) {
+                if (move_pad_ghost) {
+                    if (is_point_over_move_pad_icons(ev.motion.x, ev.motion.y)) {
+                        move_pad_ghost = false;
+                        needs_redraw = true;
+                    }
+                } else if (!is_point_over_move_pad_box(ev.motion.x, ev.motion.y)) {
+                    move_pad_ghost = true;
+                    needs_redraw = true;
+                }
+            }
             if (view3d_float_resizing_left) {
                 int right = view3d_float_drag_ox;
                 int nw = right - ev.motion.x;
@@ -2627,7 +2663,7 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) {
-            if (ui_ghost_mode) { ui_ghost_mode = false; needs_redraw = true; }
+            if (floor_pal_ghost || wall_pal_ghost || move_pad_ghost) { set_all_pal_ghost(false); needs_redraw = true; }
             if (mouse_help_open || other_menu_open || wall_menu_open || floor_menu_open || input_mode != INPUT_NONE) {
                 g_running = running;
                 return;
@@ -2687,16 +2723,16 @@ static void process_event(SDL_Event *ev_ptr) {
             }
             update_hover_from_mouse(ev.button.x, ev.button.y);
             if (hover_kind == HOVER_CELL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                ui_ghost_mode = true;
+                set_all_pal_ghost(true);
                 handle_floor_secondary_action_ex(hover_x, hover_y, ev.button.x, ev.button.y, false);
             } else if (hover_kind == HOVER_WALL && hover_x >= 0 && hover_x < map.size && hover_y >= 0 && hover_y < map.size) {
-                ui_ghost_mode = true;
+                set_all_pal_ghost(true);
                 handle_wall_secondary_action_ex(hover_x, hover_y, hover_dir, ev.button.x, ev.button.y, false);
             }
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-            if (ui_ghost_mode) { ui_ghost_mode = false; needs_redraw = true; }
+            if (floor_pal_ghost || wall_pal_ghost || move_pad_ghost) { set_all_pal_ghost(false); needs_redraw = true; }
             if (mouse_help_open) {
                 mouse_help_open = false;
                 needs_redraw = true;
@@ -3132,7 +3168,7 @@ static void process_event(SDL_Event *ev_ptr) {
             if (input_mode == INPUT_NONE && (hover_kind == HOVER_NONE || view3d_float_open)) {
                 int fpz = hit_fp_zone(ev.button.x, ev.button.y);
                 if (fpz != FPZ_NONE) {
-                    ui_ghost_mode = true;
+                    set_all_pal_ghost(true);
                     fp_hover_zone = fpz;
                     fp_press_active = true;
                     fp_press_zone = fpz;
@@ -3161,7 +3197,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
             }
             if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE) {
-                ui_ghost_mode = true;
+                set_all_pal_ghost(true);
                 Uint32 now = SDL_GetTicks();
                 int dmx = ev.button.x - last_floor_click_mx;
                 int dmy = ev.button.y - last_floor_click_my;
@@ -3198,7 +3234,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 return;
             }
             if (hover_kind == HOVER_WALL && input_mode == INPUT_NONE) {
-                ui_ghost_mode = true;
+                set_all_pal_ghost(true);
                 Uint32 now = SDL_GetTicks();
                 int dmx = ev.button.x - last_wall_click_mx;
                 int dmy = ev.button.y - last_wall_click_my;

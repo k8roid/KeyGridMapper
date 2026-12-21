@@ -550,7 +550,15 @@ static void draw_hidden_cross_overlay(SDL_Renderer *ren, SDL_Rect ir) {
 
 
 bool wall_palette_open = false;
-bool ui_ghost_mode = false;
+bool floor_pal_ghost = false;
+bool wall_pal_ghost = false;
+bool move_pad_ghost = false;
+
+void set_all_pal_ghost(bool v) {
+    floor_pal_ghost = v;
+    wall_pal_ghost = v;
+    move_pad_ghost = v;
+}
 int wall_pal_x = 300, wall_pal_y = 60;
 int wall_pal_hover = -1;
 bool wall_pal_dragging = false;
@@ -743,6 +751,66 @@ static void draw_resize_grip_bl(SDL_Renderer *ren, SDL_Rect *out_grip, SDL_Rect 
     }
 }
 
+bool is_point_over_floor_pal_box(int mx, int my) {
+    if (!floor_palette_open) return false;
+    SDL_Rect box, tr, cr;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(&box, &tr, &cr, &cell, &cols, &gx, &gy);
+    return (mx >= box.x && mx < box.x + box.w && my >= box.y && my < box.y + box.h);
+}
+
+bool is_point_over_floor_pal_icons(int mx, int my) {
+    if (!floor_palette_open) return false;
+    SDL_Rect box, tr, cr;
+    int cell, cols, gx, gy;
+    get_floor_pal_rect(&box, &tr, &cr, &cell, &cols, &gx, &gy);
+    int cnt = get_visible_floor_pal_count();
+    int rows = (cnt + cols - 1) / cols;
+    if (rows < 1) rows = 1;
+    return (mx >= gx && mx < gx + cols * cell && my >= gy && my < gy + rows * cell);
+}
+
+bool is_point_over_wall_pal_box(int mx, int my) {
+    if (!wall_palette_open) return false;
+    SDL_Rect box, tr, cr;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(&box, &tr, &cr, &cell, &cols, &gx, &gy);
+    return (mx >= box.x && mx < box.x + box.w && my >= box.y && my < box.y + box.h);
+}
+
+bool is_point_over_wall_pal_icons(int mx, int my) {
+    if (!wall_palette_open) return false;
+    SDL_Rect box, tr, cr;
+    int cell, cols, gx, gy;
+    get_wall_pal_rect(&box, &tr, &cr, &cell, &cols, &gx, &gy);
+    int cnt = get_visible_wall_pal_count();
+    int rows = (cnt + cols - 1) / cols;
+    if (rows < 1) rows = 1;
+    return (mx >= gx && mx < gx + cols * cell && my >= gy && my < gy + rows * cell);
+}
+
+bool is_point_over_move_pad_box(int mx, int my) {
+    if (!move_pad_open) return false;
+    SDL_Rect box, tr, cr, btns[MPAD_COUNT];
+    get_move_pad_rect(&box, &tr, &cr, btns);
+    return (mx >= box.x && mx < box.x + box.w && my >= box.y && my < box.y + box.h);
+}
+
+bool is_point_over_move_pad_icons(int mx, int my) {
+    if (!move_pad_open) return false;
+    SDL_Rect box, tr, cr, btns[MPAD_COUNT];
+    get_move_pad_rect(&box, &tr, &cr, btns);
+    int min_x = btns[0].x, min_y = btns[0].y;
+    int max_x = btns[0].x + btns[0].w, max_y = btns[0].y + btns[0].h;
+    for (int i = 1; i < MPAD_COUNT; i++) {
+        if (btns[i].x < min_x) min_x = btns[i].x;
+        if (btns[i].y < min_y) min_y = btns[i].y;
+        if (btns[i].x + btns[i].w > max_x) max_x = btns[i].x + btns[i].w;
+        if (btns[i].y + btns[i].h > max_y) max_y = btns[i].y + btns[i].h;
+    }
+    return (mx >= min_x && mx < max_x && my >= min_y && my < max_y);
+}
+
 void draw_floor_palette(SDL_Renderer *ren) {
     if (!floor_palette_open) return;
     const ThemePalette *th = cur_theme();
@@ -750,7 +818,7 @@ void draw_floor_palette(SDL_Renderer *ren) {
     int cell, cols, gx, gy;
     get_floor_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
 
-    bool ghost = (ui_ghost_mode && !floor_pal_edit_mode);
+    bool ghost = (floor_pal_ghost && !floor_pal_edit_mode);
     if (!ghost) {
         /* 背景・枠 */
         SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
@@ -953,7 +1021,7 @@ void draw_wall_palette(SDL_Renderer *ren) {
     int cell, cols, gx, gy;
     get_wall_pal_rect(&box, &title_r, &close_r, &cell, &cols, &gx, &gy);
 
-    bool ghost = (ui_ghost_mode && !wall_pal_edit_mode);
+    bool ghost = (wall_pal_ghost && !wall_pal_edit_mode);
     if (!ghost) {
         SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
         SDL_RenderFillRect(ren, &box);
@@ -1326,7 +1394,7 @@ void draw_move_pad(SDL_Renderer *ren) {
     SDL_Rect box, title_r, close_r, btns[MPAD_COUNT];
     get_move_pad_rect(&box, &title_r, &close_r, btns);
 
-    if (!ui_ghost_mode) {
+    if (!move_pad_ghost) {
         SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
         SDL_RenderFillRect(ren, &box);
         SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
@@ -1362,7 +1430,7 @@ void draw_move_pad(SDL_Renderer *ren) {
         draw_move_pad_icon(ren, i, r, fg);
     }
 
-    if (!ui_ghost_mode) {
+    if (!move_pad_ghost) {
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
     SDL_Rect info_r = { box.x + 2, box.y + box.h - info_h, box.w - 4, info_h - 2 };
     SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);

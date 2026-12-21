@@ -492,7 +492,17 @@ extern int floor_pal_hover;
 extern bool floor_pal_dragging;
 extern int floor_pal_drag_ox, floor_pal_drag_oy;
 extern bool wall_palette_open;
-extern bool ui_ghost_mode;
+extern bool floor_pal_ghost;
+extern bool wall_pal_ghost;
+extern bool move_pad_ghost;
+void set_all_pal_ghost(bool v);
+bool is_point_over_floor_pal_box(int mx, int my);
+bool is_point_over_floor_pal_icons(int mx, int my);
+bool is_point_over_wall_pal_box(int mx, int my);
+bool is_point_over_wall_pal_icons(int mx, int my);
+bool is_point_over_move_pad_box(int mx, int my);
+bool is_point_over_move_pad_icons(int mx, int my);
+
 extern int wall_pal_x, wall_pal_y;
 extern int wall_pal_hover;
 extern bool wall_pal_dragging;
