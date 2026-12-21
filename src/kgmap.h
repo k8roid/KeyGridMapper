@@ -492,6 +492,7 @@ extern int floor_pal_hover;
 extern bool floor_pal_dragging;
 extern int floor_pal_drag_ox, floor_pal_drag_oy;
 extern bool wall_palette_open;
+extern bool ui_ghost_mode;
 extern int wall_pal_x, wall_pal_y;
 extern int wall_pal_hover;
 extern bool wall_pal_dragging;
@@ -501,6 +502,12 @@ extern int move_pad_x, move_pad_y;
 extern int move_pad_hover;
 extern bool move_pad_dragging;
 extern int move_pad_drag_ox, move_pad_drag_oy;
+extern int move_pad_btn_sz;
+extern bool move_pad_resizing;
+extern SDL_Rect move_pad_resize_rect;
+extern SDL_Rect move_pad_resize_l_rect;
+extern bool move_pad_resizing_left;
+extern int move_pad_resize_ox, move_pad_resize_oy;
 extern int floor_brush_kind;
 extern uint8_t floor_brush_tile;
 extern bool floor_brush_pinned;
@@ -655,6 +662,18 @@ extern int pal_resize_start_x, pal_resize_start_y;
 extern float pal_resize_start_scale;
 extern SDL_Rect floor_pal_resize_rect;
 extern SDL_Rect wall_pal_resize_rect;
+extern SDL_Rect floor_pal_resize_l_rect;
+extern SDL_Rect wall_pal_resize_l_rect;
+extern bool floor_pal_resizing_left;
+extern bool wall_pal_resizing_left;
+extern SDL_Rect floor_pal_cfg_rect;
+extern SDL_Rect wall_pal_cfg_rect;
+extern bool floor_pal_edit_mode;
+extern bool wall_pal_edit_mode;
+extern uint32_t floor_pal_hidden_mask;
+extern uint32_t wall_pal_hidden_mask;
+void save_pal_visibility_cfg(void);
+void load_pal_visibility_cfg(void);
 
 /* アプリ内フローティング窓 (2Dマップ / 3Dビュー) */
 extern bool map2d_float_open;
@@ -662,17 +681,32 @@ extern int map2d_float_x, map2d_float_y, map2d_float_w, map2d_float_h;
 extern bool map2d_float_dragging, map2d_float_resizing;
 extern int map2d_float_drag_ox, map2d_float_drag_oy;
 extern SDL_Rect map2d_float_resize_rect;
+extern SDL_Rect map2d_float_resize_l_rect;
+extern bool map2d_float_resizing_left;
 
 extern bool view3d_float_open;
 extern int view3d_float_x, view3d_float_y, view3d_float_w, view3d_float_h;
 extern bool view3d_float_dragging, view3d_float_resizing;
 extern int view3d_float_drag_ox, view3d_float_drag_oy;
 extern SDL_Rect view3d_float_resize_rect;
+extern SDL_Rect view3d_float_resize_l_rect;
+extern bool view3d_float_resizing_left;
 
 void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
 void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
 void draw_floating_3d_window(SDL_Renderer *ren);
 void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h);
 void draw_floating_2d_window(SDL_Renderer *ren);
+
+enum {
+    FWIN_2D = 0,
+    FWIN_3D,
+    FWIN_FLOOR_PAL,
+    FWIN_WALL_PAL,
+    FWIN_MOVE_PAD,
+    FWIN_COUNT
+};
+extern int float_z_order[FWIN_COUNT];
+void bring_float_to_front(int id);
 
 #endif /* KGMAP_H */

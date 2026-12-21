@@ -1830,6 +1830,17 @@ void render(SDL_Renderer *ren) {
         }
     }
 
+    for (int zi = 0; zi < FWIN_COUNT; zi++) {
+        switch (float_z_order[zi]) {
+            case FWIN_2D:        draw_floating_2d_window(ren); break;
+            case FWIN_3D:        draw_floating_3d_window(ren); break;
+            case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
+            case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
+            case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
+            default: break;
+        }
+    }
+
     /* その他メニュー描画 (キー表記なし・▶右揃え・幅自動調整) */
     if (other_menu_open) {
         const char **labels = get_other_menu_labels();
@@ -1980,11 +1991,7 @@ void render(SDL_Renderer *ren) {
                        UIBTN_MOUSE_HELP_CLOSE, 0);
     }
 
-    draw_floating_2d_window(ren);
-    draw_floating_3d_window(ren);
-    draw_floor_palette(ren);
-    draw_wall_palette(ren);
-    draw_move_pad(ren);
+
 
     SDL_RenderPresent(ren);
 }
