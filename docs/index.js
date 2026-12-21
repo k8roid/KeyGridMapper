@@ -17,7 +17,7 @@
 var Module = typeof Module !== 'undefined' ? Module : {};
 
 // Determine the runtime environment we are in. You can customize this by
-// setting the ENVIRONMENT setting at compile time (see settings.js).
+// setting the ENVIRONMENT setting at compile time.
 
 // Attempt to auto-detect the environment
 var ENVIRONMENT_IS_WEB = !!globalThis.window;
@@ -29,7 +29,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: C:/msys64/tmp/tmp5fymg_fc.js
+// include: C:/Users/Public/Documents/Wondershare/CreatorTemp/tmpbn1yuhp1.js
 
   if (!Module['expectedDataFileDownloads']) Module['expectedDataFileDownloads'] = 0;
   Module['expectedDataFileDownloads']++;
@@ -156,7 +156,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
   })();
 
-// end include: C:/msys64/tmp/tmp5fymg_fc.js
+// end include: C:/Users/Public/Documents/Wondershare/CreatorTemp/tmpbn1yuhp1.js
 
 
 var programArgs = [];
@@ -299,11 +299,13 @@ var err = console.error.bind(console);
 //    site/build/text/docs/api_reference/preamble.js.txt
 // You can also build docs locally as HTML or other formats in site/
 // An online HTML version (which may be of a different version of Emscripten)
-//    is up at http://kripken.github.io/emscripten-site/docs/api_reference/preamble.js.html
+//    is up at https://emscripten.org/docs/api_reference/preamble.js.html
 
 var wasmBinary;
 
 // Wasm globals
+
+var wasmModule;
 
 //========================================
 // Runtime essentials
@@ -538,15 +540,6 @@ async function createWasm() {
     return wasmExports;
   }
 
-  // Prefer streaming instantiation if available.
-  function receiveInstantiationResult(result) {
-    // 'result' is a ResultObject object which has both the module and instance.
-    // receiveInstance() will swap in the exports (to Module.asm) so they can be called
-    // TODO: Due to Closure regression https://github.com/google/closure-compiler/issues/3193, the above line no longer optimizes out down to the following line.
-    // When the regression is fixed, can restore the above PTHREADS-enabled path.
-    return receiveInstance(result['instance']);
-  }
-
   var info = getWasmImports();
 
   // User shell pages can write their own Module.instantiateWasm = function(imports, successCallback) callback
@@ -558,14 +551,17 @@ async function createWasm() {
   var instantiateWasm = Module['instantiateWasm'];
   if (instantiateWasm) {
     return new Promise((resolve) => {
-        instantiateWasm(info, (inst) => resolve(receiveInstance(inst)));
+        instantiateWasm(info, (inst, mod) => {
+          wasmModule = mod;
+          resolve(receiveInstance(inst));
+        });
     });
   }
 
   wasmBinaryFile ??= findWasmBinary();
   var result = await instantiateAsync(wasmBinary, wasmBinaryFile, info);
-  var exports = receiveInstantiationResult(result);
-  return exports;
+  wasmModule = result.module;
+  return receiveInstance(result.instance);
 }
 
 // end include: preamble.js
@@ -2511,12 +2507,10 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
           // noent_okay makes it so that if the final component of the path
           // doesn't exist, lookupPath returns `node: undefined`. `path` will be
           // updated to point to the target of all symlinks.
-          var lookup = FS.lookupPath(path, {
+          ({node, path} = FS.lookupPath(path, {
             follow: !(flags & O_NOFOLLOW),
             noent_okay: true
-          });
-          node = lookup.node;
-          path = lookup.path;
+          }));
         }
         // perhaps we need to create the node
         var created = false;
@@ -3221,7 +3215,7 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
   
       // Only cache full string reads (when maxBytesToRead is omitted).
       // We use `== null` here since its shorter than `=== undefined`
-      var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 372140;
+      var useCache = maxBytesToRead == null && ptr >= 1024 && ptr < 372156;
       if (useCache) {
         var rtn = UTF8ToString_cache[ptr];
         if (rtn != null) {
@@ -4348,12 +4342,14 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
         'EXT_texture_compression_bptc',
         'EXT_texture_compression_rgtc',
         'EXT_texture_filter_anisotropic',
+        'EXT_texture_mirror_clamp_to_edge',
         'KHR_parallel_shader_compile',
         'OES_texture_float_linear',
         'WEBGL_blend_func_extended',
         'WEBGL_compressed_texture_astc',
         'WEBGL_compressed_texture_etc',
         'WEBGL_compressed_texture_etc1',
+        'WEBGL_compressed_texture_pvrtc',
         'WEBGL_compressed_texture_s3tc',
         'WEBGL_compressed_texture_s3tc_srgb',
         'WEBGL_debug_renderer_info',
@@ -4931,63 +4927,10 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       MainLoop.arg = arg;
   
       var thisMainLoopId = MainLoop.currentlyRunningMainloop;
-      function checkIsRunning() {
-        if (thisMainLoopId < MainLoop.currentlyRunningMainloop) {
-          maybeExit();
-          return false;
-        }
-        return true;
-      }
-  
       // We create the loop runner here but it is not actually running until
       // _emscripten_set_main_loop_timing is called (which might happen at a
       // later time).
-      MainLoop.runner = function MainLoop_runner() {
-        if (ABORT) return;
-        if (MainLoop.queue.length > 0) {
-          var start = Date.now();
-          var blocker = MainLoop.queue.shift();
-          blocker.func(blocker.arg);
-          if (MainLoop.remainingBlockers) {
-            var remaining = MainLoop.remainingBlockers;
-            var next = remaining%1 == 0 ? remaining-1 : Math.floor(remaining);
-            if (blocker.counted) {
-              MainLoop.remainingBlockers = next;
-            } else {
-              // not counted, but move the progress along a tiny bit
-              next = next + 0.5; // do not steal all the next one's progress
-              MainLoop.remainingBlockers = (8*remaining + next)/9;
-            }
-          }
-          MainLoop.updateStatus();
-  
-          // catches pause/resume main loop from blocker execution
-          if (!checkIsRunning()) return;
-  
-          setTimeout(MainLoop.runner, 0);
-          return;
-        }
-  
-        // catch pauses from non-main loop sources
-        if (!checkIsRunning()) return;
-  
-        // Implement very basic swap interval control
-        MainLoop.currentFrameNumber = MainLoop.currentFrameNumber + 1 | 0;
-        if (MainLoop.timingMode == EM_TIMING_RAF && MainLoop.timingValue > 1 && MainLoop.currentFrameNumber % MainLoop.timingValue != 0) {
-          // Not the scheduled time to render this frame - skip.
-          MainLoop.scheduler();
-          return;
-        } else if (MainLoop.timingMode == EM_TIMING_SETTIMEOUT) {
-          MainLoop.tickStartTime = _emscripten_get_now();
-        }
-  
-        MainLoop.runIter(iterFunc);
-  
-        // catch pauses from the main loop itself
-        if (!checkIsRunning()) return;
-  
-        MainLoop.scheduler();
-      }
+      MainLoop.runner = () => { MainLoop.tick(thisMainLoopId); };
   
       if (!noSetTiming) {
         if (fps > 0) {
@@ -5025,12 +4968,10 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       },
   resume() {
         MainLoop.currentlyRunningMainloop++;
-        var timingMode = MainLoop.timingMode;
-        var timingValue = MainLoop.timingValue;
-        var func = MainLoop.func;
+        const {timingMode, timingValue, func, arg} = MainLoop;
         MainLoop.func = null;
         // do not set timing and call scheduler, we will do it on the next lines
-        setMainLoop(func, 0, false, MainLoop.arg, true);
+        setMainLoop(func, 0, false, arg, true);
         _emscripten_set_main_loop_timing(timingMode, timingValue);
         MainLoop.scheduler();
       },
@@ -5085,6 +5026,59 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
           MainLoop.fakeRequestAnimationFrame(func);
         }
       },
+  checkIsRunning(mainLoopId) {
+        if (mainLoopId < MainLoop.currentlyRunningMainloop) {
+          maybeExit();
+          return false;
+        }
+        return true;
+      },
+  tick(mainLoopId) {
+        if (ABORT) return;
+        if (MainLoop.queue.length > 0) {
+          var start = Date.now();
+          var blocker = MainLoop.queue.shift();
+          blocker.func(blocker.arg);
+          if (MainLoop.remainingBlockers) {
+            var remaining = MainLoop.remainingBlockers;
+            var next = remaining % 1 == 0 ? remaining - 1 : Math.floor(remaining);
+            if (blocker.counted) {
+              MainLoop.remainingBlockers = next;
+            } else {
+              // not counted, but move the progress along a tiny bit
+              next = next + 0.5; // do not steal all the next one's progress
+              MainLoop.remainingBlockers = (8*remaining + next)/9;
+            }
+          }
+          MainLoop.updateStatus();
+  
+          // catches pause/resume main loop from blocker execution
+          if (!MainLoop.checkIsRunning(mainLoopId)) return;
+  
+          setTimeout(MainLoop.runner, 0);
+          return;
+        }
+  
+        // catch pauses from non-main loop sources
+        if (!MainLoop.checkIsRunning(mainLoopId)) return;
+  
+        // Implement very basic swap interval control
+        MainLoop.currentFrameNumber = MainLoop.currentFrameNumber + 1 | 0;
+        if (MainLoop.timingMode == EM_TIMING_RAF && MainLoop.timingValue > 1 && MainLoop.currentFrameNumber % MainLoop.timingValue != 0) {
+          // Not the scheduled time to render this frame - skip.
+          MainLoop.scheduler();
+          return;
+        } else if (MainLoop.timingMode == EM_TIMING_SETTIMEOUT) {
+          MainLoop.tickStartTime = _emscripten_get_now();
+        }
+  
+        MainLoop.runIter(MainLoop.func);
+  
+        // catch pauses from the main loop itself
+        if (!MainLoop.checkIsRunning(mainLoopId)) return;
+  
+        MainLoop.scheduler();
+      },
   };
   var _emscripten_set_main_loop_timing = (mode, value) => {
       MainLoop.timingMode = mode;
@@ -5095,7 +5089,11 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
       }
   
       if (mode == EM_TIMING_SETTIMEOUT) {
+        if (!MainLoop.scheduler) {
+          MainLoop.tickStartTime = _emscripten_get_now();
+        }
         MainLoop.scheduler = function MainLoop_scheduler_setTimeout() {
+          // Node.js warns if a negative timeout would be passed.
           var timeUntilNextTick = Math.max(0, MainLoop.tickStartTime + value - _emscripten_get_now())|0;
           setTimeout(MainLoop.runner, timeUntilNextTick); // doing this each time means that on exception, we stop
         };
@@ -6486,6 +6484,16 @@ var stringToUTF8Array = (str, heap, outIdx, maxBytesToWrite) => {
           program.uniformLocsById[location] = webglLoc = GLctx.getUniformLocation(program, program.uniformArrayNamesById[location] + (webglLoc > 0 ? `[${webglLoc}]` : ''));
         }
         // Else an already cached WebGLUniformLocation, return it.
+        // In GLES, calling glUniform*() with a location that is neither -1 nor a
+        // valid uniform location of the program generates GL_INVALID_OPERATION.
+        // WebGL API would silently ignore null/undefined locations (those would
+        // be the same scenario as -1 in native GLES), so we must manually raise
+        // the error here. 
+        // However, we cannot enable this when -sGL_EXPLICIT_UNIFORM_LOCATION is used,
+        // since explicit locations of a uniform that the linker deemed inactive must
+        // be silently ignored, and the locations taken up by inactive uniforms are
+        // currently not being tracked.
+        if (!webglLoc && location != -1) GL.recordError(GL_INVALID_OPERATION);
         return webglLoc;
       } else {
         GL.recordError(GL_INVALID_OPERATION);
@@ -8456,42 +8464,42 @@ if (Module['printErr']) err = Module['printErr'];
 // end include: postlibrary.js
 
 var ASM_CONSTS = {
-  379620: ($0, $1, $2, $3, $4, $5) => { try { localStorage.setItem('kgmap_prefs', JSON.stringify({ ui_lang: $0, ui_theme: $1, header_top_pad: $2, last_file: UTF8ToString($3), fp_down_mode: $4, fp_3d_view: $5 ? 1 : 0 })); } catch (e) {} },  
- 379820: ($0, $1) => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); if (typeof p.last_file === 'string' && p.last_file.length > 0) { stringToUTF8(p.last_file, $0, $1); } } catch (e) {} },  
- 380012: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.ui_lang === 'number') ? p.ui_lang : -1; } catch (e) { return -1; } },  
- 380171: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.ui_theme === 'number') ? p.ui_theme : -1; } catch (e) { return -1; } },  
- 380332: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.header_top_pad === 'number') ? p.header_top_pad : -1; } catch (e) { return -1; } },  
- 380505: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); if (typeof p.fp_down_mode === 'number') return p.fp_down_mode; if (typeof p.fp_down_turns === 'number') return p.fp_down_turns ? 2 : 0; return -1; } catch (e) { return -1; } },  
- 380754: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.fp_3d_view === 'number') ? p.fp_3d_view : -1; } catch (e) { return -1; } },  
- 380919: () => { return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); },  
- 381006: () => { return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); },  
- 381095: ($0) => { var pos = ($0 > 0) ? $0 : 0; var neg = ($0 < 0) ? $0 : 0; document.documentElement.style.setProperty('--kgm-header-top-pad', pos + 'px'); document.documentElement.style.setProperty('--kgm-header-neg-margin', neg + 'px'); if (typeof kgmSyncCanvasSize === 'function') { setTimeout(kgmSyncCanvasSize, 20); setTimeout(kgmSyncCanvasSize, 120); } },  
- 381440: ($0, $1, $2, $3, $4) => { var lang = $0; var bg = UTF8ToString($1); var acc = UTF8ToString($2); var txt = UTF8ToString($3); var sub = UTF8ToString($4); var show = function() { if (typeof kgmShowExitScreen === 'function') { kgmShowExitScreen(lang, bg, acc, txt, sub); } }; if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS exit save error:', err); show(); }); } else { show(); } },  
- 381855: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS delete sync error:', err); }); } },  
- 382001: () => { return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); },  
- 382088: () => { return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); },  
- 382177: () => { if (typeof kgmResetOrientationAndSync === 'function') { kgmResetOrientationAndSync(); } },  
- 382269: () => { var btn = document.getElementById('btn-fullscreen'); if (btn) btn.click(); },  
- 382348: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); }); } },  
- 382487: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); }); } },  
- 382626: ($0, $1) => { if (typeof kgmOpenImeInput === 'function') { kgmOpenImeInput(UTF8ToString($0), UTF8ToString($1)); } },  
- 382730: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS rename sync error:', err); }); } },  
- 382876: ($0) => { var str = UTF8ToString($0) + '\n\n' + 'Abort/Retry/Ignore/AlwaysIgnore? [ariA] :'; var reply = window.prompt(str, "i"); if (reply === null) { reply = "i"; } return reply.length === 1 ? reply.charCodeAt(0) : -1; },  
- 383091: () => { if (typeof(AudioContext) !== 'undefined') { return true; } else if (typeof(webkitAudioContext) !== 'undefined') { return true; } return false; },  
- 383238: () => { if ((typeof(navigator.mediaDevices) !== 'undefined') && (typeof(navigator.mediaDevices.getUserMedia) !== 'undefined')) { return true; } else if (typeof(navigator.webkitGetUserMedia) !== 'undefined') { return true; } return false; },  
- 383472: ($0) => { if(typeof(Module['SDL2']) === 'undefined') { Module['SDL2'] = {}; } var SDL2 = Module['SDL2']; if (!$0) { SDL2.audio = {}; } else { SDL2.capture = {}; } if (!SDL2.audioContext) { if (typeof(AudioContext) !== 'undefined') { SDL2.audioContext = new AudioContext(); } else if (typeof(webkitAudioContext) !== 'undefined') { SDL2.audioContext = new webkitAudioContext(); } if (SDL2.audioContext) { if ((typeof navigator.userActivation) === 'undefined') { autoResumeAudioContext(SDL2.audioContext); } } } return SDL2.audioContext === undefined ? -1 : 0; },  
- 384024: () => { var SDL2 = Module['SDL2']; return SDL2.audioContext.sampleRate; },  
- 384092: ($0, $1, $2, $3) => { var SDL2 = Module['SDL2']; var have_microphone = function(stream) { if (SDL2.capture.silenceTimer !== undefined) { clearInterval(SDL2.capture.silenceTimer); SDL2.capture.silenceTimer = undefined; SDL2.capture.silenceBuffer = undefined } SDL2.capture.mediaStreamNode = SDL2.audioContext.createMediaStreamSource(stream); SDL2.capture.scriptProcessorNode = SDL2.audioContext.createScriptProcessor($1, $0, 1); SDL2.capture.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) { if ((SDL2 === undefined) || (SDL2.capture === undefined)) { return; } audioProcessingEvent.outputBuffer.getChannelData(0).fill(0.0); SDL2.capture.currentCaptureBuffer = audioProcessingEvent.inputBuffer; dynCall('vp', $2, [$3]); }; SDL2.capture.mediaStreamNode.connect(SDL2.capture.scriptProcessorNode); SDL2.capture.scriptProcessorNode.connect(SDL2.audioContext.destination); SDL2.capture.stream = stream; }; var no_microphone = function(error) { }; SDL2.capture.silenceBuffer = SDL2.audioContext.createBuffer($0, $1, SDL2.audioContext.sampleRate); SDL2.capture.silenceBuffer.getChannelData(0).fill(0.0); var silence_callback = function() { SDL2.capture.currentCaptureBuffer = SDL2.capture.silenceBuffer; dynCall('vp', $2, [$3]); }; SDL2.capture.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1000); if ((navigator.mediaDevices !== undefined) && (navigator.mediaDevices.getUserMedia !== undefined)) { navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(have_microphone).catch(no_microphone); } else if (navigator.webkitGetUserMedia !== undefined) { navigator.webkitGetUserMedia({ audio: true, video: false }, have_microphone, no_microphone); } },  
- 385785: ($0, $1, $2, $3) => { var SDL2 = Module['SDL2']; SDL2.audio.scriptProcessorNode = SDL2.audioContext['createScriptProcessor']($1, 0, $0); SDL2.audio.scriptProcessorNode['onaudioprocess'] = function (e) { if ((SDL2 === undefined) || (SDL2.audio === undefined)) { return; } if (SDL2.audio.silenceTimer !== undefined) { clearInterval(SDL2.audio.silenceTimer); SDL2.audio.silenceTimer = undefined; SDL2.audio.silenceBuffer = undefined; } SDL2.audio.currentOutputBuffer = e['outputBuffer']; dynCall('vp', $2, [$3]); }; SDL2.audio.scriptProcessorNode['connect'](SDL2.audioContext['destination']); if (SDL2.audioContext.state === 'suspended') { SDL2.audio.silenceBuffer = SDL2.audioContext.createBuffer($0, $1, SDL2.audioContext.sampleRate); SDL2.audio.silenceBuffer.getChannelData(0).fill(0.0); var silence_callback = function() { if ((typeof navigator.userActivation) !== 'undefined') { if (navigator.userActivation.hasBeenActive) { SDL2.audioContext.resume(); } } SDL2.audio.currentOutputBuffer = SDL2.audio.silenceBuffer; dynCall('vp', $2, [$3]); SDL2.audio.currentOutputBuffer = undefined; }; SDL2.audio.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1000); } },  
- 386960: ($0, $1) => { var SDL2 = Module['SDL2']; var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels; for (var c = 0; c < numChannels; ++c) { var channelData = SDL2.capture.currentCaptureBuffer.getChannelData(c); if (channelData.length != $1) { throw 'Web Audio capture buffer length mismatch! Destination size: ' + channelData.length + ' samples vs expected ' + $1 + ' samples!'; } if (numChannels == 1) { for (var j = 0; j < $1; ++j) { setValue($0 + (j * 4), channelData[j], 'float'); } } else { for (var j = 0; j < $1; ++j) { setValue($0 + (((j * numChannels) + c) * 4), channelData[j], 'float'); } } } },  
- 387565: ($0, $1) => { var SDL2 = Module['SDL2']; var buf = $0 >>> 2; var numChannels = SDL2.audio.currentOutputBuffer['numberOfChannels']; for (var c = 0; c < numChannels; ++c) { var channelData = SDL2.audio.currentOutputBuffer['getChannelData'](c); if (channelData.length != $1) { throw 'Web Audio output buffer length mismatch! Destination size: ' + channelData.length + ' samples vs expected ' + $1 + ' samples!'; } for (var j = 0; j < $1; ++j) { channelData[j] = HEAPF32[buf + (j*numChannels + c)]; } } },  
- 388054: ($0) => { var SDL2 = Module['SDL2']; if ($0) { if (SDL2.capture.silenceTimer !== undefined) { clearInterval(SDL2.capture.silenceTimer); } if (SDL2.capture.stream !== undefined) { var tracks = SDL2.capture.stream.getAudioTracks(); for (var i = 0; i < tracks.length; i++) { SDL2.capture.stream.removeTrack(tracks[i]); } } if (SDL2.capture.scriptProcessorNode !== undefined) { SDL2.capture.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) {}; SDL2.capture.scriptProcessorNode.disconnect(); } if (SDL2.capture.mediaStreamNode !== undefined) { SDL2.capture.mediaStreamNode.disconnect(); } SDL2.capture = undefined; } else { if (SDL2.audio.scriptProcessorNode != undefined) { SDL2.audio.scriptProcessorNode.disconnect(); } if (SDL2.audio.silenceTimer !== undefined) { clearInterval(SDL2.audio.silenceTimer); } SDL2.audio = undefined; } if ((SDL2.audioContext !== undefined) && (SDL2.audio === undefined) && (SDL2.capture === undefined)) { SDL2.audioContext.close(); SDL2.audioContext = undefined; } },  
- 389060: ($0, $1, $2) => { var w = $0; var h = $1; var pixels = $2; if (!Module['SDL2']) Module['SDL2'] = {}; var SDL2 = Module['SDL2']; if (SDL2.ctxCanvas !== Module['canvas']) { SDL2.ctx = Browser.createContext(Module['canvas'], false, true); SDL2.ctxCanvas = Module['canvas']; } if (SDL2.w !== w || SDL2.h !== h || SDL2.imageCtx !== SDL2.ctx) { SDL2.image = SDL2.ctx.createImageData(w, h); SDL2.w = w; SDL2.h = h; SDL2.imageCtx = SDL2.ctx; } var data = SDL2.image.data; var src = pixels / 4; var dst = 0; var num; if (typeof CanvasPixelArray !== 'undefined' && data instanceof CanvasPixelArray) { num = data.length; while (dst < num) { var val = HEAP32[src]; data[dst ] = val & 0xff; data[dst+1] = (val >> 8) & 0xff; data[dst+2] = (val >> 16) & 0xff; data[dst+3] = 0xff; src++; dst += 4; } } else { if (SDL2.data32Data !== data) { SDL2.data32 = new Int32Array(data.buffer); SDL2.data8 = new Uint8Array(data.buffer); SDL2.data32Data = data; } var data32 = SDL2.data32; num = data32.length; data32.set(HEAP32.subarray(src, src + num)); var data8 = SDL2.data8; var i = 3; var j = i + 4*num; if (num % 8 == 0) { while (i < j) { data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; } } else { while (i < j) { data8[i] = 0xff; i = i + 4 | 0; } } } SDL2.ctx.putImageData(SDL2.image, 0, 0); },  
- 390526: ($0, $1, $2, $3, $4) => { var w = $0; var h = $1; var hot_x = $2; var hot_y = $3; var pixels = $4; var canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; var ctx = canvas.getContext("2d"); var image = ctx.createImageData(w, h); var data = image.data; var src = pixels / 4; var dst = 0; var num; if (typeof CanvasPixelArray !== 'undefined' && data instanceof CanvasPixelArray) { num = data.length; while (dst < num) { var val = HEAP32[src]; data[dst ] = val & 0xff; data[dst+1] = (val >> 8) & 0xff; data[dst+2] = (val >> 16) & 0xff; data[dst+3] = (val >> 24) & 0xff; src++; dst += 4; } } else { var data32 = new Int32Array(data.buffer); num = data32.length; data32.set(HEAP32.subarray(src, src + num)); } ctx.putImageData(image, 0, 0); var url = hot_x === 0 && hot_y === 0 ? "url(" + canvas.toDataURL() + "), auto" : "url(" + canvas.toDataURL() + ") " + hot_x + " " + hot_y + ", auto"; var urlBuf = _malloc(url.length + 1); stringToUTF8(url, urlBuf, url.length + 1); return urlBuf; },  
- 391514: ($0) => { if (Module['canvas']) { Module['canvas'].style['cursor'] = UTF8ToString($0); } },  
- 391597: () => { if (Module['canvas']) { Module['canvas'].style['cursor'] = 'none'; } },  
- 391666: () => { return window.innerWidth; },  
- 391696: () => { return window.innerHeight; }
+  379636: ($0, $1, $2, $3, $4, $5) => { try { localStorage.setItem('kgmap_prefs', JSON.stringify({ ui_lang: $0, ui_theme: $1, header_top_pad: $2, last_file: UTF8ToString($3), fp_down_mode: $4, fp_3d_view: $5 ? 1 : 0 })); } catch (e) {} },  
+ 379836: ($0, $1) => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); if (typeof p.last_file === 'string' && p.last_file.length > 0) { stringToUTF8(p.last_file, $0, $1); } } catch (e) {} },  
+ 380028: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.ui_lang === 'number') ? p.ui_lang : -1; } catch (e) { return -1; } },  
+ 380187: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.ui_theme === 'number') ? p.ui_theme : -1; } catch (e) { return -1; } },  
+ 380348: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.header_top_pad === 'number') ? p.header_top_pad : -1; } catch (e) { return -1; } },  
+ 380521: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); if (typeof p.fp_down_mode === 'number') return p.fp_down_mode; if (typeof p.fp_down_turns === 'number') return p.fp_down_turns ? 2 : 0; return -1; } catch (e) { return -1; } },  
+ 380770: () => { try { var p = JSON.parse(localStorage.getItem('kgmap_prefs') || '{}'); return (typeof p.fp_3d_view === 'number') ? p.fp_3d_view : -1; } catch (e) { return -1; } },  
+ 380935: () => { return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); },  
+ 381022: () => { return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); },  
+ 381111: ($0) => { var pos = ($0 > 0) ? $0 : 0; var neg = ($0 < 0) ? $0 : 0; document.documentElement.style.setProperty('--kgm-header-top-pad', pos + 'px'); document.documentElement.style.setProperty('--kgm-header-neg-margin', neg + 'px'); if (typeof kgmSyncCanvasSize === 'function') { setTimeout(kgmSyncCanvasSize, 20); setTimeout(kgmSyncCanvasSize, 120); } },  
+ 381456: ($0, $1, $2, $3, $4) => { var lang = $0; var bg = UTF8ToString($1); var acc = UTF8ToString($2); var txt = UTF8ToString($3); var sub = UTF8ToString($4); var show = function() { if (typeof kgmShowExitScreen === 'function') { kgmShowExitScreen(lang, bg, acc, txt, sub); } }; if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS exit save error:', err); show(); }); } else { show(); } },  
+ 381871: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS delete sync error:', err); }); } },  
+ 382017: () => { return Math.floor(window.innerWidth || document.documentElement.clientWidth || 0); },  
+ 382104: () => { return Math.floor(window.innerHeight || document.documentElement.clientHeight || 0); },  
+ 382193: () => { if (typeof kgmResetOrientationAndSync === 'function') { kgmResetOrientationAndSync(); } },  
+ 382285: () => { var btn = document.getElementById('btn-fullscreen'); if (btn) btn.click(); },  
+ 382364: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); }); } },  
+ 382503: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS save error:', err); }); } },  
+ 382642: ($0, $1) => { if (typeof kgmOpenImeInput === 'function') { kgmOpenImeInput(UTF8ToString($0), UTF8ToString($1)); } },  
+ 382746: () => { if (typeof FS !== 'undefined' && FS.syncfs) { FS.syncfs(false, function(err) { if (err) console.error('IDBFS rename sync error:', err); }); } },  
+ 382892: ($0) => { var str = UTF8ToString($0) + '\n\n' + 'Abort/Retry/Ignore/AlwaysIgnore? [ariA] :'; var reply = window.prompt(str, "i"); if (reply === null) { reply = "i"; } return reply.length === 1 ? reply.charCodeAt(0) : -1; },  
+ 383107: () => { if (typeof(AudioContext) !== 'undefined') { return true; } else if (typeof(webkitAudioContext) !== 'undefined') { return true; } return false; },  
+ 383254: () => { if ((typeof(navigator.mediaDevices) !== 'undefined') && (typeof(navigator.mediaDevices.getUserMedia) !== 'undefined')) { return true; } else if (typeof(navigator.webkitGetUserMedia) !== 'undefined') { return true; } return false; },  
+ 383488: ($0) => { if(typeof(Module['SDL2']) === 'undefined') { Module['SDL2'] = {}; } var SDL2 = Module['SDL2']; if (!$0) { SDL2.audio = {}; } else { SDL2.capture = {}; } if (!SDL2.audioContext) { if (typeof(AudioContext) !== 'undefined') { SDL2.audioContext = new AudioContext(); } else if (typeof(webkitAudioContext) !== 'undefined') { SDL2.audioContext = new webkitAudioContext(); } if (SDL2.audioContext) { if ((typeof navigator.userActivation) === 'undefined') { autoResumeAudioContext(SDL2.audioContext); } } } return SDL2.audioContext === undefined ? -1 : 0; },  
+ 384040: () => { var SDL2 = Module['SDL2']; return SDL2.audioContext.sampleRate; },  
+ 384108: ($0, $1, $2, $3) => { var SDL2 = Module['SDL2']; var have_microphone = function(stream) { if (SDL2.capture.silenceTimer !== undefined) { clearInterval(SDL2.capture.silenceTimer); SDL2.capture.silenceTimer = undefined; SDL2.capture.silenceBuffer = undefined } SDL2.capture.mediaStreamNode = SDL2.audioContext.createMediaStreamSource(stream); SDL2.capture.scriptProcessorNode = SDL2.audioContext.createScriptProcessor($1, $0, 1); SDL2.capture.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) { if ((SDL2 === undefined) || (SDL2.capture === undefined)) { return; } audioProcessingEvent.outputBuffer.getChannelData(0).fill(0.0); SDL2.capture.currentCaptureBuffer = audioProcessingEvent.inputBuffer; dynCall('vp', $2, [$3]); }; SDL2.capture.mediaStreamNode.connect(SDL2.capture.scriptProcessorNode); SDL2.capture.scriptProcessorNode.connect(SDL2.audioContext.destination); SDL2.capture.stream = stream; }; var no_microphone = function(error) { }; SDL2.capture.silenceBuffer = SDL2.audioContext.createBuffer($0, $1, SDL2.audioContext.sampleRate); SDL2.capture.silenceBuffer.getChannelData(0).fill(0.0); var silence_callback = function() { SDL2.capture.currentCaptureBuffer = SDL2.capture.silenceBuffer; dynCall('vp', $2, [$3]); }; SDL2.capture.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1000); if ((navigator.mediaDevices !== undefined) && (navigator.mediaDevices.getUserMedia !== undefined)) { navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(have_microphone).catch(no_microphone); } else if (navigator.webkitGetUserMedia !== undefined) { navigator.webkitGetUserMedia({ audio: true, video: false }, have_microphone, no_microphone); } },  
+ 385801: ($0, $1, $2, $3) => { var SDL2 = Module['SDL2']; SDL2.audio.scriptProcessorNode = SDL2.audioContext['createScriptProcessor']($1, 0, $0); SDL2.audio.scriptProcessorNode['onaudioprocess'] = function (e) { if ((SDL2 === undefined) || (SDL2.audio === undefined)) { return; } if (SDL2.audio.silenceTimer !== undefined) { clearInterval(SDL2.audio.silenceTimer); SDL2.audio.silenceTimer = undefined; SDL2.audio.silenceBuffer = undefined; } SDL2.audio.currentOutputBuffer = e['outputBuffer']; dynCall('vp', $2, [$3]); }; SDL2.audio.scriptProcessorNode['connect'](SDL2.audioContext['destination']); if (SDL2.audioContext.state === 'suspended') { SDL2.audio.silenceBuffer = SDL2.audioContext.createBuffer($0, $1, SDL2.audioContext.sampleRate); SDL2.audio.silenceBuffer.getChannelData(0).fill(0.0); var silence_callback = function() { if ((typeof navigator.userActivation) !== 'undefined') { if (navigator.userActivation.hasBeenActive) { SDL2.audioContext.resume(); } } SDL2.audio.currentOutputBuffer = SDL2.audio.silenceBuffer; dynCall('vp', $2, [$3]); SDL2.audio.currentOutputBuffer = undefined; }; SDL2.audio.silenceTimer = setInterval(silence_callback, ($1 / SDL2.audioContext.sampleRate) * 1000); } },  
+ 386976: ($0, $1) => { var SDL2 = Module['SDL2']; var numChannels = SDL2.capture.currentCaptureBuffer.numberOfChannels; for (var c = 0; c < numChannels; ++c) { var channelData = SDL2.capture.currentCaptureBuffer.getChannelData(c); if (channelData.length != $1) { throw 'Web Audio capture buffer length mismatch! Destination size: ' + channelData.length + ' samples vs expected ' + $1 + ' samples!'; } if (numChannels == 1) { for (var j = 0; j < $1; ++j) { setValue($0 + (j * 4), channelData[j], 'float'); } } else { for (var j = 0; j < $1; ++j) { setValue($0 + (((j * numChannels) + c) * 4), channelData[j], 'float'); } } } },  
+ 387581: ($0, $1) => { var SDL2 = Module['SDL2']; var buf = $0 >>> 2; var numChannels = SDL2.audio.currentOutputBuffer['numberOfChannels']; for (var c = 0; c < numChannels; ++c) { var channelData = SDL2.audio.currentOutputBuffer['getChannelData'](c); if (channelData.length != $1) { throw 'Web Audio output buffer length mismatch! Destination size: ' + channelData.length + ' samples vs expected ' + $1 + ' samples!'; } for (var j = 0; j < $1; ++j) { channelData[j] = HEAPF32[buf + (j*numChannels + c)]; } } },  
+ 388070: ($0) => { var SDL2 = Module['SDL2']; if ($0) { if (SDL2.capture.silenceTimer !== undefined) { clearInterval(SDL2.capture.silenceTimer); } if (SDL2.capture.stream !== undefined) { var tracks = SDL2.capture.stream.getAudioTracks(); for (var i = 0; i < tracks.length; i++) { SDL2.capture.stream.removeTrack(tracks[i]); } } if (SDL2.capture.scriptProcessorNode !== undefined) { SDL2.capture.scriptProcessorNode.onaudioprocess = function(audioProcessingEvent) {}; SDL2.capture.scriptProcessorNode.disconnect(); } if (SDL2.capture.mediaStreamNode !== undefined) { SDL2.capture.mediaStreamNode.disconnect(); } SDL2.capture = undefined; } else { if (SDL2.audio.scriptProcessorNode != undefined) { SDL2.audio.scriptProcessorNode.disconnect(); } if (SDL2.audio.silenceTimer !== undefined) { clearInterval(SDL2.audio.silenceTimer); } SDL2.audio = undefined; } if ((SDL2.audioContext !== undefined) && (SDL2.audio === undefined) && (SDL2.capture === undefined)) { SDL2.audioContext.close(); SDL2.audioContext = undefined; } },  
+ 389076: ($0, $1, $2) => { var w = $0; var h = $1; var pixels = $2; if (!Module['SDL2']) Module['SDL2'] = {}; var SDL2 = Module['SDL2']; if (SDL2.ctxCanvas !== Module['canvas']) { SDL2.ctx = Browser.createContext(Module['canvas'], false, true); SDL2.ctxCanvas = Module['canvas']; } if (SDL2.w !== w || SDL2.h !== h || SDL2.imageCtx !== SDL2.ctx) { SDL2.image = SDL2.ctx.createImageData(w, h); SDL2.w = w; SDL2.h = h; SDL2.imageCtx = SDL2.ctx; } var data = SDL2.image.data; var src = pixels / 4; var dst = 0; var num; if (typeof CanvasPixelArray !== 'undefined' && data instanceof CanvasPixelArray) { num = data.length; while (dst < num) { var val = HEAP32[src]; data[dst ] = val & 0xff; data[dst+1] = (val >> 8) & 0xff; data[dst+2] = (val >> 16) & 0xff; data[dst+3] = 0xff; src++; dst += 4; } } else { if (SDL2.data32Data !== data) { SDL2.data32 = new Int32Array(data.buffer); SDL2.data8 = new Uint8Array(data.buffer); SDL2.data32Data = data; } var data32 = SDL2.data32; num = data32.length; data32.set(HEAP32.subarray(src, src + num)); var data8 = SDL2.data8; var i = 3; var j = i + 4*num; if (num % 8 == 0) { while (i < j) { data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; data8[i] = 0xff; i = i + 4 | 0; } } else { while (i < j) { data8[i] = 0xff; i = i + 4 | 0; } } } SDL2.ctx.putImageData(SDL2.image, 0, 0); },  
+ 390542: ($0, $1, $2, $3, $4) => { var w = $0; var h = $1; var hot_x = $2; var hot_y = $3; var pixels = $4; var canvas = document.createElement("canvas"); canvas.width = w; canvas.height = h; var ctx = canvas.getContext("2d"); var image = ctx.createImageData(w, h); var data = image.data; var src = pixels / 4; var dst = 0; var num; if (typeof CanvasPixelArray !== 'undefined' && data instanceof CanvasPixelArray) { num = data.length; while (dst < num) { var val = HEAP32[src]; data[dst ] = val & 0xff; data[dst+1] = (val >> 8) & 0xff; data[dst+2] = (val >> 16) & 0xff; data[dst+3] = (val >> 24) & 0xff; src++; dst += 4; } } else { var data32 = new Int32Array(data.buffer); num = data32.length; data32.set(HEAP32.subarray(src, src + num)); } ctx.putImageData(image, 0, 0); var url = hot_x === 0 && hot_y === 0 ? "url(" + canvas.toDataURL() + "), auto" : "url(" + canvas.toDataURL() + ") " + hot_x + " " + hot_y + ", auto"; var urlBuf = _malloc(url.length + 1); stringToUTF8(url, urlBuf, url.length + 1); return urlBuf; },  
+ 391530: ($0) => { if (Module['canvas']) { Module['canvas'].style['cursor'] = UTF8ToString($0); } },  
+ 391613: () => { if (Module['canvas']) { Module['canvas'].style['cursor'] = 'none'; } },  
+ 391682: () => { return window.innerWidth; },  
+ 391712: () => { return window.innerHeight; }
 };
 function web_trigger_binary_export(path_ptr,filename_ptr,mime_ptr) { var path = UTF8ToString(path_ptr); var fname = UTF8ToString(filename_ptr); var mime = UTF8ToString(mime_ptr); try { var data = FS.readFile(path); var blob = new Blob([data], { type: mime }); var url = URL.createObjectURL(blob); var a = document.createElement('a'); a.href = url; a.download = fname; document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url); } catch (e) { console.error('Export failed:', e); } }
 
