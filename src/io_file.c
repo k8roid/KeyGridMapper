@@ -95,7 +95,7 @@ void load_dir_config(void) {
         } else if (sscanf(line, "LANG=%d", &v) == 1) {
             if (v == LANG_EN || v == LANG_JA) ui_lang = v;
         } else if (sscanf(line, "FP_DOWN_MODE=%d", &v) == 1) {
-            if (v >= 0 && v < FP_DOWN_MODE_COUNT) fp_down_mode = v;
+            fp_down_mode = (v == 2) ? FP_DOWN_TURN_ONLY : FP_DOWN_STRAFE_BACK;
         } else if (sscanf(line, "FP_DOWN_TURNS=%d", &v) == 1) {
             fp_down_mode = (v != 0) ? FP_DOWN_TURN_ONLY : FP_DOWN_STRAFE_BACK;
         } else if (sscanf(line, "FP_3D_VIEW=%d", &v) == 1) {

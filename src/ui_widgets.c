@@ -723,10 +723,8 @@ void execute_move_pad_btn(int id) {
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA
                      ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "↓動作: 後退（向き維持）"
-                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "↓動作: 振り返って後退"
-                                                              : "↓動作: 後ろを向く（反転）")
-                     : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back (keep dir)"
-                        : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Down mode: Turn & Back"
+                                                              : "↓動作: 回転（180度反転）")
+                     : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back"
                                                               : "Down mode: Turn 180"));
     }
     needs_redraw = true;
@@ -858,11 +856,9 @@ void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col) {
             SDL_RenderDrawLine(ren, (int)(cx + 10), (int)(cy - 6), (int)(cx + 4), (int)(cy + 6));
         }
     } else if (id == MPAD_DOWN_MODE) {
-        /* x: 向き維持後退 / 反転後退 / 反転のみ */
+        /* x: 向き維持後退 / 回転(反転) */
         if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
             draw_move_pad_icon(ren, MPAD_STRAFE_B, r, col);
-        } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
-            draw_move_pad_icon(ren, MPAD_BACK, r, col);
         } else {
             draw_move_pad_icon(ren, MPAD_TURN_180, r, col);
         }
@@ -907,8 +903,7 @@ void draw_move_pad(SDL_Renderer *ren) {
         bool is_on = (i == MPAD_NOCLIP && fp_noclip) ||
                      (i == MPAD_AUTOVISIT && fp_autovisit) ||
                      (i == MPAD_DOWN_MODE);
-        SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan :
-                           (fp_down_mode == FP_DOWN_TURN_BACK) ? th->accent_orange : th->accent_green;
+        SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan : th->accent_green;
         SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
                          (i == MPAD_AUTOVISIT) ? th->accent_cyan : down_c;
         SDL_Color bg = (is_hov || is_on) ? th->list_sel_bg : th->bg;
@@ -937,11 +932,9 @@ void draw_move_pad(SDL_Renderer *ren) {
                                  : (fp_autovisit ? "v AutoVisit:ON" : "v AutoVisit:OFF");
     } else if (move_pad_hover == MPAD_DOWN_MODE) {
         lbl = ui_lang == LANG_JA
-            ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x ↓:後退(維持)"
-               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x ↓:反転後退"
-                                                     : "x ↓:反転")
+            ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x ↓:後退"
+                                                     : "x ↓:回転")
             : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x Dn:Back"
-               : (fp_down_mode == FP_DOWN_TURN_BACK) ? "x Dn:Turn&Back"
                                                      : "x Dn:Turn180");
     }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,

@@ -1307,9 +1307,7 @@ void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh)
             : (ui_lang == LANG_JA ? "自動踏破:OFF" : "AutoVisit:OFF");
         const char *down_lbl = (fp_down_mode == FP_DOWN_STRAFE_BACK)
             ? (ui_lang == LANG_JA ? "↓:後退(維持)" : "Dn:Back")
-            : ((fp_down_mode == FP_DOWN_TURN_BACK)
-                ? (ui_lang == LANG_JA ? "↓:反転後退" : "Dn:Turn&Back")
-                : (ui_lang == LANG_JA ? "↓:反転" : "Dn:Turn180"));
+            : (ui_lang == LANG_JA ? "↓:回転(180)" : "Dn:Turn180");
         snprintf(compass, sizeof(compass), "[%c] %s | %s | %s | %s",
                  DIR_CHARS[d], ui_lang == LANG_JA ? DIR_NAMES_JA[d] : DIR_NAMES_EN[d],
                  clip_lbl, visit_lbl, down_lbl);
@@ -1342,9 +1340,6 @@ void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh)
                 if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
                     icon_id = MPAD_STRAFE_B;
                     ic = th->accent_cyan;
-                } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
-                    icon_id = MPAD_BACK;
-                    ic = th->accent_orange;
                 } else {
                     icon_id = MPAD_TURN_180;
                     ic = th->accent_green;
@@ -1411,9 +1406,6 @@ void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh)
                 if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
                     icon_id = MPAD_STRAFE_B;
                     ic = th->accent_cyan;
-                } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
-                    icon_id = MPAD_BACK;
-                    ic = th->accent_orange;
                 } else {
                     icon_id = MPAD_TURN_180;
                     ic = th->accent_green;

@@ -214,9 +214,8 @@ typedef struct {
 
 enum {
     FP_DOWN_STRAFE_BACK = 0, /* 前方を向いたまま後退 */
-    FP_DOWN_TURN_BACK   = 1, /* 後ろを振り返って後退 */
-    FP_DOWN_TURN_ONLY   = 2, /* その場で後ろを向く（反転） */
-    FP_DOWN_MODE_COUNT  = 3
+    FP_DOWN_TURN_ONLY   = 1, /* その場で後ろを向く（回転/反転） */
+    FP_DOWN_MODE_COUNT  = 2
 };
 
 enum {

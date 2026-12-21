@@ -99,7 +99,7 @@ int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
 bool fp_show_help = true;           /* 主観モード中に3で操作キー表示トグル */
 bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
-int fp_down_mode = FP_DOWN_STRAFE_BACK; /* xで↓動作を3種循環切替 */
+int fp_down_mode = FP_DOWN_STRAFE_BACK; /* xで↓動作を2種切替 (後退/回転) */
 int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 int tp_orig_f = 0;
@@ -1081,8 +1081,12 @@ void load_web_prefs(void) {
             return -1;
         } catch (e) { return -1; }
     });
-    if (loaded_down_mode >= 0 && loaded_down_mode < FP_DOWN_MODE_COUNT) {
-        fp_down_mode = loaded_down_mode;
+    if (loaded_down_mode == 2) {
+        fp_down_mode = FP_DOWN_TURN_ONLY;
+    } else if (loaded_down_mode == 1) {
+        fp_down_mode = FP_DOWN_STRAFE_BACK;
+    } else if (loaded_down_mode == 0) {
+        fp_down_mode = FP_DOWN_STRAFE_BACK;
     }
     int loaded_3d = EM_ASM_INT({
         try {
@@ -2087,9 +2091,6 @@ static void execute_fp_zone_action(int fpz) {
     } else if (fpz == FPZ_MOVE_BACK) {
         if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
             step_forward(-1);
-        } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
-            map.dir = (map.dir + 2) % 4;
-            step_forward(1);
         } else {
             map.dir = (map.dir + 2) % 4;
         }
@@ -4183,10 +4184,8 @@ static void process_event(SDL_Event *ev_ptr) {
                             snprintf(status_msg, sizeof(status_msg),
                                      ui_lang == LANG_JA
                                          ? ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "↓動作: 後退（向き維持）"
-                                            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "↓動作: 振り返って後退"
-                                                                                  : "↓動作: 後ろを向く（反転）")
-                                         : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back (keep dir)"
-                                            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Down mode: Turn & Back"
+                                                                                  : "↓動作: 回転（180度反転）")
+                                         : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Down mode: Step Back"
                                                                                   : "Down mode: Turn 180"));
                         }
                         break;
@@ -4200,9 +4199,6 @@ static void process_event(SDL_Event *ev_ptr) {
                         } else if (view_mode == MODE_FIRSTPERSON) {
                             if (fp_down_mode == FP_DOWN_STRAFE_BACK) {
                                 step_forward(-1);
-                            } else if (fp_down_mode == FP_DOWN_TURN_BACK) {
-                                map.dir = (map.dir + 2) % 4;
-                                step_forward(1);
                             } else {
                                 map.dir = (map.dir + 2) % 4;
                                 snprintf(status_msg, sizeof(status_msg),

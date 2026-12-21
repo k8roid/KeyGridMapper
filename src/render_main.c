@@ -1397,9 +1397,8 @@ void render(SDL_Renderer *ren) {
         const char *help_fp_en[] = {
             "[1st-Person Controls] (3: Back to 3D)",
             (fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Up/Dn / L/R     : Move Fwd/Back / Turn L,R"
-            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "Up/Dn / L/R     : Fwd/Turn&Back / Turn L,R"
                                                   : "Up/Dn / L/R     : Move Fwd/180 / Turn L,R",
-            "Ctrl+Arr,/ \\,x  : Strafe / DnMode (3-way)",
+            "Ctrl+Arr,/ \\,x  : Strafe/Swap / DnMode(2)",
             "Shift+Arrows    : Wall ON / Any Wall OFF",
             "d b l o i c->Arr: Door/Bar/Lock/1Way/Grate/Conv",
             "PgUp/Dn / < >   : Go Floor Up / Floor Down",
@@ -1421,9 +1420,8 @@ void render(SDL_Renderer *ren) {
         const char *help_fp_ja[] = {
             "[主観モード操作] (3: 3D画面へ戻る)",
             (fp_down_mode == FP_DOWN_STRAFE_BACK) ? "上下 / 左右     : 前進・後退(維持) / 旋回"
-            : (fp_down_mode == FP_DOWN_TURN_BACK) ? "上下 / 左右     : 前進・反転後退 / 旋回"
-                                                  : "上下 / 左右     : 前進・反転 / 左・右旋回",
-            "Ctrl+矢,/ \\,x   : 蟹歩き / ↓動作切替(3種)",
+                                                  : "上下 / 左右     : 前進・回転(180) / 旋回",
+            "Ctrl+矢,/ \\,x   : 蟹歩き・↓入替 / ↓切替(2種)",
             "Shift+矢印      : 通常壁ON / 各種壁OFF",
             "d b l o i c->矢 : 扉/閂扉/鍵扉/一通/鉄格/ｺﾝﾍﾞｱ",
             "PgUp/Dn / < >   : 上の階層 / 下の階層へ移動",
