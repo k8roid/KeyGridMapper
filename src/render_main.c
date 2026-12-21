@@ -1900,9 +1900,9 @@ void render(SDL_Renderer *ren) {
         };
         static const char *m_desc_ja[] = {
             ": 踏破色ON・現在地移動 ／ 選択中のパレットを適用",
-            ": 床情報を削除（壁は保持）",
+            ": スポイト（床パレットを選択／右クリックは非固定）",
             ": 通常壁ON ／ 各種壁OFF ／ 選択中のパレットを適用",
-            ": 壁を削除",
+            ": スポイト（壁パレットを選択／右クリックは非固定）",
             ": ワープ先座標を確定",
             ": その他メニュー（パレット表示など）",
             NULL
@@ -1920,7 +1920,7 @@ void render(SDL_Renderer *ren) {
             ": Visited ON & Move / Apply selected palette",
             ": Delete floor data (keep walls)",
             ": Toggle solid wall / Clear / Apply selected palette",
-            ": Delete wall",
+            ": Eyedropper (pick wall / R-click: unpinned)",
             ": Set warp destination",
             ": Open Other Menu (Palettes, etc.)",
             NULL
