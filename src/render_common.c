@@ -736,6 +736,13 @@ void draw_wall_segment(SDL_Renderer *ren, int x1, int y1, int x2, int y2, uint8_
         } else {
             for (int y = y1; y < y2; y += 4) SDL_RenderDrawLine(ren, x1 - 1, y, x1 + 1, y);
         }
+    } else if (type == WALL_INVISIBLE) {
+        SDL_SetRenderDrawColor(ren, th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, 255);
+        if (horiz) {
+            for (int x = x1; x < x2; x += 4) SDL_RenderDrawLine(ren, x, y1, (x + 1 < x2) ? x + 1 : x2, y1);
+        } else {
+            for (int y = y1; y < y2; y += 4) SDL_RenderDrawLine(ren, x1, y, x1, (y + 1 < y2) ? y + 1 : y2);
+        }
     }
 }
 

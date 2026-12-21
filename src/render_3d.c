@@ -272,6 +272,26 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
     if (r.w <= 0 || r.h <= 0) return;
     const ThemePalette *th = cur_theme();
 
+    if (wtype == WALL_INVISIBLE) {
+        SDL_Color inv_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 10);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, inv_c.r, inv_c.g, inv_c.b, 50);
+        SDL_RenderFillRect(ren, &r);
+        SDL_SetRenderDrawColor(ren, inv_c.r, inv_c.g, inv_c.b, 145);
+        for (int x = r.x; x < r.x + r.w; x += 6) {
+            int ex = (x + 2 < r.x + r.w) ? x + 2 : r.x + r.w - 1;
+            SDL_RenderDrawLine(ren, x, r.y, ex, r.y);
+            SDL_RenderDrawLine(ren, x, r.y + r.h - 1, ex, r.y + r.h - 1);
+        }
+        for (int y = r.y; y < r.y + r.h; y += 6) {
+            int ey = (y + 2 < r.y + r.h) ? y + 2 : r.y + r.h - 1;
+            SDL_RenderDrawLine(ren, r.x, y, r.x, ey);
+            SDL_RenderDrawLine(ren, r.x + r.w - 1, y, r.x + r.w - 1, ey);
+        }
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        return;
+    }
+
     if (wtype == WALL_GRATE) {
         SDL_Color frame_col = shade_color(th->fp_wall_base.r, th->fp_wall_base.g, th->fp_wall_base.b, depth, 4);
         SDL_Color bar_shd   = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -18);
@@ -750,6 +770,28 @@ static void draw_3d_front_wall(SDL_Renderer *ren, SDL_Rect r, uint8_t wtype, int
 static void draw_3d_side_wall(SDL_Renderer *ren, int fx, int fy1, int fy2,
                               int bx, int by1, int by2, uint8_t wtype, int depth) {
     const ThemePalette *th = cur_theme();
+    if (wtype == WALL_INVISIBLE) {
+        SDL_Color inv_c = shade_color(th->wall_secret.r, th->wall_secret.g, th->wall_secret.b, depth, 10);
+        int x_min = (fx < bx) ? fx : bx;
+        int x_max = (fx > bx) ? fx : bx;
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, inv_c.r, inv_c.g, inv_c.b, 42);
+        if (x_max > x_min) {
+            for (int x = x_min; x <= x_max; x++) {
+                float t = (float)(x - fx) / (float)(bx - fx);
+                int y1 = (int)(fy1 + (by1 - fy1) * t);
+                int y2 = (int)(fy2 + (by2 - fy2) * t);
+                SDL_RenderDrawLine(ren, x, y1, x, y2);
+            }
+        }
+        SDL_SetRenderDrawColor(ren, inv_c.r, inv_c.g, inv_c.b, 130);
+        SDL_RenderDrawLine(ren, fx, fy1, bx, by1);
+        SDL_RenderDrawLine(ren, fx, fy2, bx, by2);
+        SDL_RenderDrawLine(ren, bx, by1, bx, by2);
+        SDL_RenderDrawLine(ren, fx, fy1, fx, fy2);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        return;
+    }
     if (wtype == WALL_GRATE) {
         SDL_Color bar_shd = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -18);
         SDL_Color bar_col = shade_color(th->wall_grate.r, th->wall_grate.g, th->wall_grate.b, depth, -2);

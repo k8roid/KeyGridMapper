@@ -884,6 +884,7 @@ const char *get_wall_brush_label(uint8_t wtype) {
         case WALL_LOCKED:     return (ui_lang == LANG_JA) ? "鍵付き扉" : "Locked Door";
         case WALL_SECRET:     return (ui_lang == LANG_JA) ? "隠し扉" : "Secret Door";
         case WALL_GRATE:      return (ui_lang == LANG_JA) ? "鉄格子" : "Grate";
+        case WALL_INVISIBLE:  return (ui_lang == LANG_JA) ? "見えない壁" : "Invisible Wall";
         case WALL_BARRED_POS: return (ui_lang == LANG_JA) ? "閂扉（北/東側）" : "Barred (N/E)";
         case WALL_BARRED_NEG: return (ui_lang == LANG_JA) ? "閂扉（南/西側）" : "Barred (S/W)";
         case WALL_ONEWAY_POS: return (ui_lang == LANG_JA) ? "一方通行（北/東）" : "One-Way (N/E)";
@@ -1208,7 +1209,7 @@ const char *PENDING_NAMES_EN[] = {
     "None",
     "Door / Secret (d)",
     "One-Way (o)",
-    "Grate (i)",
+    "InvisWall / Grate (i)",
     "Conveyor (c)",
     "Barred Door (b)",
     "Locked Door (l)"
@@ -1218,7 +1219,7 @@ const char *PENDING_NAMES_JA[] = {
     "なし",
     "扉 / 隠し扉 (d)",
     "一方通行 (o)",
-    "鉄格子 (i)",
+    "見えない壁 / 鉄格子 (i)",
     "コンベア (c)",
     "閂扉 (b)",
     "鍵付き扉 (l)"
@@ -1429,8 +1430,8 @@ static void toggle_floor_tile(uint8_t t) {
 
 /* 巡回切替 (seq配列の順に巡回し、末尾の次はTILE_NONEへ) */
 static int normalize_wall_pal_idx(int wi) {
-    if (wi == 6) return 5; /* WALL_BARRED_NEG -> WALL_BARRED_POS */
-    if (wi == 8) return 7; /* WALL_ONEWAY_NEG -> WALL_ONEWAY_POS */
+    if (wi == 7) return 6; /* WALL_BARRED_NEG -> WALL_BARRED_POS */
+    if (wi == 9) return 8; /* WALL_ONEWAY_NEG -> WALL_ONEWAY_POS */
     return wi;
 }
 
@@ -1540,9 +1541,15 @@ static void apply_pending_wall(int f, int x, int y, int abs_dir, int pend_type) 
         placed_ja = "鍵付き扉";
         placed_en = "Locked Door";
     } else if (pend_type == PENDING_GRATE) {
-        target = WALL_GRATE;
-        placed_ja = "鉄格子";
-        placed_en = "Grate";
+        if (cur_wall == WALL_INVISIBLE) {
+            target = WALL_GRATE;
+            placed_ja = "鉄格子";
+            placed_en = "Grate";
+        } else {
+            target = WALL_INVISIBLE;
+            placed_ja = "見えない壁";
+            placed_en = "Invisible Wall";
+        }
     } else if (pend_type == PENDING_BARRED) {
         if (cur_wall == WALL_BARRED_POS) {
             target = WALL_BARRED_NEG;
@@ -2223,6 +2230,8 @@ static void execute_fp_zone_action(int fpz) {
                 else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
                 else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
                 else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
+                else if (wall_brush_type == WALL_INVISIBLE)   { next_w = WALL_GRATE;      cycled_brush = true; }
+                else if (wall_brush_type == WALL_GRATE)       { next_w = WALL_INVISIBLE;  cycled_brush = true; }
             }
             set_wall_edge(map.cur_floor, map.cx, map.cy, target_dir, next_w);
             if (!wall_brush_pinned) {
@@ -2696,12 +2705,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
                 if (fi >= 0) {
                     if (floor_pal_edit_mode) {
-                        if (fi == FLOOR_PAL_COUNT) {
-                            extern uint32_t get_default_floor_pal_hidden_mask(void);
-                            floor_pal_hidden_mask = get_default_floor_pal_hidden_mask();
-                            save_pal_visibility_cfg();
-                            needs_redraw = true;
-                        } else {
+                        if (fi < FLOOR_PAL_COUNT) {
                             fi = normalize_floor_pal_idx(fi);
                             if (fi > 0) {
                                 floor_pal_hidden_mask ^= (1u << fi);
@@ -2789,9 +2793,20 @@ static void process_event(SDL_Event *ev_ptr) {
             if (wall_palette_open && !wall_menu_open && !floor_menu_open) {
                 SDL_Rect wbox, wtitle, wclose;
                 get_wall_pal_rect(&wbox, &wtitle, &wclose, NULL, NULL, NULL, NULL);
-                if (point_in_rect(ev.button.x, ev.button.y, wclose)) {
-                    wall_palette_open = false;
+                if (wall_pal_edit_mode && point_in_rect(ev.button.x, ev.button.y, wall_pal_ok_rect)) {
+                    bring_float_to_front(FWIN_WALL_PAL);
                     wall_pal_edit_mode = false;
+                    save_pal_visibility_cfg();
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, wclose)) {
+                    if (wall_pal_edit_mode) {
+                        wall_pal_hidden_mask = wall_pal_mask_backup;
+                        wall_pal_edit_mode = false;
+                    }
+                    wall_palette_open = false;
                     wall_pal_hover = -1;
                     needs_redraw = true;
                     g_running = running;
@@ -2799,7 +2814,13 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, wall_pal_cfg_rect)) {
                     bring_float_to_front(FWIN_WALL_PAL);
-                    wall_pal_edit_mode = !wall_pal_edit_mode;
+                    if (!wall_pal_edit_mode) {
+                        wall_pal_mask_backup = wall_pal_hidden_mask;
+                        wall_pal_edit_mode = true;
+                    } else {
+                        wall_pal_hidden_mask = wall_pal_mask_backup;
+                        wall_pal_edit_mode = false;
+                    }
                     needs_redraw = true;
                     g_running = running;
                     return;
@@ -2870,9 +2891,20 @@ static void process_event(SDL_Event *ev_ptr) {
             if (floor_palette_open && !wall_menu_open && !floor_menu_open) {
                 SDL_Rect fbox, ftitle, fclose_r;
                 get_floor_pal_rect(&fbox, &ftitle, &fclose_r, NULL, NULL, NULL, NULL);
-                if (point_in_rect(ev.button.x, ev.button.y, fclose_r)) {
-                    floor_palette_open = false;
+                if (floor_pal_edit_mode && point_in_rect(ev.button.x, ev.button.y, floor_pal_ok_rect)) {
+                    bring_float_to_front(FWIN_FLOOR_PAL);
                     floor_pal_edit_mode = false;
+                    save_pal_visibility_cfg();
+                    needs_redraw = true;
+                    g_running = running;
+                    return;
+                }
+                if (point_in_rect(ev.button.x, ev.button.y, fclose_r)) {
+                    if (floor_pal_edit_mode) {
+                        floor_pal_hidden_mask = floor_pal_mask_backup;
+                        floor_pal_edit_mode = false;
+                    }
+                    floor_palette_open = false;
                     floor_pal_hover = -1;
                     needs_redraw = true;
                     g_running = running;
@@ -2880,7 +2912,13 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, floor_pal_cfg_rect)) {
                     bring_float_to_front(FWIN_FLOOR_PAL);
-                    floor_pal_edit_mode = !floor_pal_edit_mode;
+                    if (!floor_pal_edit_mode) {
+                        floor_pal_mask_backup = floor_pal_hidden_mask;
+                        floor_pal_edit_mode = true;
+                    } else {
+                        floor_pal_hidden_mask = floor_pal_mask_backup;
+                        floor_pal_edit_mode = false;
+                    }
                     needs_redraw = true;
                     g_running = running;
                     return;
@@ -2913,12 +2951,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     int fi = hit_floor_palette_item(ev.button.x, ev.button.y);
                     if (fi >= 0) {
                         if (floor_pal_edit_mode) {
-                            if (fi == FLOOR_PAL_COUNT) {
-                                extern uint32_t get_default_floor_pal_hidden_mask(void);
-                                floor_pal_hidden_mask = get_default_floor_pal_hidden_mask();
-                                save_pal_visibility_cfg();
-                                needs_redraw = true;
-                            } else {
+                            if (fi < FLOOR_PAL_COUNT) {
                                 fi = normalize_floor_pal_idx(fi);
                                 if (fi > 0) {
                                     floor_pal_hidden_mask ^= (1u << fi);
@@ -3389,6 +3422,8 @@ static void process_event(SDL_Event *ev_ptr) {
                             else if (wall_brush_type == WALL_ONEWAY_NEG)  { next_w = WALL_ONEWAY_POS; cycled_brush = true; }
                             else if (wall_brush_type == WALL_BARRED_POS)  { next_w = WALL_BARRED_NEG; cycled_brush = true; }
                             else if (wall_brush_type == WALL_BARRED_NEG)  { next_w = WALL_BARRED_POS; cycled_brush = true; }
+                            else if (wall_brush_type == WALL_INVISIBLE)   { next_w = WALL_GRATE;      cycled_brush = true; }
+                            else if (wall_brush_type == WALL_GRATE)       { next_w = WALL_INVISIBLE;  cycled_brush = true; }
                             else                                          { next_w = wall_brush_type; }
                         }
                         set_wall_edge(map.cur_floor, hover_x, hover_y, hover_dir, next_w);

@@ -108,6 +108,7 @@ enum {
     WALL_BARRED_POS,
     WALL_BARRED_NEG,
     WALL_LOCKED,
+    WALL_INVISIBLE,
     WALL_MAX
 };
 
@@ -116,7 +117,7 @@ enum {
     PENDING_NONE = 0,
     PENDING_DOOR,       /* d -> 矢印 (扉 / 隠し扉循環) */
     PENDING_ONEWAY,     /* o -> 矢印 (一方通行 / 反転) */
-    PENDING_GRATE,      /* i -> 矢印 */
+    PENDING_GRATE,      /* i -> 矢印 (鉄格子 / 見えない壁循環) */
     PENDING_CONVEYOR,   /* c -> 矢印 (コンベア) */
     PENDING_BARRED,     /* b -> 矢印 (閂扉) */
     PENDING_LOCKED,     /* l -> 矢印 (鍵付き扉) */
@@ -475,7 +476,7 @@ extern int ui_btn_count;
 extern const FloorPalItem FLOOR_PAL_ITEMS[];
 #define FLOOR_PAL_COUNT 23
 extern const uint8_t WALL_PAL_ITEMS[];
-#define WALL_PAL_COUNT 9
+#define WALL_PAL_COUNT 10
 
 extern SDL_Renderer *g_ren;
 extern bool clip_select_waiting_first;
@@ -676,6 +677,10 @@ extern bool floor_pal_resizing_left;
 extern bool wall_pal_resizing_left;
 extern SDL_Rect floor_pal_cfg_rect;
 extern SDL_Rect wall_pal_cfg_rect;
+extern SDL_Rect floor_pal_ok_rect;
+extern SDL_Rect wall_pal_ok_rect;
+extern uint32_t floor_pal_mask_backup;
+extern uint32_t wall_pal_mask_backup;
 extern bool floor_pal_edit_mode;
 extern bool wall_pal_edit_mode;
 extern uint32_t floor_pal_hidden_mask;
