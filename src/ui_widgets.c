@@ -54,10 +54,8 @@ const char **get_other_menu_labels(void) {
     static const char *labels_ja[OMENU_COUNT] = {
         "元に戻す",
         "やり直す",
-        "床パレット",
-        "壁パレット",
-        "2Dマップ別窓",
-        "3Dビュー別窓",
+        "床・壁パレット",
+        "2D/3D別窓",
         "3D MOVE設定",
         "表示・視点",
         "階層・移動",
@@ -68,10 +66,8 @@ const char **get_other_menu_labels(void) {
     static const char *labels_en[OMENU_COUNT] = {
         "Undo",
         "Redo",
-        "Floor Palette",
-        "Wall Palette",
-        "2D Map Window",
-        "3D View Window",
+        "Floor/Wall Palettes",
+        "2D/3D Windows",
         "3D Move Config",
         "View",
         "Floor & Move",
@@ -315,23 +311,14 @@ uint32_t wall_pal_hidden_mask = 0;
 static bool pal_cfg_loaded = false;
 
 void save_pal_visibility_cfg(void) {
-    FILE *fp = fopen("kgmap_pal.cfg", "w");
-    if (!fp) return;
-    fprintf(fp, "%08X\n%08X\n", floor_pal_hidden_mask, wall_pal_hidden_mask);
-    fclose(fp);
+    /* 設定ファイル保存は廃止 */
 }
 
 void load_pal_visibility_cfg(void) {
-    if (pal_cfg_loaded) return;
+    /* 設定ファイル読み込みは廃止（常に全表示・デフォルト状態） */
     pal_cfg_loaded = true;
-    FILE *fp = fopen("kgmap_pal.cfg", "r");
-    if (!fp) return;
-    unsigned int fm = 0, wm = 0;
-    if (fscanf(fp, "%x %x", &fm, &wm) == 2) {
-        floor_pal_hidden_mask = (uint32_t)(fm & ~1u); /* 左上(0)は常時表示 */
-        wall_pal_hidden_mask  = (uint32_t)(wm & ~1u); /* 左上(0)は常時表示 */
-    }
-    fclose(fp);
+    floor_pal_hidden_mask = 0;
+    wall_pal_hidden_mask = 0;
 }
 
 static bool is_floor_pal_sub_item(int i) {

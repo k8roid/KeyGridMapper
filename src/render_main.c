@@ -1512,6 +1512,152 @@ void render(SDL_Renderer *ren) {
     }
 
     /* y/n 確認ダイアログを画面中央の最前面にモーダル表示 */
+
+    /* 特殊壁サブメニュー描画 */
+    if (wall_menu_open) {
+        const char *labels_ja[WMENU_COUNT] = {
+            "扉", "鍵付き扉", "隠し扉", "鉄格子", "閂扉  ▶", "一方通行 ▶"
+        };
+        const char *labels_en[WMENU_COUNT] = {
+            "Door", "Locked Door", "Secret Door", "Grate", "Barred ▶", "One-Way ▶"
+        };
+        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+        SDL_Rect mr = get_wall_menu_rect();
+
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mr);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &mr);
+
+        for (int i = 0; i < WMENU_COUNT; i++) {
+            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+            if (i == wall_menu_hover) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &ir);
+            }
+            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
+                      (i == wall_menu_hover) ? th->accent_yellow : th->text_main);
+        }
+
+        /* 閂扉 / 一方通行のホバー時サブ選択肢 */
+        if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
+            SDL_Rect sr = get_wall_submenu_rect(wall_menu_hover);
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+            SDL_RenderFillRect(ren, &sr);
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &sr);
+
+            bool is_horiz = (wall_menu_dir == DIR_N || wall_menu_dir == DIR_S);
+            const char *sub_ja_bh[2] = { "↑ 側に閂", "↓ 側に閂" };
+            const char *sub_ja_bv[2] = { "→ 側に閂", "← 側に閂" };
+            const char *sub_en_bh[2] = { "Bar on ↑ side", "Bar on ↓ side" };
+            const char *sub_en_bv[2] = { "Bar on → side", "Bar on ← side" };
+            const char *sub_ja_oh[2] = { "↑ へ通過可", "↓ へ通過可" };
+            const char *sub_ja_ov[2] = { "→ へ通過可", "← へ通過可" };
+            const char *sub_en_oh[2] = { "Pass to ↑", "Pass to ↓" };
+            const char *sub_en_ov[2] = { "Pass to →", "Pass to ←" };
+            const char **slabels = (wall_menu_hover == WMENU_BARRED)
+                ? (ui_lang == LANG_JA ? (is_horiz ? sub_ja_bh : sub_ja_bv)
+                                      : (is_horiz ? sub_en_bh : sub_en_bv))
+                : (ui_lang == LANG_JA ? (is_horiz ? sub_ja_oh : sub_ja_ov)
+                                      : (is_horiz ? sub_en_oh : sub_en_ov));
+
+            for (int si = 0; si < 2; si++) {
+                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
+                if (si == wall_menu_sub_hover) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sir);
+                }
+                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
+                          (si == wall_menu_sub_hover) ? th->accent_yellow : th->text_main);
+            }
+        }
+    }
+
+    /* 床サブメニュー描画 */
+    if (floor_menu_open) {
+        const char *labels_ja[FMENU_COUNT] = {
+            "消去       ▶", "玄室", "イベント",
+            "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶",
+            "メモ入力"
+        };
+        const char *labels_en[FMENU_COUNT] = {
+            "Clear      ▶", "Enemy Room", "Event",
+            "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶",
+            "Memo"
+        };
+        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+        SDL_Rect mr = get_floor_menu_rect();
+
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mr);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &mr);
+
+        for (int i = 0; i < FMENU_COUNT; i++) {
+            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+            if (i == floor_menu_hover) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &ir);
+            }
+            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
+                      (i == floor_menu_hover) ? th->accent_yellow : th->text_main);
+        }
+
+        int sub_cnt = get_floor_sub_count(floor_menu_hover);
+        if (sub_cnt > 0) {
+            SDL_Rect sr = get_floor_submenu_rect(floor_menu_hover);
+            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+            SDL_RenderFillRect(ren, &sr);
+            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
+            SDL_RenderDrawRect(ren, &sr);
+
+            static const char *s_ja_cl[3] = { "消去（床のみ）", "消去（床・壁）", "消去（踏破色）" };
+            static const char *s_en_cl[3] = { "Clear (Floor)", "Clear (Floor+Walls)", "Clear (Visited)" };
+            static const char *s_ja_fl[3] = { "上り階段", "下り階段", "エレベーター" };
+            static const char *s_en_fl[3] = { "Stairs Up", "Stairs Down", "Elevator" };
+            static const char *s_ja_tr[4] = { "ピット", "シュート", "回転床", "ワープ" };
+            static const char *s_en_tr[4] = { "Pit", "Chute", "Spinner", "Warp" };
+            static const char *s_ja_sp[2] = { "ダークゾーン", "魔法禁止" };
+            static const char *s_en_sp[2] = { "Dark Zone", "Anti-Magic" };
+            static const char *s_ja_cv[4] = { "↑ 北", "→ 東", "↓ 南", "← 西" };
+            static const char *s_en_cv[4] = { "↑ North", "→ East", "↓ South", "← West" };
+            static const char *s_ja_ot[3] = { "スイッチ", "メッセージ床", "石" };
+            static const char *s_en_ot[3] = { "Switch", "Message", "Rock" };
+
+            const char **slabels = NULL;
+            if (floor_menu_hover == FMENU_CLEAR)         slabels = (ui_lang == LANG_JA) ? s_ja_cl : s_en_cl;
+            else if (floor_menu_hover == FMENU_FLOOR)    slabels = (ui_lang == LANG_JA) ? s_ja_fl : s_en_fl;
+            else if (floor_menu_hover == FMENU_TRAP)     slabels = (ui_lang == LANG_JA) ? s_ja_tr : s_en_tr;
+            else if (floor_menu_hover == FMENU_SPECIAL)  slabels = (ui_lang == LANG_JA) ? s_ja_sp : s_en_sp;
+            else if (floor_menu_hover == FMENU_CONVEYOR) slabels = (ui_lang == LANG_JA) ? s_ja_cv : s_en_cv;
+            else                                         slabels = (ui_lang == LANG_JA) ? s_ja_ot : s_en_ot;
+
+            for (int si = 0; si < sub_cnt; si++) {
+                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
+                if (si == floor_menu_sub_hover) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sir);
+                }
+                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
+                          (si == floor_menu_sub_hover) ? th->accent_yellow : th->text_main);
+            }
+        }
+    }
+
+    for (int zi = 0; zi < FWIN_COUNT; zi++) {
+        switch (float_z_order[zi]) {
+            case FWIN_2D:        draw_floating_2d_window(ren); break;
+            case FWIN_3D:        draw_floating_3d_window(ren); break;
+            case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
+            case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
+            case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
+            default: break;
+        }
+    }
+
     if (input_mode == INPUT_CONFIRM_LOCKED ||
         input_mode == INPUT_CONFIRM_WARP ||
         input_mode == INPUT_CONFIRM_TP ||
@@ -1694,151 +1840,6 @@ void render(SDL_Renderer *ren) {
         draw_ui_button(ren, (SDL_Rect){ bx0 + btn_w + btn_gap, by0, btn_w, mbh },
                        ui_lang == LANG_JA ? "いいえ" : "No",
                        th->box_bg, th->box_border, th->text_sub, UIBTN_MODAL_NO, 0);
-    }
-
-    /* 特殊壁サブメニュー描画 */
-    if (wall_menu_open) {
-        const char *labels_ja[WMENU_COUNT] = {
-            "扉", "鍵付き扉", "隠し扉", "鉄格子", "閂扉  ▶", "一方通行 ▶"
-        };
-        const char *labels_en[WMENU_COUNT] = {
-            "Door", "Locked Door", "Secret Door", "Grate", "Barred ▶", "One-Way ▶"
-        };
-        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
-        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-        SDL_Rect mr = get_wall_menu_rect();
-
-        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
-        SDL_RenderFillRect(ren, &mr);
-        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
-        SDL_RenderDrawRect(ren, &mr);
-
-        for (int i = 0; i < WMENU_COUNT; i++) {
-            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
-            if (i == wall_menu_hover) {
-                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                SDL_RenderFillRect(ren, &ir);
-            }
-            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
-                      (i == wall_menu_hover) ? th->accent_yellow : th->text_main);
-        }
-
-        /* 閂扉 / 一方通行のホバー時サブ選択肢 */
-        if (wall_menu_hover == WMENU_BARRED || wall_menu_hover == WMENU_ONEWAY) {
-            SDL_Rect sr = get_wall_submenu_rect(wall_menu_hover);
-            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
-            SDL_RenderFillRect(ren, &sr);
-            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
-            SDL_RenderDrawRect(ren, &sr);
-
-            bool is_horiz = (wall_menu_dir == DIR_N || wall_menu_dir == DIR_S);
-            const char *sub_ja_bh[2] = { "↑ 側に閂", "↓ 側に閂" };
-            const char *sub_ja_bv[2] = { "→ 側に閂", "← 側に閂" };
-            const char *sub_en_bh[2] = { "Bar on ↑ side", "Bar on ↓ side" };
-            const char *sub_en_bv[2] = { "Bar on → side", "Bar on ← side" };
-            const char *sub_ja_oh[2] = { "↑ へ通過可", "↓ へ通過可" };
-            const char *sub_ja_ov[2] = { "→ へ通過可", "← へ通過可" };
-            const char *sub_en_oh[2] = { "Pass to ↑", "Pass to ↓" };
-            const char *sub_en_ov[2] = { "Pass to →", "Pass to ←" };
-            const char **slabels = (wall_menu_hover == WMENU_BARRED)
-                ? (ui_lang == LANG_JA ? (is_horiz ? sub_ja_bh : sub_ja_bv)
-                                      : (is_horiz ? sub_en_bh : sub_en_bv))
-                : (ui_lang == LANG_JA ? (is_horiz ? sub_ja_oh : sub_ja_ov)
-                                      : (is_horiz ? sub_en_oh : sub_en_ov));
-
-            for (int si = 0; si < 2; si++) {
-                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
-                if (si == wall_menu_sub_hover) {
-                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                    SDL_RenderFillRect(ren, &sir);
-                }
-                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
-                          (si == wall_menu_sub_hover) ? th->accent_yellow : th->text_main);
-            }
-        }
-    }
-
-    /* 床サブメニュー描画 */
-    if (floor_menu_open) {
-        const char *labels_ja[FMENU_COUNT] = {
-            "消去       ▶", "玄室", "イベント",
-            "フロア移動 ▶", "トラップ   ▶", "特殊エリア ▶", "コンベア   ▶", "その他     ▶",
-            "メモ入力"
-        };
-        const char *labels_en[FMENU_COUNT] = {
-            "Clear      ▶", "Enemy Room", "Event",
-            "Floor Move ▶", "Trap       ▶", "Special    ▶", "Conveyor   ▶", "Other      ▶",
-            "Memo"
-        };
-        const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
-        int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-        SDL_Rect mr = get_floor_menu_rect();
-
-        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
-        SDL_RenderFillRect(ren, &mr);
-        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
-        SDL_RenderDrawRect(ren, &mr);
-
-        for (int i = 0; i < FMENU_COUNT; i++) {
-            SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
-            if (i == floor_menu_hover) {
-                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                SDL_RenderFillRect(ren, &ir);
-            }
-            draw_text(ren, font_sm, labels[i], ir.x + 8, ir.y + 4,
-                      (i == floor_menu_hover) ? th->accent_yellow : th->text_main);
-        }
-
-        int sub_cnt = get_floor_sub_count(floor_menu_hover);
-        if (sub_cnt > 0) {
-            SDL_Rect sr = get_floor_submenu_rect(floor_menu_hover);
-            SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
-            SDL_RenderFillRect(ren, &sr);
-            SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
-            SDL_RenderDrawRect(ren, &sr);
-
-            static const char *s_ja_cl[3] = { "消去（床のみ）", "消去（床・壁）", "消去（踏破色）" };
-            static const char *s_en_cl[3] = { "Clear (Floor)", "Clear (Floor+Walls)", "Clear (Visited)" };
-            static const char *s_ja_fl[3] = { "上り階段", "下り階段", "エレベーター" };
-            static const char *s_en_fl[3] = { "Stairs Up", "Stairs Down", "Elevator" };
-            static const char *s_ja_tr[4] = { "ピット", "シュート", "回転床", "ワープ" };
-            static const char *s_en_tr[4] = { "Pit", "Chute", "Spinner", "Warp" };
-            static const char *s_ja_sp[2] = { "ダークゾーン", "魔法禁止" };
-            static const char *s_en_sp[2] = { "Dark Zone", "Anti-Magic" };
-            static const char *s_ja_cv[4] = { "↑ 北", "→ 東", "↓ 南", "← 西" };
-            static const char *s_en_cv[4] = { "↑ North", "→ East", "↓ South", "← West" };
-            static const char *s_ja_ot[3] = { "スイッチ", "メッセージ床", "石" };
-            static const char *s_en_ot[3] = { "Switch", "Message", "Rock" };
-
-            const char **slabels = NULL;
-            if (floor_menu_hover == FMENU_CLEAR)         slabels = (ui_lang == LANG_JA) ? s_ja_cl : s_en_cl;
-            else if (floor_menu_hover == FMENU_FLOOR)    slabels = (ui_lang == LANG_JA) ? s_ja_fl : s_en_fl;
-            else if (floor_menu_hover == FMENU_TRAP)     slabels = (ui_lang == LANG_JA) ? s_ja_tr : s_en_tr;
-            else if (floor_menu_hover == FMENU_SPECIAL)  slabels = (ui_lang == LANG_JA) ? s_ja_sp : s_en_sp;
-            else if (floor_menu_hover == FMENU_CONVEYOR) slabels = (ui_lang == LANG_JA) ? s_ja_cv : s_en_cv;
-            else                                         slabels = (ui_lang == LANG_JA) ? s_ja_ot : s_en_ot;
-
-            for (int si = 0; si < sub_cnt; si++) {
-                SDL_Rect sir = { sr.x + 2, sr.y + 4 + si * item_h, sr.w - 4, item_h };
-                if (si == floor_menu_sub_hover) {
-                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                    SDL_RenderFillRect(ren, &sir);
-                }
-                draw_text(ren, font_sm, slabels[si], sir.x + 8, sir.y + 4,
-                          (si == floor_menu_sub_hover) ? th->accent_yellow : th->text_main);
-            }
-        }
-    }
-
-    for (int zi = 0; zi < FWIN_COUNT; zi++) {
-        switch (float_z_order[zi]) {
-            case FWIN_2D:        draw_floating_2d_window(ren); break;
-            case FWIN_3D:        draw_floating_3d_window(ren); break;
-            case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
-            case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
-            case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
-            default: break;
-        }
     }
 
     /* その他メニュー描画 (キー表記なし・▶右揃え・幅自動調整) */

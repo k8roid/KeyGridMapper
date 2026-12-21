@@ -1834,13 +1834,15 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
     } else if (main_idx == OMENU_MOUSE_HELP) {
         mouse_help_open = true;
     } else if (main_idx == OMENU_FLOOR_PAL) {
-        floor_palette_open = !floor_palette_open;
+        bool next_open = !(floor_palette_open && wall_palette_open);
+        floor_palette_open = next_open;
+        wall_palette_open = next_open;
         floor_pal_hover = -1;
-        if (floor_palette_open) bring_float_to_front(FWIN_FLOOR_PAL);
-    } else if (main_idx == OMENU_WALL_PAL) {
-        wall_palette_open = !wall_palette_open;
         wall_pal_hover = -1;
-        if (wall_palette_open) bring_float_to_front(FWIN_WALL_PAL);
+        if (next_open) {
+            bring_float_to_front(FWIN_FLOOR_PAL);
+            bring_float_to_front(FWIN_WALL_PAL);
+        }
     } else if (main_idx == OMENU_MOVE_PAD) {
         move_pad_open = !move_pad_open;
         move_pad_hover = -1;
@@ -1948,19 +1950,17 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
             }
         }
     } else if (main_idx == OMENU_DETACH_2D) {
-        map2d_float_open = !map2d_float_open;
+        bool next_open = !(map2d_float_open && view3d_float_open);
+        map2d_float_open = next_open;
+        view3d_float_open = next_open;
         other_menu_open = false;
-        if (map2d_float_open) bring_float_to_front(FWIN_2D);
-        snprintf(status_msg, sizeof(status_msg), "%s", map2d_float_open
-            ? (ui_lang == LANG_JA ? "2Dマップを別窓表示にしました" : "2D map floated")
-            : (ui_lang == LANG_JA ? "2Dマップを元の位置に戻しました" : "2D map docked"));
-    } else if (main_idx == OMENU_DETACH_3D) {
-        view3d_float_open = !view3d_float_open;
-        other_menu_open = false;
-        if (view3d_float_open) bring_float_to_front(FWIN_3D);
-        snprintf(status_msg, sizeof(status_msg), "%s", view3d_float_open
-            ? (ui_lang == LANG_JA ? "3Dビューを別窓表示にしました" : "3D view floated")
-            : (ui_lang == LANG_JA ? "3Dビューを元の位置に戻しました" : "3D view docked"));
+        if (next_open) {
+            bring_float_to_front(FWIN_2D);
+            bring_float_to_front(FWIN_3D);
+        }
+        snprintf(status_msg, sizeof(status_msg), "%s", next_open
+            ? (ui_lang == LANG_JA ? "2D/3Dを別窓表示にしました" : "2D/3D windows floated")
+            : (ui_lang == LANG_JA ? "2D/3Dを元の位置に戻しました" : "2D/3D windows docked"));
     } else if (main_idx == OMENU_FILE) {
         if (sub_idx == 0) {
             save_map(current_file);
