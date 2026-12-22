@@ -29,7 +29,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: C:/Users/Public/Documents/Wondershare/CreatorTemp/tmpr9_0l257.js
+// include: C:/msys64/tmp/tmpazeu2za5.js
 
   if (!Module['expectedDataFileDownloads']) Module['expectedDataFileDownloads'] = 0;
   Module['expectedDataFileDownloads']++;
@@ -156,7 +156,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
   })();
 
-// end include: C:/Users/Public/Documents/Wondershare/CreatorTemp/tmpr9_0l257.js
+// end include: C:/msys64/tmp/tmpazeu2za5.js
 
 
 var programArgs = [];
