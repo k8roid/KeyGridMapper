@@ -109,15 +109,58 @@
   <div id="canvas-wrap">
     <canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
   </div>
+  <div id="kgm-loading-overlay" style="position:fixed; inset:0; z-index:99990; background:#16181c; color:#ebebeb; display:flex; align-items:center; justify-content:center; flex-direction:column; gap:14px; font-family:sans-serif; padding:24px;">
+    <div style="font-size:18px; font-weight:bold; color:#ffd250;">KeyGridMapper</div>
+    <div id="kgm-loading-text" style="font-size:14px; color:#d0d5dd;">読み込み中...</div>
+    <div style="width:min(320px, 80vw); height:8px; background:#2c323b; border-radius:4px; overflow:hidden; border:1px solid #464b55;">
+      <div id="kgm-loading-bar" style="width:0%; height:100%; background:#64e1e1; transition:width 0.12s linear;"></div>
+    </div>
+    <div id="kgm-loading-pct" style="font-size:12px; color:#9196a0;">0%</div>
+  </div>
 
   <script>
+    function kgmHideLoading() {
+      var ov = document.getElementById('kgm-loading-overlay');
+      if (ov) ov.style.display = 'none';
+      var c = document.getElementById('canvas');
+      if (c) c.focus();
+    }
+
     var Module = {
       canvas: (function() {
         var c = document.getElementById('canvas');
         c.focus();
         return c;
       })(),
+      setStatus: function(text) {
+        var ov = document.getElementById('kgm-loading-overlay');
+        if (!ov || ov.style.display === 'none') return;
+        var txtEl = document.getElementById('kgm-loading-text');
+        var barEl = document.getElementById('kgm-loading-bar');
+        var pctEl = document.getElementById('kgm-loading-pct');
+        if (!text) {
+          if (txtEl) txtEl.textContent = '起動準備中...';
+          if (barEl) barEl.style.width = '100%';
+          if (pctEl) pctEl.textContent = '100%';
+          return;
+        }
+        var m = text.match(/\((\d+(?:\.\d+)?)\/(\d+)\)/);
+        if (m) {
+          var loaded = parseFloat(m[1]);
+          var total = parseFloat(m[2]);
+          if (total > 0) {
+            var pct = Math.min(100, Math.round((loaded / total) * 100));
+            if (barEl) barEl.style.width = pct + '%';
+            if (pctEl) pctEl.textContent = pct + '%';
+          }
+          if (txtEl) txtEl.textContent = 'データを読み込み中...';
+        } else {
+          if (txtEl) txtEl.textContent = text;
+        }
+      },
       onRuntimeInitialized: function() {
+        var txtEl = document.getElementById('kgm-loading-text');
+        if (txtEl) txtEl.textContent = '保存データを初期化中...';
         var fs = Module.FS || FS;
         var idbfs = (typeof IDBFS !== 'undefined') ? IDBFS : (fs.filesystems && fs.filesystems.IDBFS);
         try { fs.mkdir('/save'); } catch (e) {}
@@ -125,6 +168,7 @@
         fs.syncfs(true, function(err) {
           if (err) console.error('IDBFS init error:', err);
           Module.ccall('on_web_idbfs_ready', null, [], []);
+          kgmHideLoading();
         });
       }
     };

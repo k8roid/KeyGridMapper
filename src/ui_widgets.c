@@ -575,6 +575,8 @@ void ensure_float_visible_on_open(int id) {
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     SDL_Rect box = { 0, 0, 0, 0 };
     int *px = NULL, *py = NULL;
+    int *pw = NULL, *ph = NULL;
+    int def_w = 0, def_h = 0;
     if (id == FWIN_FLOOR_PAL) {
         get_floor_pal_rect(&box, NULL, NULL, NULL, NULL, NULL, NULL);
         px = &floor_pal_x;
@@ -587,6 +589,32 @@ void ensure_float_visible_on_open(int id) {
         get_move_pad_rect(&box, NULL, NULL, NULL);
         px = &move_pad_x;
         py = &move_pad_y;
+    } else if (id == FWIN_2D) {
+        px = &map2d_float_x;
+        py = &map2d_float_y;
+        pw = &map2d_float_w;
+        ph = &map2d_float_h;
+        def_w = 420;
+        def_h = 444;
+        if (*px + *pw > ww || *py + *ph > wh) {
+            *pw = def_w;
+            *ph = def_h;
+        }
+        box.w = *pw;
+        box.h = *ph;
+    } else if (id == FWIN_3D) {
+        px = &view3d_float_x;
+        py = &view3d_float_y;
+        pw = &view3d_float_w;
+        ph = &view3d_float_h;
+        def_w = 440;
+        def_h = 340;
+        if (*px + *pw > ww || *py + *ph > wh) {
+            *pw = def_w;
+            *ph = def_h;
+        }
+        box.w = *pw;
+        box.h = *ph;
     } else {
         return;
     }
@@ -1542,8 +1570,6 @@ static void get_float_rects_common(int *x, int *y, int *w, int *h, int min_w, in
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (*w < min_w) *w = min_w;
     if (*h < min_h) *h = min_h;
-    if (*w > ww - 8) *w = (ww > min_w + 8) ? (ww - 8) : min_w;
-    if (*h > wh - 8) *h = (wh > min_h + 8) ? (wh - 8) : min_h;
     clamp_float_pos_title_1px(x, y, *w, title_h, ww, wh);
     if (out_box)   *out_box   = (SDL_Rect){ *x, *y, *w, *h };
     if (out_title) *out_title = (SDL_Rect){ *x, *y, *w - title_h, title_h };

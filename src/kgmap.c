@@ -1967,6 +1967,10 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
         bool next_open = !(map2d_float_open && view3d_float_open);
         map2d_float_open = next_open;
         view3d_float_open = next_open;
+        if (next_open) {
+            ensure_float_visible_on_open(FWIN_2D);
+            ensure_float_visible_on_open(FWIN_3D);
+        }
         other_menu_open = false;
         if (next_open) {
             bring_float_to_front(FWIN_2D);
