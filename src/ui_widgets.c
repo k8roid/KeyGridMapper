@@ -569,19 +569,11 @@ const uint8_t WALL_PAL_ITEMS[] = {
     WALL_ONEWAY_NEG
 };
 
-static void clamp_float_pos_title_1px(int *x, int *y, int w, int h, int ww, int wh) {
-    if (w >= ww) {
-        *x = 0;
-    } else {
-        if (*x < 0) *x = 0;
-        if (*x + w > ww) *x = ww - w;
-    }
-    if (h >= wh) {
-        *y = 0;
-    } else {
-        if (*y < 0) *y = 0;
-        if (*y + h > wh) *y = wh - h;
-    }
+static void clamp_float_pos_title_1px(int *x, int *y, int w, int title_h, int ww, int wh) {
+    if (*x > ww - 1) *x = ww - 1;
+    if (*x + w < 1) *x = 1 - w;
+    if (*y > wh - 1) *y = wh - 1;
+    if (*y + title_h < 1) *y = 1 - title_h;
 }
 
 void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close,
@@ -604,7 +596,7 @@ void get_floor_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_cl
     h = req_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
-    clamp_float_pos_title_1px(&floor_pal_x, &floor_pal_y, w, h, ww, wh);
+    clamp_float_pos_title_1px(&floor_pal_x, &floor_pal_y, w, title_h, ww, wh);
     if (out_box)   *out_box   = (SDL_Rect){ floor_pal_x, floor_pal_y, w, h };
     floor_pal_cfg_rect = (SDL_Rect){ floor_pal_x + w - title_h * 2, floor_pal_y, title_h, title_h };
     if (out_title) *out_title = (SDL_Rect){ floor_pal_x, floor_pal_y, w - title_h * 2, title_h };
@@ -635,7 +627,7 @@ void get_wall_pal_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
     h = req_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
-    clamp_float_pos_title_1px(&wall_pal_x, &wall_pal_y, w, h, ww, wh);
+    clamp_float_pos_title_1px(&wall_pal_x, &wall_pal_y, w, title_h, ww, wh);
     if (out_box)   *out_box   = (SDL_Rect){ wall_pal_x, wall_pal_y, w, h };
     wall_pal_cfg_rect = (SDL_Rect){ wall_pal_x + w - title_h * 2, wall_pal_y, title_h, title_h };
     if (out_title) *out_title = (SDL_Rect){ wall_pal_x, wall_pal_y, w - title_h * 2, title_h };
@@ -1197,7 +1189,7 @@ void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
     int h = title_h + pad * 2 + btn + info_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
-    clamp_float_pos_title_1px(&move_pad_x, &move_pad_y, w, h, ww, wh);
+    clamp_float_pos_title_1px(&move_pad_x, &move_pad_y, w, title_h, ww, wh);
     if (out_box)   *out_box   = (SDL_Rect){ move_pad_x, move_pad_y, w, h };
     if (out_title) *out_title = (SDL_Rect){ move_pad_x, move_pad_y, w - title_h, title_h };
     if (out_close) *out_close = (SDL_Rect){ move_pad_x + w - title_h, move_pad_y, title_h, title_h };
@@ -1517,7 +1509,7 @@ static void get_float_rects_common(int *x, int *y, int *w, int *h, int min_w, in
     if (*h < min_h) *h = min_h;
     if (*w > ww - 8) *w = (ww > min_w + 8) ? (ww - 8) : min_w;
     if (*h > wh - 8) *h = (wh > min_h + 8) ? (wh - 8) : min_h;
-    clamp_float_pos_title_1px(x, y, *w, *h, ww, wh);
+    clamp_float_pos_title_1px(x, y, *w, title_h, ww, wh);
     if (out_box)   *out_box   = (SDL_Rect){ *x, *y, *w, *h };
     if (out_title) *out_title = (SDL_Rect){ *x, *y, *w - title_h, title_h };
     if (out_close) *out_close = (SDL_Rect){ *x + *w - title_h, *y, title_h, title_h };
