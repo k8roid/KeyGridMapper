@@ -721,5 +721,6 @@ enum {
 };
 extern int float_z_order[FWIN_COUNT];
 void bring_float_to_front(int id);
+void ensure_float_visible_on_open(int id);
 
 #endif /* KGMAP_H */

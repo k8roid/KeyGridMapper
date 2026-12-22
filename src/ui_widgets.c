@@ -569,6 +569,41 @@ const uint8_t WALL_PAL_ITEMS[] = {
     WALL_ONEWAY_NEG
 };
 
+
+void ensure_float_visible_on_open(int id) {
+    int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
+    SDL_Rect box = { 0, 0, 0, 0 };
+    int *px = NULL, *py = NULL;
+    if (id == FWIN_FLOOR_PAL) {
+        get_floor_pal_rect(&box, NULL, NULL, NULL, NULL, NULL, NULL);
+        px = &floor_pal_x;
+        py = &floor_pal_y;
+    } else if (id == FWIN_WALL_PAL) {
+        get_wall_pal_rect(&box, NULL, NULL, NULL, NULL, NULL, NULL);
+        px = &wall_pal_x;
+        py = &wall_pal_y;
+    } else if (id == FWIN_MOVE_PAD) {
+        get_move_pad_rect(&box, NULL, NULL, NULL);
+        px = &move_pad_x;
+        py = &move_pad_y;
+    } else {
+        return;
+    }
+    if (box.w >= ww) {
+        *px = 0;
+    } else {
+        if (*px < 0) *px = 0;
+        if (*px + box.w > ww) *px = ww - box.w;
+    }
+    if (box.h >= wh) {
+        *py = 0;
+    } else {
+        if (*py < 0) *py = 0;
+        if (*py + box.h > wh) *py = wh - box.h;
+    }
+}
+
 static void clamp_float_pos_title_1px(int *x, int *y, int w, int title_h, int ww, int wh) {
     if (*x > ww - 1) *x = ww - 1;
     if (*x + w < 1) *x = 1 - w;

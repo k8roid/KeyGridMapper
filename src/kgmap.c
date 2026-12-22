@@ -687,6 +687,7 @@ static void handle_floor_secondary_action_ex(int gx, int gy, int px, int py, boo
     Cell *c = &map.grid[map.cur_floor][gy][gx];
     floor_palette_open = true;
     floor_pal_hover = -1;
+    ensure_float_visible_on_open(FWIN_FLOOR_PAL);
     bring_float_to_front(FWIN_FLOOR_PAL);
     if (c->tile != TILE_NONE) {
         set_floor_brush_mode(FBRUSH_TILE, c->tile, pinned);
@@ -929,6 +930,7 @@ static void handle_wall_secondary_action_ex(int gx, int gy, int dir, int px, int
     uint8_t w = get_cell_wall(&map.grid[map.cur_floor][gy][gx], dir);
     wall_palette_open = true;
     wall_pal_hover = -1;
+    ensure_float_visible_on_open(FWIN_WALL_PAL);
     bring_float_to_front(FWIN_WALL_PAL);
     if (w == WALL_NONE || w == WALL_SOLID) {
         set_wall_brush_mode(WALL_NONE, false);
@@ -1847,13 +1849,18 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
         floor_pal_hover = -1;
         wall_pal_hover = -1;
         if (next_open) {
+            ensure_float_visible_on_open(FWIN_FLOOR_PAL);
+            ensure_float_visible_on_open(FWIN_WALL_PAL);
             bring_float_to_front(FWIN_FLOOR_PAL);
             bring_float_to_front(FWIN_WALL_PAL);
         }
     } else if (main_idx == OMENU_MOVE_PAD) {
         move_pad_open = !move_pad_open;
         move_pad_hover = -1;
-        if (move_pad_open) bring_float_to_front(FWIN_MOVE_PAD);
+        if (move_pad_open) {
+            ensure_float_visible_on_open(FWIN_MOVE_PAD);
+            bring_float_to_front(FWIN_MOVE_PAD);
+        }
     } else if (main_idx == OMENU_VIEW) {
         if (sub_idx == 0) {
             view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
