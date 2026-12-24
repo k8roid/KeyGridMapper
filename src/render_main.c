@@ -1,5 +1,21 @@
 #include "kgmap.h"
 
+/* ヘッドアップモード用 移動・転回アニメーション状態 */
+static int anim_prev_cx = -1, anim_prev_cy = -1, anim_prev_dir = -1, anim_prev_f = -1;
+static bool anim_prev_headup = false;
+static Uint32 anim_start_ms = 0;
+static const Uint32 HEADUP_ANIM_MS = 160;
+static float anim_off_sx = 0.0f, anim_off_sy = 0.0f;
+static float anim_rot_deg = 0.0f;
+static bool headup_anim_active = false;
+static SDL_Texture *headup_anim_tex = NULL;
+static int headup_anim_tex_sz = 0;
+
+static float headup_ease_out(float t) {
+    float u = 1.0f - t;
+    return 1.0f - u * u * u;
+}
+
 void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h) {
     const ThemePalette *th = cur_theme();
     int sz = map.size;
@@ -22,6 +38,62 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     last_grid_ox = ox;
     last_grid_oy = oy;
     last_grid_cell_px = cell_px;
+
+    /* ヘッドアップ移動・転回アニメーションのトリガー判定 */
+    float cur_off_x = 0.0f, cur_off_y = 0.0f, cur_rot = 0.0f;
+    if (map2d_headup) {
+        if (anim_prev_headup && anim_prev_f == f && anim_prev_cx >= 0) {
+            int ddx = map.cx - anim_prev_cx;
+            int ddy = map.cy - anim_prev_cy;
+            /* トーラス最短差分 */
+            if (ddx > sz / 2) ddx -= sz;
+            if (ddx < -sz / 2) ddx += sz;
+            if (ddy > sz / 2) ddy -= sz;
+            if (ddy < -sz / 2) ddy += sz;
+
+            int ddir = ((int)map.dir - anim_prev_dir + 4) & 3;
+            if (ddir == 3) ddir = -1; /* 左90度 */
+
+            if (ddx != 0 || ddy != 0 || ddir != 0) {
+                /* ワールド移動量を現在の画面向き(map.dir)のスクリーン移動量に変換 */
+                float sdx = 0.0f, sdy = 0.0f;
+                if (map.dir == DIR_N)      { sdx = (float)ddx;  sdy = (float)-ddy; }
+                else if (map.dir == DIR_E) { sdx = (float)-ddy; sdy = (float)-ddx; }
+                else if (map.dir == DIR_S) { sdx = (float)-ddx; sdy = (float)ddy;  }
+                else if (map.dir == DIR_W) { sdx = (float)ddy;  sdy = (float)ddx;  }
+
+                /* 新しい位置に瞬時に切り替わった分だけ逆方向にオフセットを掛けて補間する */
+                anim_off_sx = sdx * (float)cell_px;
+                anim_off_sy = sdy * (float)cell_px;
+                anim_rot_deg = (float)(ddir * 90);
+                anim_start_ms = SDL_GetTicks();
+                headup_anim_active = true;
+            }
+        }
+        anim_prev_cx = map.cx;
+        anim_prev_cy = map.cy;
+        anim_prev_dir = (int)map.dir;
+        anim_prev_f = f;
+        anim_prev_headup = true;
+
+        if (headup_anim_active) {
+            Uint32 elapsed = SDL_GetTicks() - anim_start_ms;
+            if (elapsed >= HEADUP_ANIM_MS) {
+                headup_anim_active = false;
+                cur_off_x = cur_off_y = cur_rot = 0.0f;
+            } else {
+                float t = headup_ease_out((float)elapsed / (float)HEADUP_ANIM_MS);
+                float rem = 1.0f - t;
+                cur_off_x = anim_off_sx * rem;
+                cur_off_y = anim_off_sy * rem;
+                cur_rot = anim_rot_deg * rem;
+                needs_redraw = true;
+            }
+        }
+    } else {
+        anim_prev_headup = false;
+        headup_anim_active = false;
+    }
 
     /* 外周座標目盛り (下X・左Yのみ) */
     char num[16];
@@ -73,7 +145,32 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         }
     }
 
-    /* グリッド描画 */
+    /* グリッド描画 (アニメーション中はオフスクリーンへ描画して回転・移動) */
+    SDL_Texture *prev_target = NULL;
+    int real_ox = ox, real_oy = oy;
+    bool use_anim_tex = (map2d_headup && headup_anim_active && ren == g_ren);
+    if (use_anim_tex) {
+        if (!headup_anim_tex || headup_anim_tex_sz != grid_px) {
+            if (headup_anim_tex) SDL_DestroyTexture(headup_anim_tex);
+            headup_anim_tex = SDL_CreateTexture(
+                ren, SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_TARGET, grid_px, grid_px
+            );
+            headup_anim_tex_sz = grid_px;
+            if (headup_anim_tex) {
+                SDL_SetTextureBlendMode(headup_anim_tex, SDL_BLENDMODE_BLEND);
+            }
+        }
+        if (headup_anim_tex) {
+            prev_target = SDL_GetRenderTarget(ren);
+            SDL_SetRenderTarget(ren, headup_anim_tex);
+            SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+            SDL_RenderClear(ren);
+            ox = 0;
+            oy = 0;
+        } else {
+            use_anim_tex = false;
+        }
+    }
     for (int sy = 0; sy < disp_sz; sy++) {
         for (int sx = 0; sx < disp_sz; sx++) {
             int x = sx, y = sz - 1 - sy;
@@ -341,6 +438,22 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     }
 
     /* 情報・操作パネル (横長:右側 / 縦長全画面:下部) */
+
+    if (use_anim_tex && headup_anim_tex) {
+        SDL_SetRenderTarget(ren, prev_target);
+        ox = real_ox;
+        oy = real_oy;
+        SDL_Rect clip_r = { ox, oy, grid_px, grid_px };
+        SDL_RenderSetClipRect(ren, &clip_r);
+        SDL_Rect dst_r = {
+            ox + (int)cur_off_x,
+            oy + (int)cur_off_y,
+            grid_px,
+            grid_px
+        };
+        SDL_RenderCopyEx(ren, headup_anim_tex, NULL, &dst_r, (double)cur_rot, NULL, SDL_FLIP_NONE);
+        SDL_RenderSetClipRect(ren, NULL);
+    }
 }
 
 void render(SDL_Renderer *ren) {
