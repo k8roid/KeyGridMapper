@@ -915,3 +915,96 @@ void perform_file_rename(const char *new_raw) {
     }
 }
 
+
+
+static void get_layout_config_path(char *out, size_t out_sz) {
+    char *base_path = SDL_GetBasePath();
+    if (base_path) {
+        snprintf(out, out_sz, "%skgmap_layout.cfg", base_path);
+        SDL_free(base_path);
+    } else {
+        snprintf(out, out_sz, "kgmap_layout.cfg");
+    }
+}
+
+void save_layout_config(void) {
+    char cfg_path[512];
+    get_layout_config_path(cfg_path, sizeof(cfg_path));
+    FILE *fp = fopen(cfg_path, "w");
+    if (!fp) return;
+    fprintf(fp, "floor_pal_open=%d\n", floor_palette_open ? 1 : 0);
+    fprintf(fp, "floor_pal_ghost=%d\n", floor_pal_ghost ? 1 : 0);
+    fprintf(fp, "floor_pal_x=%d\n", floor_pal_x);
+    fprintf(fp, "floor_pal_y=%d\n", floor_pal_y);
+    fprintf(fp, "floor_pal_scale=%.4f\n", floor_pal_scale);
+    fprintf(fp, "floor_pal_w=%d\n", floor_pal_w);
+    fprintf(fp, "floor_pal_h=%d\n", floor_pal_h);
+    fprintf(fp, "floor_pal_hidden_mask=%08X\n", (unsigned int)floor_pal_hidden_mask);
+    fprintf(fp, "wall_pal_open=%d\n", wall_palette_open ? 1 : 0);
+    fprintf(fp, "wall_pal_ghost=%d\n", wall_pal_ghost ? 1 : 0);
+    fprintf(fp, "wall_pal_x=%d\n", wall_pal_x);
+    fprintf(fp, "wall_pal_y=%d\n", wall_pal_y);
+    fprintf(fp, "wall_pal_scale=%.4f\n", wall_pal_scale);
+    fprintf(fp, "wall_pal_w=%d\n", wall_pal_w);
+    fprintf(fp, "wall_pal_h=%d\n", wall_pal_h);
+    fprintf(fp, "wall_pal_hidden_mask=%08X\n", (unsigned int)wall_pal_hidden_mask);
+    fprintf(fp, "move_pad_open=%d\n", move_pad_open ? 1 : 0);
+    fprintf(fp, "move_pad_ghost=%d\n", move_pad_ghost ? 1 : 0);
+    fprintf(fp, "move_pad_x=%d\n", move_pad_x);
+    fprintf(fp, "move_pad_y=%d\n", move_pad_y);
+    fprintf(fp, "map2d_float_open=%d\n", map2d_float_open ? 1 : 0);
+    fprintf(fp, "map2d_float_x=%d\n", map2d_float_x);
+    fprintf(fp, "map2d_float_y=%d\n", map2d_float_y);
+    fprintf(fp, "map2d_float_w=%d\n", map2d_float_w);
+    fprintf(fp, "map2d_float_h=%d\n", map2d_float_h);
+    fprintf(fp, "view3d_float_open=%d\n", view3d_float_open ? 1 : 0);
+    fprintf(fp, "view3d_float_x=%d\n", view3d_float_x);
+    fprintf(fp, "view3d_float_y=%d\n", view3d_float_y);
+    fprintf(fp, "view3d_float_w=%d\n", view3d_float_w);
+    fprintf(fp, "view3d_float_h=%d\n", view3d_float_h);
+    fclose(fp);
+}
+
+void load_layout_config(void) {
+    char cfg_path[512];
+    get_layout_config_path(cfg_path, sizeof(cfg_path));
+    FILE *fp = fopen(cfg_path, "r");
+    if (!fp) return;
+    char line[256];
+    while (fgets(line, sizeof(line), fp)) {
+        int val = 0;
+        float fval = 0.0f;
+        unsigned int uval = 0;
+        if (sscanf(line, "floor_pal_open=%d", &val) == 1) floor_palette_open = (val != 0);
+        else if (sscanf(line, "floor_pal_ghost=%d", &val) == 1) floor_pal_ghost = (val != 0);
+        else if (sscanf(line, "floor_pal_x=%d", &val) == 1) floor_pal_x = val;
+        else if (sscanf(line, "floor_pal_y=%d", &val) == 1) floor_pal_y = val;
+        else if (sscanf(line, "floor_pal_scale=%f", &fval) == 1 && fval > 0.2f) floor_pal_scale = fval;
+        else if (sscanf(line, "floor_pal_w=%d", &val) == 1 && val > 20) floor_pal_w = val;
+        else if (sscanf(line, "floor_pal_h=%d", &val) == 1 && val > 20) floor_pal_h = val;
+        else if (sscanf(line, "floor_pal_hidden_mask=%x", &uval) == 1) floor_pal_hidden_mask = (uint32_t)uval;
+        else if (sscanf(line, "wall_pal_open=%d", &val) == 1) wall_palette_open = (val != 0);
+        else if (sscanf(line, "wall_pal_ghost=%d", &val) == 1) wall_pal_ghost = (val != 0);
+        else if (sscanf(line, "wall_pal_x=%d", &val) == 1) wall_pal_x = val;
+        else if (sscanf(line, "wall_pal_y=%d", &val) == 1) wall_pal_y = val;
+        else if (sscanf(line, "wall_pal_scale=%f", &fval) == 1 && fval > 0.2f) wall_pal_scale = fval;
+        else if (sscanf(line, "wall_pal_w=%d", &val) == 1 && val > 20) wall_pal_w = val;
+        else if (sscanf(line, "wall_pal_h=%d", &val) == 1 && val > 20) wall_pal_h = val;
+        else if (sscanf(line, "wall_pal_hidden_mask=%x", &uval) == 1) wall_pal_hidden_mask = (uint32_t)uval;
+        else if (sscanf(line, "move_pad_open=%d", &val) == 1) move_pad_open = (val != 0);
+        else if (sscanf(line, "move_pad_ghost=%d", &val) == 1) move_pad_ghost = (val != 0);
+        else if (sscanf(line, "move_pad_x=%d", &val) == 1) move_pad_x = val;
+        else if (sscanf(line, "move_pad_y=%d", &val) == 1) move_pad_y = val;
+        else if (sscanf(line, "map2d_float_open=%d", &val) == 1) map2d_float_open = (val != 0);
+        else if (sscanf(line, "map2d_float_x=%d", &val) == 1) map2d_float_x = val;
+        else if (sscanf(line, "map2d_float_y=%d", &val) == 1) map2d_float_y = val;
+        else if (sscanf(line, "map2d_float_w=%d", &val) == 1 && val > 80) map2d_float_w = val;
+        else if (sscanf(line, "map2d_float_h=%d", &val) == 1 && val > 80) map2d_float_h = val;
+        else if (sscanf(line, "view3d_float_open=%d", &val) == 1) view3d_float_open = (val != 0);
+        else if (sscanf(line, "view3d_float_x=%d", &val) == 1) view3d_float_x = val;
+        else if (sscanf(line, "view3d_float_y=%d", &val) == 1) view3d_float_y = val;
+        else if (sscanf(line, "view3d_float_w=%d", &val) == 1 && val > 80) view3d_float_w = val;
+        else if (sscanf(line, "view3d_float_h=%d", &val) == 1 && val > 80) view3d_float_h = val;
+    }
+    fclose(fp);
+}

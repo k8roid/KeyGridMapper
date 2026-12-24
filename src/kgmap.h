@@ -81,6 +81,7 @@ enum {
     INPUT_CONFIRM_RESET_CUR_VISITED,
     INPUT_CONFIRM_RESET_MAP,
     INPUT_CONFIRM_RESET_VISITED,
+    INPUT_CONFIRM_RESET_LAYOUT,
     INPUT_CONFIRM_QUIT,
     INPUT_SELECT_SIZE,
     INPUT_CONFIRM_WARP,
@@ -376,6 +377,8 @@ void record_last_used_file(const char *filepath);
 bool is_valid_directory(const char *path);
 void expand_dir_path(const char *raw, char *out, size_t out_sz);
 #endif
+void save_layout_config(void);
+void load_layout_config(void);
 
 /* kgmap.c -> io_file.c */
 void init_map(int size);
@@ -441,6 +444,7 @@ enum {
     OMENU_REDO,
     OMENU_FLOOR_PAL,
     OMENU_DETACH_2D,
+    OMENU_DETACH_3D,
     OMENU_MOVE_PAD,
     OMENU_VIEW,
     OMENU_FLOOR,

@@ -365,17 +365,25 @@ bool mouse_help_open = false;
 static int hit_fp_zone(int mx, int my) {
     if (!last_fp_visible || last_fp_rect.w <= 0 || last_fp_rect.h <= 0) return FPZ_NONE;
     if (wall_palette_open) {
-        SDL_Rect wbox;
-        get_wall_pal_rect(&wbox, NULL, NULL, NULL, NULL, NULL, NULL);
-        if (mx >= wbox.x && mx < wbox.x + wbox.w && my >= wbox.y && my < wbox.y + wbox.h) {
-            return FPZ_NONE;
+        if (wall_pal_ghost) {
+            if (is_point_over_wall_pal_icons(mx, my)) return FPZ_NONE;
+        } else {
+            SDL_Rect wbox;
+            get_wall_pal_rect(&wbox, NULL, NULL, NULL, NULL, NULL, NULL);
+            if (mx >= wbox.x && mx < wbox.x + wbox.w && my >= wbox.y && my < wbox.y + wbox.h) {
+                return FPZ_NONE;
+            }
         }
     }
     if (floor_palette_open) {
-        SDL_Rect fbox;
-        get_floor_pal_rect(&fbox, NULL, NULL, NULL, NULL, NULL, NULL);
-        if (mx >= fbox.x && mx < fbox.x + fbox.w && my >= fbox.y && my < fbox.y + fbox.h) {
-            return FPZ_NONE;
+        if (floor_pal_ghost) {
+            if (is_point_over_floor_pal_icons(mx, my)) return FPZ_NONE;
+        } else {
+            SDL_Rect fbox;
+            get_floor_pal_rect(&fbox, NULL, NULL, NULL, NULL, NULL, NULL);
+            if (mx >= fbox.x && mx < fbox.x + fbox.w && my >= fbox.y && my < fbox.y + fbox.h) {
+                return FPZ_NONE;
+            }
         }
     }
     if (mx < last_fp_rect.x || mx >= last_fp_rect.x + last_fp_rect.w ||
@@ -1964,21 +1972,25 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
             }
         }
     } else if (main_idx == OMENU_DETACH_2D) {
-        bool next_open = !(map2d_float_open && view3d_float_open);
-        map2d_float_open = next_open;
-        view3d_float_open = next_open;
-        if (next_open) {
-            ensure_float_visible_on_open(FWIN_2D);
-            ensure_float_visible_on_open(FWIN_3D);
-        }
+        map2d_float_open = !map2d_float_open;
         other_menu_open = false;
-        if (next_open) {
+        if (map2d_float_open) {
+            ensure_float_visible_on_open(FWIN_2D);
             bring_float_to_front(FWIN_2D);
+        }
+        snprintf(status_msg, sizeof(status_msg), "%s", map2d_float_open
+            ? (ui_lang == LANG_JA ? "2Dを別窓表示にしました" : "2D window floated")
+            : (ui_lang == LANG_JA ? "2Dを元の位置に戻しました" : "2D window docked"));
+    } else if (main_idx == OMENU_DETACH_3D) {
+        view3d_float_open = !view3d_float_open;
+        other_menu_open = false;
+        if (view3d_float_open) {
+            ensure_float_visible_on_open(FWIN_3D);
             bring_float_to_front(FWIN_3D);
         }
-        snprintf(status_msg, sizeof(status_msg), "%s", next_open
-            ? (ui_lang == LANG_JA ? "2D/3Dを別窓表示にしました" : "2D/3D windows floated")
-            : (ui_lang == LANG_JA ? "2D/3Dを元の位置に戻しました" : "2D/3D windows docked"));
+        snprintf(status_msg, sizeof(status_msg), "%s", view3d_float_open
+            ? (ui_lang == LANG_JA ? "3Dを別窓表示にしました" : "3D window floated")
+            : (ui_lang == LANG_JA ? "3Dを元の位置に戻しました" : "3D window docked"));
     } else if (main_idx == OMENU_FILE) {
         if (sub_idx == 0) {
             save_map(current_file);
@@ -2294,7 +2306,33 @@ static void process_event(SDL_Event *ev_ptr) {
             return;
         }
         if (ev.type == SDL_MOUSEBUTTONDOWN && (view3d_float_open || map2d_float_open)) {
-            if (view3d_float_open) {
+            bool over_pal = false;
+            if (floor_palette_open) {
+                if (floor_pal_ghost) {
+                    if (is_point_over_floor_pal_icons(ev.button.x, ev.button.y)) over_pal = true;
+                } else {
+                    SDL_Rect fbox;
+                    get_floor_pal_rect(&fbox, NULL, NULL, NULL, NULL, NULL, NULL);
+                    if (point_in_rect(ev.button.x, ev.button.y, fbox)) over_pal = true;
+                }
+            }
+            if (!over_pal && wall_palette_open) {
+                if (wall_pal_ghost) {
+                    if (is_point_over_wall_pal_icons(ev.button.x, ev.button.y)) over_pal = true;
+                } else {
+                    SDL_Rect wbox;
+                    get_wall_pal_rect(&wbox, NULL, NULL, NULL, NULL, NULL, NULL);
+                    if (point_in_rect(ev.button.x, ev.button.y, wbox)) over_pal = true;
+                }
+            }
+            if (!over_pal && move_pad_open) {
+                if (!move_pad_ghost) {
+                    SDL_Rect mbox;
+                    get_move_pad_rect(&mbox, NULL, NULL, NULL);
+                    if (point_in_rect(ev.button.x, ev.button.y, mbox)) over_pal = true;
+                }
+            }
+            if (!over_pal && view3d_float_open) {
                 SDL_Rect box, title, close_r, body;
                 get_view3d_float_rects(&box, &title, &close_r, &body);
                 if (ev.button.button == SDL_BUTTON_LEFT) {
@@ -2334,7 +2372,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 }
                 /* body 内のクリックは本来の3D操作（移動・壁/床設置等）へ通す */
             }
-            if (map2d_float_open) {
+            if (!over_pal && map2d_float_open) {
                 SDL_Rect box, title, close_r, body;
                 get_map2d_float_rects(&box, &title, &close_r, &body);
                 if (point_in_rect(ev.button.x, ev.button.y, box)) {
@@ -2492,10 +2530,12 @@ static void process_event(SDL_Event *ev_ptr) {
                 int right = pal_resize_start_x;
                 int nw = right - ev.motion.x;
                 if (nw < 64) nw = 64;
-                floor_pal_x = right - nw;
                 floor_pal_w = nw;
                 floor_pal_h = ev.motion.y - pal_resize_start_y;
                 if (floor_pal_h < 80) floor_pal_h = 80;
+                SDL_Rect fb;
+                get_floor_pal_rect(&fb, NULL, NULL, NULL, NULL, NULL, NULL);
+                floor_pal_x = right - fb.w;
                 needs_redraw = true;
                 return;
             }
@@ -2503,10 +2543,12 @@ static void process_event(SDL_Event *ev_ptr) {
                 int right = pal_resize_start_x;
                 int nw = right - ev.motion.x;
                 if (nw < 64) nw = 64;
-                wall_pal_x = right - nw;
                 wall_pal_w = nw;
                 wall_pal_h = ev.motion.y - pal_resize_start_y;
                 if (wall_pal_h < 80) wall_pal_h = 80;
+                SDL_Rect wb;
+                get_wall_pal_rect(&wb, NULL, NULL, NULL, NULL, NULL, NULL);
+                wall_pal_x = right - wb.w;
                 needs_redraw = true;
                 return;
             }
@@ -2645,7 +2687,34 @@ static void process_event(SDL_Event *ev_ptr) {
                     needs_redraw = true;
                 }
                 bool over_float = false;
-                if (view3d_float_open) {
+                if (floor_palette_open) {
+                    if (floor_pal_ghost) {
+                        if (is_point_over_floor_pal_icons(ev.motion.x, ev.motion.y)) over_float = true;
+                    } else {
+                        SDL_Rect fbox;
+                        get_floor_pal_rect(&fbox, NULL, NULL, NULL, NULL, NULL, NULL);
+                        if (point_in_rect(ev.motion.x, ev.motion.y, fbox)) over_float = true;
+                    }
+                }
+                if (wall_palette_open && !over_float) {
+                    if (wall_pal_ghost) {
+                        if (is_point_over_wall_pal_icons(ev.motion.x, ev.motion.y)) over_float = true;
+                    } else {
+                        SDL_Rect wbox;
+                        get_wall_pal_rect(&wbox, NULL, NULL, NULL, NULL, NULL, NULL);
+                        if (point_in_rect(ev.motion.x, ev.motion.y, wbox)) over_float = true;
+                    }
+                }
+                if (move_pad_open && !over_float) {
+                    if (move_pad_ghost) {
+                        if (is_point_over_move_pad_icons(ev.motion.x, ev.motion.y)) over_float = true;
+                    } else {
+                        SDL_Rect mbox;
+                        get_move_pad_rect(&mbox, NULL, NULL, NULL);
+                        if (point_in_rect(ev.motion.x, ev.motion.y, mbox)) over_float = true;
+                    }
+                }
+                if (view3d_float_open && !over_float) {
                     SDL_Rect box, title, close_r, body;
                     get_view3d_float_rects(&box, &title, &close_r, &body);
                     if (point_in_rect(ev.motion.x, ev.motion.y, box)) over_float = true;
@@ -2659,7 +2728,10 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                 }
                 if (over_float) {
-                    hover_kind = HOVER_NONE;
+                    if (hover_kind != HOVER_NONE) {
+                        hover_kind = HOVER_NONE;
+                        needs_redraw = true;
+                    }
                 } else {
                     update_hover_from_mouse(ev.motion.x, ev.motion.y);
                 }
@@ -2683,7 +2755,6 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_RIGHT) {
-            if (floor_pal_ghost || wall_pal_ghost || move_pad_ghost) { set_all_pal_ghost(false); needs_redraw = true; }
             if (mouse_help_open || other_menu_open || wall_menu_open || floor_menu_open || input_mode != INPUT_NONE) {
                 g_running = running;
                 return;
@@ -2747,7 +2818,6 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-            if (floor_pal_ghost || wall_pal_ghost || move_pad_ghost) { set_all_pal_ghost(false); needs_redraw = true; }
             if (mouse_help_open) {
                 mouse_help_open = false;
                 needs_redraw = true;
@@ -2757,7 +2827,8 @@ static void process_event(SDL_Event *ev_ptr) {
                 handle_other_menu_click(ev.button.x, ev.button.y);
                 return;
             }
-            if (move_pad_open && !wall_menu_open && !floor_menu_open) {
+            if (move_pad_open && !wall_menu_open && !floor_menu_open &&
+                (!move_pad_ghost || is_point_over_move_pad_icons(ev.button.x, ev.button.y))) {
                 SDL_Rect mbox, mtitle, mclose;
                 get_move_pad_rect(&mbox, &mtitle, &mclose, NULL);
                 if (point_in_rect(ev.button.x, ev.button.y, mclose)) {
@@ -2801,7 +2872,8 @@ static void process_event(SDL_Event *ev_ptr) {
                     return;
                 }
             }
-            if (wall_palette_open && !wall_menu_open && !floor_menu_open) {
+            if (wall_palette_open && !wall_menu_open && !floor_menu_open &&
+                (!wall_pal_ghost || is_point_over_wall_pal_icons(ev.button.x, ev.button.y))) {
                 SDL_Rect wbox, wtitle, wclose;
                 get_wall_pal_rect(&wbox, &wtitle, &wclose, NULL, NULL, NULL, NULL);
                 if (wall_pal_edit_mode && point_in_rect(ev.button.x, ev.button.y, wall_pal_ok_rect)) {
@@ -2836,20 +2908,29 @@ static void process_event(SDL_Event *ev_ptr) {
                     g_running = running;
                     return;
                 }
-                if (point_in_rect(ev.button.x, ev.button.y, wall_pal_resize_l_rect)) {
-                    bring_float_to_front(FWIN_WALL_PAL);
-                    wall_pal_resizing_left = true;
-                    pal_resize_start_x = wbox.x + wbox.w;
-                    pal_resize_start_y = ev.button.y - wall_pal_h;
-                    return;
-                }
-                if (point_in_rect(ev.button.x, ev.button.y, wall_pal_resize_rect)) {
-                    bring_float_to_front(FWIN_WALL_PAL);
-                    wall_pal_resizing = true;
-                    pal_resize_start_x = ev.button.x - wall_pal_w;
-                    pal_resize_start_y = ev.button.y - wall_pal_h;
-                    g_running = running;
-                    return;
+                {
+                    int g = 18;
+                    int mid_x = wbox.x + wbox.w / 2;
+                    SDL_Rect l_grip = { wbox.x - 2, wbox.y + wbox.h - g + 2, g, g };
+                    SDL_Rect r_grip = { wbox.x + wbox.w - g + 2, wbox.y + wbox.h - g + 2, g, g };
+                    if (ev.button.x < mid_x && point_in_rect(ev.button.x, ev.button.y, l_grip)) {
+                        bring_float_to_front(FWIN_WALL_PAL);
+                        wall_pal_resizing = false;
+                        wall_pal_resizing_left = true;
+                        pal_resize_start_x = wbox.x + wbox.w;
+                        pal_resize_start_y = ev.button.y - wbox.h;
+                        g_running = running;
+                        return;
+                    }
+                    if (ev.button.x >= mid_x && point_in_rect(ev.button.x, ev.button.y, r_grip)) {
+                        bring_float_to_front(FWIN_WALL_PAL);
+                        wall_pal_resizing_left = false;
+                        wall_pal_resizing = true;
+                        pal_resize_start_x = ev.button.x - wbox.w;
+                        pal_resize_start_y = ev.button.y - wbox.h;
+                        g_running = running;
+                        return;
+                    }
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, wtitle)) {
                     bring_float_to_front(FWIN_WALL_PAL);
@@ -2899,7 +2980,8 @@ static void process_event(SDL_Event *ev_ptr) {
                     return;
                 }
             }
-            if (floor_palette_open && !wall_menu_open && !floor_menu_open) {
+            if (floor_palette_open && !wall_menu_open && !floor_menu_open &&
+                (!floor_pal_ghost || is_point_over_floor_pal_icons(ev.button.x, ev.button.y))) {
                 SDL_Rect fbox, ftitle, fclose_r;
                 get_floor_pal_rect(&fbox, &ftitle, &fclose_r, NULL, NULL, NULL, NULL);
                 if (floor_pal_edit_mode && point_in_rect(ev.button.x, ev.button.y, floor_pal_ok_rect)) {
@@ -2934,20 +3016,29 @@ static void process_event(SDL_Event *ev_ptr) {
                     g_running = running;
                     return;
                 }
-                if (point_in_rect(ev.button.x, ev.button.y, floor_pal_resize_l_rect)) {
-                    bring_float_to_front(FWIN_FLOOR_PAL);
-                    floor_pal_resizing_left = true;
-                    pal_resize_start_x = fbox.x + fbox.w;
-                    pal_resize_start_y = ev.button.y - floor_pal_h;
-                    return;
-                }
-                if (point_in_rect(ev.button.x, ev.button.y, floor_pal_resize_rect)) {
-                    bring_float_to_front(FWIN_FLOOR_PAL);
-                    floor_pal_resizing = true;
-                    pal_resize_start_x = ev.button.x - floor_pal_w;
-                    pal_resize_start_y = ev.button.y - floor_pal_h;
-                    g_running = running;
-                    return;
+                {
+                    int g = 18;
+                    int mid_x = fbox.x + fbox.w / 2;
+                    SDL_Rect l_grip = { fbox.x - 2, fbox.y + fbox.h - g + 2, g, g };
+                    SDL_Rect r_grip = { fbox.x + fbox.w - g + 2, fbox.y + fbox.h - g + 2, g, g };
+                    if (ev.button.x < mid_x && point_in_rect(ev.button.x, ev.button.y, l_grip)) {
+                        bring_float_to_front(FWIN_FLOOR_PAL);
+                        floor_pal_resizing = false;
+                        floor_pal_resizing_left = true;
+                        pal_resize_start_x = fbox.x + fbox.w;
+                        pal_resize_start_y = ev.button.y - fbox.h;
+                        g_running = running;
+                        return;
+                    }
+                    if (ev.button.x >= mid_x && point_in_rect(ev.button.x, ev.button.y, r_grip)) {
+                        bring_float_to_front(FWIN_FLOOR_PAL);
+                        floor_pal_resizing_left = false;
+                        floor_pal_resizing = true;
+                        pal_resize_start_x = ev.button.x - fbox.w;
+                        pal_resize_start_y = ev.button.y - fbox.h;
+                        g_running = running;
+                        return;
+                    }
                 }
                 if (point_in_rect(ev.button.x, ev.button.y, ftitle)) {
                     bring_float_to_front(FWIN_FLOOR_PAL);
@@ -3550,9 +3641,9 @@ static void process_event(SDL_Event *ev_ptr) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
                 if (k == SDLK_UP) {
-                    reset_menu_sel = (reset_menu_sel + 4) % 5;
+                    reset_menu_sel = (reset_menu_sel + 5) % 6;
                 } else if (k == SDLK_DOWN) {
-                    reset_menu_sel = (reset_menu_sel + 1) % 5;
+                    reset_menu_sel = (reset_menu_sel + 1) % 6;
                 } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
                     if (reset_menu_sel == 0) {
                         input_mode = INPUT_CONFIRM_RESET_CUR_MAP;
@@ -3562,6 +3653,8 @@ static void process_event(SDL_Event *ev_ptr) {
                         input_mode = INPUT_CONFIRM_RESET_MAP;
                     } else if (reset_menu_sel == 3) {
                         input_mode = INPUT_CONFIRM_RESET_VISITED;
+                    } else if (reset_menu_sel == 4) {
+                        input_mode = INPUT_CONFIRM_RESET_LAYOUT;
                     } else {
                         snprintf(status_msg, sizeof(status_msg),
                                  ui_lang == LANG_JA ? "初期化をキャンセルしました" : "Reset canceled");
@@ -3736,6 +3829,34 @@ static void process_event(SDL_Event *ev_ptr) {
 #ifndef __EMSCRIPTEN__
                     SDL_StartTextInput();
 #endif
+                }
+            }
+        } else if (input_mode == INPUT_CONFIRM_RESET_LAYOUT) {
+            if (ev.type == SDL_KEYDOWN) {
+                SDL_Keycode k = ev.key.keysym.sym;
+                if (k == SDLK_y) {
+                    floor_palette_open = false;
+                    wall_palette_open = false;
+                    move_pad_open = false;
+                    view3d_float_open = false;
+                    map2d_float_open = false;
+                    floor_pal_ghost = false;
+                    wall_pal_ghost = false;
+                    move_pad_ghost = false;
+                    floor_pal_x = 40;  floor_pal_y = 60;  floor_pal_scale = 1.0f;  floor_pal_hidden_mask = 0;
+                    wall_pal_x  = 300; wall_pal_y  = 60;  wall_pal_scale  = 1.0f;  wall_pal_hidden_mask  = 0;
+                    move_pad_x  = 560; move_pad_y  = 60;
+                    map2d_float_x  = 40;  map2d_float_y  = 60;  map2d_float_w  = 420; map2d_float_h  = 444;
+                    view3d_float_x = 480; view3d_float_y = 80;  view3d_float_w = 440; view3d_float_h = 340;
+                    save_layout_config();
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg), "%s",
+                             ui_lang == LANG_JA ? "レイアウトを初期状態に戻しました" : "UI layout reset to default");
+                    needs_redraw = true;
+                } else if (k == SDLK_n || k == SDLK_ESCAPE) {
+                    input_mode = INPUT_NONE;
+                    snprintf(status_msg, sizeof(status_msg), "%s",
+                             ui_lang == LANG_JA ? "レイアウト初期化をキャンセルしました" : "Layout reset canceled");
                 }
             }
         } else if (input_mode == INPUT_CONFIRM_QUIT) {
@@ -5010,6 +5131,7 @@ int main(int argc, char *argv[]) {
     }
 #else
     load_dir_config();
+    load_layout_config();
     if (argc > 1) {
         normalize_filepath(argv[1], current_file, sizeof(current_file));
     } else {
@@ -5107,6 +5229,7 @@ int main(int argc, char *argv[]) {
     if (font_md) TTF_CloseFont(font_md);
     SDL_DestroyRenderer(g_ren);
     SDL_DestroyWindow(g_win);
+    save_layout_config();
     TTF_Quit();
     SDL_Quit();
 #endif

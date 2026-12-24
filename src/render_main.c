@@ -590,7 +590,7 @@ void render(SDL_Renderer *ren) {
     SDL_RenderFillRect(ren, &memo_box);
 
     SDL_Color border_col = th->box_border;
-    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_DELETE_DUNGEON || input_mode == INPUT_CONFIRM_DELETE_FILE || input_mode == INPUT_CONFIRM_QUIT) {
+    if (input_mode == INPUT_CONFIRM_RESET || input_mode == INPUT_CONFIRM_RESET_CUR_MAP || input_mode == INPUT_CONFIRM_RESET_CUR_VISITED || input_mode == INPUT_CONFIRM_RESET_MAP || input_mode == INPUT_CONFIRM_RESET_VISITED || input_mode == INPUT_CONFIRM_RESET_LAYOUT || input_mode == INPUT_CONFIRM_DELETE_DUNGEON || input_mode == INPUT_CONFIRM_DELETE_FILE || input_mode == INPUT_CONFIRM_QUIT) {
         border_col = th->accent_red;
     } else if (input_mode == INPUT_CONFIRM_WARP || input_mode == INPUT_CONFIRM_TP || input_mode == INPUT_CONFIRM_LOCKED) {
         border_col = th->accent_cyan;
@@ -801,23 +801,7 @@ void render(SDL_Renderer *ren) {
     }
     sy += box_h + line_sm / 2;
 
-#ifndef __EMSCRIPTEN__
-    if (input_mode == INPUT_MEMO || input_mode == INPUT_DUNGEON_NAME ||
-        input_mode == INPUT_SAVE_AS || input_mode == INPUT_RENAME_FILE ||
-        input_mode == INPUT_CHANGE_DIR) {
-        int tbh = line_sm + 6;
-        int tbw = (panel_w - 8) / 2;
-        draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
-                       ui_lang == LANG_JA ? "確定" : "OK",
-                       th->list_sel_bg, th->accent_green, th->text_main,
-                       UIBTN_TEXT_OK, 0);
-        draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
-                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
-                       th->box_bg, th->box_border, th->text_sub,
-                       UIBTN_TEXT_CANCEL, 0);
-        sy += tbh + 6;
-    }
-#endif
+/* text OK/Cancel buttons moved to centered modal */
 
     if (portrait) {
         draw_text(ren, font_sm, status_msg, sx, sy, th->accent_cyan);
@@ -828,330 +812,8 @@ void render(SDL_Renderer *ren) {
     int area_bottom = win_h - bottom_reserved;
     int area_h = area_bottom - sy;
 
-    if (input_mode == INPUT_DUNGEON_MENU) {
-        int item_count = 0;
-        const char *items[MAX_FILE_LIST];
-        char item_bufs[MAX_FILE_LIST][200];
-        const char *hdr = "";
-
-        if (dmenu_stage == DMENU_MAIN) {
-            hdr = (ui_lang == LANG_JA)
-                ? "[ダンジョン管理] (↑/↓:選択 / Enter:決定 / Esc:取消)"
-                : "[Dungeon Menu] (Up/Down:Select / Enter:OK / Esc:Cancel)";
-#ifdef __EMSCRIPTEN__
-            const char *m_ja[5] = {
-                "別のダンジョンに切り替え",
-                "ダンジョン名変更",
-                "新規ダンジョン追加 (最大20)",
-                "ダンジョン削除",
-                "ダンジョンの順番を入れ替える"
-            };
-            const char *m_en[5] = {
-                "Switch Dungeon",
-                "Rename Dungeon",
-                "Add New Dungeon (Max 20)",
-                "Delete Dungeon",
-                "Reorder Dungeons"
-            };
-            item_count = 5;
-            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
-#else
-            const char *m_ja[7] = {
-                "別のダンジョンに切り替え",
-                "ダンジョン名変更",
-                "新規ダンジョン追加 (最大20)",
-                "ダンジョン削除",
-                "ダンジョンの順番を入れ替える",
-                "ダンジョンをコピー (別ファイルへ)",
-                "ダンジョンを移動 (別ファイルへ)"
-            };
-            const char *m_en[7] = {
-                "Switch Dungeon",
-                "Rename Dungeon",
-                "Add New Dungeon (Max 20)",
-                "Delete Dungeon",
-                "Reorder Dungeons",
-                "Copy Dungeon to File",
-                "Move Dungeon to File"
-            };
-            item_count = 7;
-            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
-#endif
-        } else if (dmenu_stage == DMENU_REORDER_SRC) {
-            static char reorder_hdr_buf[128];
-            if (ui_lang == LANG_JA) {
-                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
-                         "[%d番目のダンジョンを選択 (%d/%d)] (Esc:1つ戻る)",
-                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
-            } else {
-                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
-                         "[Select Dungeon #%d (%d/%d)] (Esc:Back)",
-                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
-            }
-            hdr = reorder_hdr_buf;
-            item_count = 0;
-            for (int i = 0; i < dungeon_count; i++) {
-                if (dmenu_reorder_used[i]) continue;
-                bool is_cur = (i == active_dungeon_idx);
-                snprintf(item_bufs[item_count], sizeof(item_bufs[item_count]), "元#%02d: %.127s (%dx%d)%s",
-                         i + 1, dungeon_headers[i].name,
-                         dungeon_headers[i].size, dungeon_headers[i].size,
-                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
-                items[item_count] = item_bufs[item_count];
-                item_count++;
-            }
-        } else if (dmenu_stage == DMENU_SWITCH || dmenu_stage == DMENU_DELETE ||
-                   dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
-            if (dmenu_stage == DMENU_SWITCH) {
-                hdr = (ui_lang == LANG_JA) ? "[切替先のダンジョンを選択]" : "[Select Dungeon to Switch]";
-            } else if (dmenu_stage == DMENU_DELETE) {
-                hdr = (ui_lang == LANG_JA) ? "[削除するダンジョンを選択]" : "[Select Dungeon to Delete]";
-            } else if (dmenu_stage == DMENU_COPY_SRC) {
-                hdr = (ui_lang == LANG_JA) ? "[コピーするダンジョンを選択]" : "[Select Dungeon to Copy]";
-            } else {
-                hdr = (ui_lang == LANG_JA) ? "[移動するダンジョンを選択]" : "[Select Dungeon to Move]";
-            }
-            item_count = dungeon_count;
-            for (int i = 0; i < dungeon_count; i++) {
-                bool is_cur = (i == active_dungeon_idx);
-                snprintf(item_bufs[i], sizeof(item_bufs[i]), "#%02d: %.127s (%dx%d)%s",
-                         i + 1, dungeon_headers[i].name,
-                         dungeon_headers[i].size, dungeon_headers[i].size,
-                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
-                items[i] = item_bufs[i];
-            }
-        } else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
-            hdr = (dmenu_stage == DMENU_COPY_DST_FILE)
-                ? (ui_lang == LANG_JA ? "[コピー先 .kgm ファイル選択/新規入力]" : "[Copy Target .kgm File]")
-                : (ui_lang == LANG_JA ? "[移動先 .kgm ファイル選択/新規入力]" : "[Move Target .kgm File]");
-            item_count = file_list_count;
-            for (int i = 0; i < file_list_count; i++) {
-                if (file_list[i].dungeon_name[0] != '\0') {
-                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.90s (%.90s)",
-                             file_list[i].base_name, file_list[i].dungeon_name);
-                } else {
-                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.180s", file_list[i].base_name);
-                }
-                items[i] = item_bufs[i];
-            }
-        }
-
-        draw_text(ren, font_sm, hdr, sx, sy, th->accent_yellow);
-        sy += line_sm + 4;
-
-        int dm_btn_h = line_sm + 6;
-        int dm_list_bottom = area_bottom - dm_btn_h - 6;
-        if (item_count == 0) {
-            draw_text(ren, font_sm,
-                      ui_lang == LANG_JA ? "(既存ファイルなし: 上欄に新規ファイル名を入力して実行)"
-                                         : "(No files: Type new filename above & run)",
-                      sx + 4, sy, th->text_dim);
-        } else {
-            int max_rows = (dm_list_bottom - sy) / (line_sm + 2);
-            if (max_rows < 1) max_rows = 1;
-            int start_idx = 0;
-            if (dmenu_sel >= max_rows) start_idx = dmenu_sel - max_rows + 1;
-
-            for (int i = start_idx; i < item_count && (i - start_idx) < max_rows; i++) {
-                bool is_sel = (i == dmenu_sel);
-                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 1 };
-                if (is_sel) {
-                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                    SDL_RenderFillRect(ren, &sel_r);
-                }
-                ui_btn_add(sel_r, UIBTN_DMENU_ITEM, i);
-                snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", items[i]);
-                SDL_Color col = is_sel
-                    ? ((dmenu_stage == DMENU_DELETE) ? th->accent_red : th->accent_yellow)
-                    : th->text_main;
-                draw_text(ren, font_sm, line, sx + 4, sy, col);
-                sy += line_sm + 2;
-            }
-        }
-        int dm_by = area_bottom - dm_btn_h;
-        if (dm_by > sy + 2) dm_by = sy + 6;
-        if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
-            int bw = (panel_w - 8) / 2;
-            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, bw, dm_btn_h },
-                           ui_lang == LANG_JA ? "実行" : "Run",
-                           th->list_sel_bg, th->accent_green, th->text_main,
-                           UIBTN_DMENU_EXEC_DST, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, dm_by, bw, dm_btn_h },
-                           ui_lang == LANG_JA ? "戻る" : "Back",
-                           th->box_bg, th->box_border, th->text_sub,
-                           UIBTN_DMENU_BACK, 0);
-        } else {
-            const char *back_lbl = (dmenu_stage == DMENU_MAIN)
-                ? (ui_lang == LANG_JA ? "閉じる" : "Close")
-                : (ui_lang == LANG_JA ? "戻る" : "Back");
-            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, panel_w, dm_btn_h },
-                           back_lbl, th->box_bg, th->box_border, th->text_sub,
-                           UIBTN_DMENU_BACK, 0);
-        }
-    } else if (input_mode == INPUT_CONFIRM_RESET) {
-        const char *hdr = (ui_lang == LANG_JA)
-            ? "[初期化メニュー] (↑/↓:選択 / Enter:決定 / Esc:取消)"
-            : "[Reset Options] (Up/Down:Select / Enter:OK / Esc:Cancel)";
-        draw_text(ren, font_sm, hdr, sx, sy, th->accent_red);
-        sy += line_sm + 4;
-
-        const char *opts_ja[5] = {
-            "現在の階層のマップ情報削除",
-            "現在の階層の踏破済み情報削除",
-            "全階層のマップ情報削除",
-            "全階層の踏破済み情報削除",
-            "キャンセル"
-        };
-        const char *opts_en[5] = {
-            "Clear Current Floor Map",
-            "Clear Current Floor Visited",
-            "Clear All Floors Map",
-            "Clear All Floors Visited",
-            "Cancel"
-        };
-        const char **opts = (ui_lang == LANG_JA) ? opts_ja : opts_en;
-
-        for (int i = 0; i < 5; i++) {
-            bool is_sel = (i == reset_menu_sel);
-            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
-            if (is_sel) {
-                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                SDL_RenderFillRect(ren, &sel_r);
-            }
-            ui_btn_add(sel_r, UIBTN_RESET_ITEM, i);
-            snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
-            SDL_Color col = is_sel ? ((i == 0 || i == 2) ? th->accent_red : th->accent_yellow) : th->text_main;
-            draw_text(ren, font_sm, line, sx + 4, sy, col);
-            sy += line_sm + 4;
-        }
-    } else if (input_mode == INPUT_SELECT_SIZE) {
-        const char *hdr = (ui_lang == LANG_JA)
-            ? "[マップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:取消)"
-            : "[Select Map Size] (Up/Down:Select / Enter:OK / Esc:Cancel)";
-        draw_text(ren, font_sm, hdr, sx, sy, th->accent_cyan);
-        sy += line_sm + 4;
-
-        const int sizes[3] = { 16, 20, 24 };
-        for (int i = 0; i < 3; i++) {
-            bool is_sel = (i == size_menu_sel);
-            bool is_cur = (sizes[i] == map.size);
-            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
-            if (is_sel) {
-                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                SDL_RenderFillRect(ren, &sel_r);
-            }
-            ui_btn_add(sel_r, UIBTN_SIZE_ITEM, i);
-            if (is_cur) {
-                snprintf(line, sizeof(line), "%s %dx%d  %s",
-                         is_sel ? ">" : " ", sizes[i], sizes[i],
-                         ui_lang == LANG_JA ? "(現在)" : "(Current)");
-            } else {
-                snprintf(line, sizeof(line), "%s %dx%d",
-                         is_sel ? ">" : " ", sizes[i], sizes[i]);
-            }
-            draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
-            sy += line_sm + 4;
-        }
-        sy += 4;
-        draw_ui_button(ren, (SDL_Rect){ sx, sy, panel_w, line_sm + 6 },
-                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
-                       th->box_bg, th->box_border, th->text_sub,
-                       UIBTN_SIZE_CANCEL, 0);
-    } else if (input_mode == INPUT_LOAD_AS || input_mode == INPUT_RENAME_FILE || input_mode == INPUT_CONFIRM_DELETE_FILE) {
-#ifdef __EMSCRIPTEN__
-        snprintf(line, sizeof(line), "%s",
-                 ui_lang == LANG_JA ? "[保存済み一覧] (Del:削除 / F2:名前変更 / Tab:IME入力)"
-                                    : "[Saved Files] (Del:Delete / F2:Rename / Tab:IME)");
-#else
-        char cur_sdir[512];
-        get_save_dir(cur_sdir, sizeof(cur_sdir));
-        if (ui_lang == LANG_JA) {
-            snprintf(line, sizeof(line), "[保存済み一覧] (Del:削除/F2:改名) %.420s", cur_sdir);
-        } else {
-            snprintf(line, sizeof(line), "[Saved Files] (Del/F2) %.420s", cur_sdir);
-        }
-#endif
-        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
-        sy += line_sm + 2;
-
-        int ld_btn_h = line_sm + 6;
-        int ld_list_bottom = area_bottom - ld_btn_h - 6;
-        if (file_list_count == 0) {
-            draw_text(ren, font_sm,
-                      ui_lang == LANG_JA ? "(保存済みファイルがありません)" : "(No saved files found)",
-                      sx + 8, sy, th->text_dim);
-            sy += line_sm + 4;
-        } else {
-            int max_rows = (ld_list_bottom - sy) / line_sm;
-            if (max_rows < 1) max_rows = 1;
-            int start_idx = 0;
-            if (file_list_sel >= max_rows) {
-                start_idx = file_list_sel - max_rows + 1;
-            }
-            for (int i = start_idx; i < file_list_count && (i - start_idx) < max_rows; i++) {
-                bool is_sel = (i == file_list_sel);
-                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm };
-                if (is_sel) {
-                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
-                    SDL_RenderFillRect(ren, &sel_r);
-                }
-                if (input_mode == INPUT_LOAD_AS) {
-                    ui_btn_add(sel_r, UIBTN_LOAD_ITEM, i);
-                }
-                if (file_list[i].dungeon_name[0] != '\0') {
-                    snprintf(line, sizeof(line), "%s %s  (%s)",
-                             is_sel ? ">" : " ",
-                             file_list[i].base_name,
-                             file_list[i].dungeon_name);
-                } else {
-                    snprintf(line, sizeof(line), "%s %s",
-                             is_sel ? ">" : " ",
-                             file_list[i].base_name);
-                }
-                draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
-                sy += line_sm;
-            }
-        }
-        if (input_mode == INPUT_LOAD_AS) {
-            int ld_by = area_bottom - ld_btn_h;
-            if (ld_by > sy + 4) ld_by = sy + 6;
-            int gap = 4;
-#ifdef __EMSCRIPTEN__
-            int nbtns = 5;
-            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "読込" : "Load",
-                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "改名" : "Ren",
-                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "削除" : "Del",
-                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
-                           "IME",
-                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_IME, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 4, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "閉じる" : "Close",
-                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
-#else
-            int nbtns = 4;
-            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "読込" : "Load",
-                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "改名" : "Rename",
-                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "削除" : "Delete",
-                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
-            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
-                           ui_lang == LANG_JA ? "閉じる" : "Close",
-                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
-#endif
-        }
-#ifdef __EMSCRIPTEN__
+    if (0) {
+        /* moved to centered foreground modal below */#ifdef __EMSCRIPTEN__
     } else if (header_adjust_mode) {
         const char *ha_title = (ui_lang == LANG_JA)
             ? "[ヘッダー高さ・上部余白の調整]"
@@ -1662,6 +1324,445 @@ void render(SDL_Renderer *ren) {
         }
     }
 
+    if (input_mode == INPUT_DUNGEON_MENU ||
+        input_mode == INPUT_SELECT_SIZE ||
+        input_mode == INPUT_LOAD_AS ||
+        input_mode == INPUT_MEMO ||
+        input_mode == INPUT_DUNGEON_NAME ||
+        input_mode == INPUT_SAVE_AS ||
+        input_mode == INPUT_RENAME_FILE ||
+        input_mode == INPUT_CHANGE_DIR ||
+        input_mode == INPUT_CONFIRM_RESET) {
+        /* 背景を半透明で暗転 */
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 155);
+        SDL_Rect dim = { 0, 0, win_w, win_h };
+        SDL_RenderFillRect(ren, &dim);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+
+        /* モーダル表示中は背面UIボタンを無効化 */
+        ui_btns_clear();
+
+        int pad = 18;
+        int mw = (win_w * 68) / 100;
+        if (mw < 420) mw = 420;
+        if (mw > win_w - 32) mw = win_w - 32;
+        int mh = (input_mode == INPUT_MEMO || input_mode == INPUT_DUNGEON_NAME ||
+                  input_mode == INPUT_SAVE_AS || input_mode == INPUT_RENAME_FILE ||
+                  input_mode == INPUT_CHANGE_DIR)
+                 ? (line_md + line_sm * 2 + 96)
+                 : (win_h * 72) / 100;
+        if (mh < 220) mh = 220;
+        if (mh > win_h - 32) mh = win_h - 32;
+        int mx = (win_w - mw) / 2;
+        int my = (win_h - mh) / 2;
+
+        SDL_Color bcol = th->accent_green;
+        if (input_mode == INPUT_DUNGEON_MENU || input_mode == INPUT_SELECT_SIZE) bcol = th->accent_yellow;
+        if (input_mode == INPUT_LOAD_AS) bcol = th->accent_cyan;
+        if (input_mode == INPUT_CONFIRM_RESET) bcol = th->accent_red;
+
+        SDL_Rect mbox = { mx, my, mw, mh };
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &mbox);
+        SDL_SetRenderDrawColor(ren, bcol.r, bcol.g, bcol.b, 255);
+        SDL_RenderDrawRect(ren, &mbox);
+        SDL_Rect mbox_in = { mx + 2, my + 2, mw - 4, mh - 4 };
+        SDL_RenderDrawRect(ren, &mbox_in);
+
+        /* モーダル内部座標として sx, sy, panel_w, area_bottom, area_h を再定義 */
+        int m_sx = mx + pad;
+        int m_sy = my + pad;
+        int m_pw = mw - pad * 2;
+        int m_ab = my + mh - pad;
+        int m_ah = m_ab - m_sy;
+
+        {
+            int sx = m_sx;
+            int sy = m_sy;
+            int panel_w = m_pw;
+            int area_bottom = m_ab;
+            int area_h = m_ah;
+            (void)area_bottom;
+            (void)area_h;
+
+            if (input_mode == INPUT_MEMO || input_mode == INPUT_DUNGEON_NAME ||
+                input_mode == INPUT_SAVE_AS || input_mode == INPUT_RENAME_FILE ||
+                input_mode == INPUT_CHANGE_DIR) {
+                const char *prompt = "";
+                if (input_mode == INPUT_MEMO) {
+                    prompt = (ui_lang == LANG_JA) ? "メモ入力 (Enter:確定 / Esc:取消):" : "Memo (Enter:OK / Esc:Cancel):";
+                } else if (input_mode == INPUT_DUNGEON_NAME) {
+                    prompt = (ui_lang == LANG_JA) ? "ダンジョン名入力 (Enter:確定 / Esc:取消):" : "Dungeon Name (Enter:OK / Esc:Cancel):";
+                } else if (input_mode == INPUT_SAVE_AS) {
+                    prompt = (ui_lang == LANG_JA) ? "別名保存ファイル名 (Enter:保存 / Esc:取消):" : "Save As name (Enter:Save / Esc:Cancel):";
+                } else if (input_mode == INPUT_RENAME_FILE) {
+                    prompt = (ui_lang == LANG_JA) ? "ファイル名変更 (Enter:確定 / Esc:戻る):" : "Rename file (Enter:OK / Esc:Back):";
+                } else if (input_mode == INPUT_CHANGE_DIR) {
+                    prompt = (ui_lang == LANG_JA) ? "保存/読込フォルダ指定 (.で初期 / Enter:確定 / Esc:取消):" : "Data Folder (. for default / Enter:OK / Esc:Cancel):";
+                }
+                draw_text(ren, font_md, prompt, sx, sy, th->accent_green);
+                sy += line_md + 10;
+
+                SDL_Rect ibox = { sx, sy, panel_w, line_sm + 14 };
+                SDL_SetRenderDrawColor(ren, 12, 16, 22, 255);
+                SDL_RenderFillRect(ren, &ibox);
+                SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+                SDL_RenderDrawRect(ren, &ibox);
+                SDL_SetTextInputRect(&ibox);
+
+                if (composition_buf[0] != '\0') {
+                    snprintf(line, sizeof(line), "%s[%s]_", input_buf, composition_buf);
+                } else {
+                    snprintf(line, sizeof(line), "%s_", input_buf);
+                }
+                draw_text(ren, font_sm, line, sx + 8, sy + 6, th->text_main);
+                sy += ibox.h + 14;
+
+#ifndef __EMSCRIPTEN__
+                int tbh = line_sm + 10;
+                int tbw = (panel_w - 10) / 2;
+                draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
+                               ui_lang == LANG_JA ? "確定" : "OK",
+                               th->list_sel_bg, th->accent_green, th->text_main,
+                               UIBTN_TEXT_OK, 0);
+                draw_ui_button(ren, (SDL_Rect){ sx + tbw + 10, sy, tbw, tbh },
+                               ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                               th->box_bg, th->box_border, th->text_sub,
+                               UIBTN_TEXT_CANCEL, 0);
+#endif
+            } else {
+                    if (input_mode == INPUT_DUNGEON_MENU) {
+        int item_count = 0;
+        const char *items[MAX_FILE_LIST];
+        char item_bufs[MAX_FILE_LIST][200];
+        const char *hdr = "";
+
+        if (dmenu_stage == DMENU_MAIN) {
+            hdr = (ui_lang == LANG_JA)
+                ? "[ダンジョン管理] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+                : "[Dungeon Menu] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+#ifdef __EMSCRIPTEN__
+            const char *m_ja[5] = {
+                "別のダンジョンに切り替え",
+                "ダンジョン名変更",
+                "新規ダンジョン追加 (最大20)",
+                "ダンジョン削除",
+                "ダンジョンの順番を入れ替える"
+            };
+            const char *m_en[5] = {
+                "Switch Dungeon",
+                "Rename Dungeon",
+                "Add New Dungeon (Max 20)",
+                "Delete Dungeon",
+                "Reorder Dungeons"
+            };
+            item_count = 5;
+            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
+#else
+            const char *m_ja[7] = {
+                "別のダンジョンに切り替え",
+                "ダンジョン名変更",
+                "新規ダンジョン追加 (最大20)",
+                "ダンジョン削除",
+                "ダンジョンの順番を入れ替える",
+                "ダンジョンをコピー (別ファイルへ)",
+                "ダンジョンを移動 (別ファイルへ)"
+            };
+            const char *m_en[7] = {
+                "Switch Dungeon",
+                "Rename Dungeon",
+                "Add New Dungeon (Max 20)",
+                "Delete Dungeon",
+                "Reorder Dungeons",
+                "Copy Dungeon to File",
+                "Move Dungeon to File"
+            };
+            item_count = 7;
+            for (int i = 0; i < item_count; i++) items[i] = (ui_lang == LANG_JA) ? m_ja[i] : m_en[i];
+#endif
+        } else if (dmenu_stage == DMENU_REORDER_SRC) {
+            static char reorder_hdr_buf[128];
+            if (ui_lang == LANG_JA) {
+                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
+                         "[%d番目のダンジョンを選択 (%d/%d)] (Esc:1つ戻る)",
+                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
+            } else {
+                snprintf(reorder_hdr_buf, sizeof(reorder_hdr_buf),
+                         "[Select Dungeon #%d (%d/%d)] (Esc:Back)",
+                         dmenu_reorder_step + 1, dmenu_reorder_step + 1, dungeon_count);
+            }
+            hdr = reorder_hdr_buf;
+            item_count = 0;
+            for (int i = 0; i < dungeon_count; i++) {
+                if (dmenu_reorder_used[i]) continue;
+                bool is_cur = (i == active_dungeon_idx);
+                snprintf(item_bufs[item_count], sizeof(item_bufs[item_count]), "元#%02d: %.127s (%dx%d)%s",
+                         i + 1, dungeon_headers[i].name,
+                         dungeon_headers[i].size, dungeon_headers[i].size,
+                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
+                items[item_count] = item_bufs[item_count];
+                item_count++;
+            }
+        } else if (dmenu_stage == DMENU_SWITCH || dmenu_stage == DMENU_DELETE ||
+                   dmenu_stage == DMENU_COPY_SRC || dmenu_stage == DMENU_MOVE_SRC) {
+            if (dmenu_stage == DMENU_SWITCH) {
+                hdr = (ui_lang == LANG_JA) ? "[切替先のダンジョンを選択]" : "[Select Dungeon to Switch]";
+            } else if (dmenu_stage == DMENU_DELETE) {
+                hdr = (ui_lang == LANG_JA) ? "[削除するダンジョンを選択]" : "[Select Dungeon to Delete]";
+            } else if (dmenu_stage == DMENU_COPY_SRC) {
+                hdr = (ui_lang == LANG_JA) ? "[コピーするダンジョンを選択]" : "[Select Dungeon to Copy]";
+            } else {
+                hdr = (ui_lang == LANG_JA) ? "[移動するダンジョンを選択]" : "[Select Dungeon to Move]";
+            }
+            item_count = dungeon_count;
+            for (int i = 0; i < dungeon_count; i++) {
+                bool is_cur = (i == active_dungeon_idx);
+                snprintf(item_bufs[i], sizeof(item_bufs[i]), "#%02d: %.127s (%dx%d)%s",
+                         i + 1, dungeon_headers[i].name,
+                         dungeon_headers[i].size, dungeon_headers[i].size,
+                         is_cur ? (ui_lang == LANG_JA ? " [現在]" : " [Current]") : "");
+                items[i] = item_bufs[i];
+            }
+        } else if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+            hdr = (dmenu_stage == DMENU_COPY_DST_FILE)
+                ? (ui_lang == LANG_JA ? "[コピー先 .kgm ファイル選択/新規入力]" : "[Copy Target .kgm File]")
+                : (ui_lang == LANG_JA ? "[移動先 .kgm ファイル選択/新規入力]" : "[Move Target .kgm File]");
+            item_count = file_list_count;
+            for (int i = 0; i < file_list_count; i++) {
+                if (file_list[i].dungeon_name[0] != '\0') {
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.90s (%.90s)",
+                             file_list[i].base_name, file_list[i].dungeon_name);
+                } else {
+                    snprintf(item_bufs[i], sizeof(item_bufs[i]), "%.180s", file_list[i].base_name);
+                }
+                items[i] = item_bufs[i];
+            }
+        }
+
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_yellow);
+        sy += line_sm + 4;
+
+        int dm_btn_h = line_sm + 6;
+        int dm_list_bottom = area_bottom - dm_btn_h - 6;
+        if (item_count == 0) {
+            draw_text(ren, font_sm,
+                      ui_lang == LANG_JA ? "(既存ファイルなし: 上欄に新規ファイル名を入力して実行)"
+                                         : "(No files: Type new filename above & run)",
+                      sx + 4, sy, th->text_dim);
+        } else {
+            int max_rows = (dm_list_bottom - sy) / (line_sm + 2);
+            if (max_rows < 1) max_rows = 1;
+            int start_idx = 0;
+            if (dmenu_sel >= max_rows) start_idx = dmenu_sel - max_rows + 1;
+
+            for (int i = start_idx; i < item_count && (i - start_idx) < max_rows; i++) {
+                bool is_sel = (i == dmenu_sel);
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 1 };
+                if (is_sel) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sel_r);
+                }
+                ui_btn_add(sel_r, UIBTN_DMENU_ITEM, i);
+                snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", items[i]);
+                SDL_Color col = is_sel
+                    ? ((dmenu_stage == DMENU_DELETE) ? th->accent_red : th->accent_yellow)
+                    : th->text_main;
+                draw_text(ren, font_sm, line, sx + 4, sy, col);
+                sy += line_sm + 2;
+            }
+        }
+        int dm_by = area_bottom - dm_btn_h;
+        if (dm_by > sy + 2) dm_by = sy + 6;
+        if (dmenu_stage == DMENU_COPY_DST_FILE || dmenu_stage == DMENU_MOVE_DST_FILE) {
+            int bw = (panel_w - 8) / 2;
+            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, bw, dm_btn_h },
+                           ui_lang == LANG_JA ? "実行" : "Run",
+                           th->list_sel_bg, th->accent_green, th->text_main,
+                           UIBTN_DMENU_EXEC_DST, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + bw + 8, dm_by, bw, dm_btn_h },
+                           ui_lang == LANG_JA ? "戻る" : "Back",
+                           th->box_bg, th->box_border, th->text_sub,
+                           UIBTN_DMENU_BACK, 0);
+        } else {
+            const char *back_lbl = (dmenu_stage == DMENU_MAIN)
+                ? (ui_lang == LANG_JA ? "閉じる" : "Close")
+                : (ui_lang == LANG_JA ? "戻る" : "Back");
+            draw_ui_button(ren, (SDL_Rect){ sx, dm_by, panel_w, dm_btn_h },
+                           back_lbl, th->box_bg, th->box_border, th->text_sub,
+                           UIBTN_DMENU_BACK, 0);
+        }
+    } else if (input_mode == INPUT_CONFIRM_RESET) {
+        const char *hdr = (ui_lang == LANG_JA)
+            ? "[初期化メニュー] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+            : "[Reset Options] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_red);
+        sy += line_sm + 4;
+
+        const char *opts_ja[6] = {
+            "現在の階層のマップ情報削除",
+            "現在の階層の踏破済み情報削除",
+            "全階層のマップ情報削除",
+            "全階層の踏破済み情報削除",
+            "レイアウトを初期状態に戻す",
+            "キャンセル"
+        };
+        const char *opts_en[6] = {
+            "Clear Current Floor Map",
+            "Clear Current Floor Visited",
+            "Clear All Floors Map",
+            "Clear All Floors Visited",
+            "Reset UI Layout to Default",
+            "Cancel"
+        };
+        const char **opts = (ui_lang == LANG_JA) ? opts_ja : opts_en;
+
+        for (int i = 0; i < 6; i++) {
+            bool is_sel = (i == reset_menu_sel);
+            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
+            if (is_sel) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &sel_r);
+            }
+            ui_btn_add(sel_r, UIBTN_RESET_ITEM, i);
+            snprintf(line, sizeof(line), "%s %s", is_sel ? ">" : " ", opts[i]);
+            SDL_Color col = is_sel ? ((i == 0 || i == 2) ? th->accent_red : th->accent_yellow) : th->text_main;
+            draw_text(ren, font_sm, line, sx + 4, sy, col);
+            sy += line_sm + 4;
+        }
+    } else if (input_mode == INPUT_SELECT_SIZE) {
+        const char *hdr = (ui_lang == LANG_JA)
+            ? "[マップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+            : "[Select Map Size] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+        draw_text(ren, font_sm, hdr, sx, sy, th->accent_cyan);
+        sy += line_sm + 4;
+
+        const int sizes[3] = { 16, 20, 24 };
+        for (int i = 0; i < 3; i++) {
+            bool is_sel = (i == size_menu_sel);
+            bool is_cur = (sizes[i] == map.size);
+            SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
+            if (is_sel) {
+                SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                SDL_RenderFillRect(ren, &sel_r);
+            }
+            ui_btn_add(sel_r, UIBTN_SIZE_ITEM, i);
+            if (is_cur) {
+                snprintf(line, sizeof(line), "%s %dx%d  %s",
+                         is_sel ? ">" : " ", sizes[i], sizes[i],
+                         ui_lang == LANG_JA ? "(現在)" : "(Current)");
+            } else {
+                snprintf(line, sizeof(line), "%s %dx%d",
+                         is_sel ? ">" : " ", sizes[i], sizes[i]);
+            }
+            draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
+            sy += line_sm + 4;
+        }
+        sy += 4;
+        draw_ui_button(ren, (SDL_Rect){ sx, sy, panel_w, line_sm + 6 },
+                       ui_lang == LANG_JA ? "キャンセル" : "Cancel",
+                       th->box_bg, th->box_border, th->text_sub,
+                       UIBTN_SIZE_CANCEL, 0);
+    } else if (input_mode == INPUT_LOAD_AS || input_mode == INPUT_RENAME_FILE || input_mode == INPUT_CONFIRM_DELETE_FILE) {
+#ifdef __EMSCRIPTEN__
+        snprintf(line, sizeof(line), "%s",
+                 ui_lang == LANG_JA ? "[保存済み一覧] (Del:削除 / F2:名前変更 / Tab:IME入力)"
+                                    : "[Saved Files] (Del:Delete / F2:Rename / Tab:IME)");
+#else
+        char cur_sdir[512];
+        get_save_dir(cur_sdir, sizeof(cur_sdir));
+        if (ui_lang == LANG_JA) {
+            snprintf(line, sizeof(line), "[保存済み一覧] (Del:削除/F2:改名) %.420s", cur_sdir);
+        } else {
+            snprintf(line, sizeof(line), "[Saved Files] (Del/F2) %.420s", cur_sdir);
+        }
+#endif
+        draw_text(ren, font_sm, line, sx, sy, th->accent_cyan);
+        sy += line_sm + 2;
+
+        int ld_btn_h = line_sm + 6;
+        int ld_list_bottom = area_bottom - ld_btn_h - 6;
+        if (file_list_count == 0) {
+            draw_text(ren, font_sm,
+                      ui_lang == LANG_JA ? "(保存済みファイルがありません)" : "(No saved files found)",
+                      sx + 8, sy, th->text_dim);
+            sy += line_sm + 4;
+        } else {
+            int max_rows = (ld_list_bottom - sy) / line_sm;
+            if (max_rows < 1) max_rows = 1;
+            int start_idx = 0;
+            if (file_list_sel >= max_rows) {
+                start_idx = file_list_sel - max_rows + 1;
+            }
+            for (int i = start_idx; i < file_list_count && (i - start_idx) < max_rows; i++) {
+                bool is_sel = (i == file_list_sel);
+                SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm };
+                if (is_sel) {
+                    SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+                    SDL_RenderFillRect(ren, &sel_r);
+                }
+                if (input_mode == INPUT_LOAD_AS) {
+                    ui_btn_add(sel_r, UIBTN_LOAD_ITEM, i);
+                }
+                if (file_list[i].dungeon_name[0] != '\0') {
+                    snprintf(line, sizeof(line), "%s %s  (%s)",
+                             is_sel ? ">" : " ",
+                             file_list[i].base_name,
+                             file_list[i].dungeon_name);
+                } else {
+                    snprintf(line, sizeof(line), "%s %s",
+                             is_sel ? ">" : " ",
+                             file_list[i].base_name);
+                }
+                draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
+                sy += line_sm;
+            }
+        }
+        if (input_mode == INPUT_LOAD_AS) {
+            int ld_by = area_bottom - ld_btn_h;
+            if (ld_by > sy + 4) ld_by = sy + 6;
+            int gap = 4;
+#ifdef __EMSCRIPTEN__
+            int nbtns = 5;
+            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "読込" : "Load",
+                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "改名" : "Ren",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "削除" : "Del",
+                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
+                           "IME",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_IME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 4, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "閉じる" : "Close",
+                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
+#else
+            int nbtns = 4;
+            int bw = (panel_w - gap * (nbtns - 1)) / nbtns;
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 0, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "読込" : "Load",
+                           th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_LOAD_OPEN, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 1, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "改名" : "Rename",
+                           th->box_bg, th->box_border, th->text_main, UIBTN_LOAD_RENAME, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 2, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "削除" : "Delete",
+                           th->box_bg, th->accent_red, th->accent_red, UIBTN_LOAD_DELETE, 0);
+            draw_ui_button(ren, (SDL_Rect){ sx + (bw + gap) * 3, ld_by, bw, ld_btn_h },
+                           ui_lang == LANG_JA ? "閉じる" : "Close",
+                           th->box_bg, th->box_border, th->text_sub, UIBTN_LOAD_CANCEL, 0);
+#endif
+        }
+
+                }
+            }
+        }
+    }
+
     if (input_mode == INPUT_CONFIRM_LOCKED ||
         input_mode == INPUT_CONFIRM_WARP ||
         input_mode == INPUT_CONFIRM_TP ||
@@ -1670,6 +1771,7 @@ void render(SDL_Renderer *ren) {
         input_mode == INPUT_CONFIRM_RESET_CUR_VISITED ||
         input_mode == INPUT_CONFIRM_RESET_MAP ||
         input_mode == INPUT_CONFIRM_RESET_VISITED ||
+        input_mode == INPUT_CONFIRM_RESET_LAYOUT ||
         input_mode == INPUT_CONFIRM_DELETE_DUNGEON ||
         input_mode == INPUT_CONFIRM_DELETE_FILE) {
         const char *m_title = "";
@@ -1781,6 +1883,14 @@ void render(SDL_Renderer *ren) {
                 ? "[y] 削除する   [n / Esc] キャンセル"
                 : "[y] Delete     [n / Esc] Cancel";
             m_col = th->accent_red;
+        } else if (input_mode == INPUT_CONFIRM_RESET_LAYOUT) {
+            m_title = (ui_lang == LANG_JA)
+                ? "レイアウトを初期状態に戻しますか？"
+                : "Reset UI layout to default?";
+            m_keys = (ui_lang == LANG_JA)
+                ? "[y] 初期化する   [n / Esc] キャンセル"
+                : "[y] Reset        [n / Esc] Cancel";
+            m_col = th->accent_yellow;
         } else if (input_mode == INPUT_CONFIRM_QUIT) {
             m_title =
 #ifdef __EMSCRIPTEN__

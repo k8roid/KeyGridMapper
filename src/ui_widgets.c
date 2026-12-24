@@ -54,20 +54,22 @@ const char **get_other_menu_labels(void) {
     static const char *labels_ja[OMENU_COUNT] = {
         "元に戻す",
         "やり直す",
-        "床・壁パレット",
-        "2D/3D別窓",
+        "床・壁ﾊﾟﾚｯﾄ",
+        "2Dﾏｯﾌﾟ別ｳｨﾝﾄﾞｳ",
+        "3Dﾋﾞｭｰ別ｳｨﾝﾄﾞｳ",
         "3D MOVE設定",
         "表示・視点",
         "階層・移動",
         "編集",
-        "ファイル・データ",
-        "マウス操作方法一覧"
+        "ﾌｧｲﾙ・ﾃﾞｰﾀ",
+        "ﾏｳｽ操作方法一覧"
     };
     static const char *labels_en[OMENU_COUNT] = {
         "Undo",
         "Redo",
         "Floor/Wall Palettes",
-        "2D/3D Windows",
+        "2D Map Window",
+        "3D View Window",
         "3D Move Config",
         "View",
         "Floor & Move",
