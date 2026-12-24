@@ -14,7 +14,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     int max_w = area_w - left_pad - right_pad;
     int max_h = area_h - top_pad - bottom_pad;
     int avail = (max_h < max_w) ? max_h : max_w;
-    int cell_px = (sz > 0) ? (avail / sz) : 12;
+    int cell_px = (disp_sz > 0) ? (avail / disp_sz) : 12;
     if (cell_px < 8) cell_px = 8;
     int grid_px = cell_px * disp_sz;
     int ox = area_x + left_pad + (max_w - grid_px) / 2;
