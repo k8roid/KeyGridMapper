@@ -330,9 +330,9 @@ void render(SDL_Renderer *ren) {
     } else {
         int margin_left = lbl_off + 8;
         int margin_top = 4;
-        int margin_bottom = lbl_off + 12;
+        int margin_bottom = lbl_off + 6;
         int max_grid_h = win_h - margin_top - margin_bottom;
-        int max_grid_w = (win_w * 61) / 100 - margin_left;
+        int max_grid_w = (win_w * 66) / 100 - margin_left;
         int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
         cell_px = avail_px / sz;
         if (cell_px < 14) cell_px = 14;
