@@ -84,10 +84,14 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                 draw_tile_sprite(ren, px, py, cell_px, c->tile);
             }
 
-            int w_n = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_N, map.dir)]) : c->n);
-            int w_e = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_E, map.dir)]) : c->e);
-            int w_s = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_S, map.dir)]) : c->s);
-            int w_w = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_W, map.dir)]) : c->w);
+            int wn_dir = headup_screen_to_dir(DIR_N, map.dir);
+            int we_dir = headup_screen_to_dir(DIR_E, map.dir);
+            int ws_dir = headup_screen_to_dir(DIR_S, map.dir);
+            int ww_dir = headup_screen_to_dir(DIR_W, map.dir);
+            int w_n = (wn_dir == DIR_N) ? c->n : (wn_dir == DIR_E) ? c->e : (wn_dir == DIR_S) ? c->s : c->w;
+            int w_e = (we_dir == DIR_N) ? c->n : (we_dir == DIR_E) ? c->e : (we_dir == DIR_S) ? c->s : c->w;
+            int w_s = (ws_dir == DIR_N) ? c->n : (ws_dir == DIR_E) ? c->e : (ws_dir == DIR_S) ? c->s : c->w;
+            int w_w = (ww_dir == DIR_N) ? c->n : (ww_dir == DIR_E) ? c->e : (ww_dir == DIR_S) ? c->s : c->w;
             draw_wall_segment(ren, px, py, px + cell_px, py, w_n, true, cell_px);
             draw_wall_segment(ren, px, py + cell_px, px + cell_px, py + cell_px, w_s, true, cell_px);
             draw_wall_segment(ren, px, py, px, py + cell_px, w_w, false, cell_px);
