@@ -35,8 +35,14 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     for (int i = 0; i < sz; i++) {
         snprintf(num, sizeof(num), "%02d", i);
         int tx = ox + i * cell_px;
-        draw_text_centered(ren, ax_font, num, tx, oy + grid_px + 2, cell_px, lbl_off,
-                           (i == map.cx) ? axis_hi : th->text_dim);
+        {
+            int tw = 0, th_px = 0;
+            if (ax_font && TTF_SizeUTF8(ax_font, num, &tw, &th_px) == 0) {
+                int dx = tx + (cell_px - tw) / 2;
+                int dy = oy + grid_px + 2 + (lbl_off - th_px) / 2;
+                draw_text(ren, ax_font, num, dx, dy, (i == map.cx) ? axis_hi : th->text_dim);
+            }
+        }
 
         int ty = oy + (sz - 1 - i) * cell_px;
         {
