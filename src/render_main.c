@@ -33,24 +33,40 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                 ? th->accent_yellow
                 : (tp_mode ? (cur_c->visited ? th->accent_cyan : th->accent_red) : th->accent_green)));
     for (int i = 0; i < sz; i++) {
-        snprintf(num, sizeof(num), "%02d", i);
+        /* 横軸 (画面X = i の列) */
+        int gx_lbl = i, gy_dummy = 0;
+        if (map2d_headup) {
+            int scy_mid = 0;
+            headup_screen_to_map(i, scy_mid, sz, map.dir, &gx_lbl, &gy_dummy);
+        }
+        int x_val = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? gy_dummy : gx_lbl;
+        int x_hi  = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? (x_val == map.cy) : (x_val == map.cx);
+        snprintf(num, sizeof(num), "%02d", x_val);
         int tx = ox + i * cell_px;
         {
             int tw = 0, th_px = 0;
             if (ax_font && TTF_SizeUTF8(ax_font, num, &tw, &th_px) == 0) {
                 int dx = tx + (cell_px - tw) / 2;
                 int dy = oy + grid_px + 2 + (lbl_off - th_px) / 2;
-                draw_text(ren, ax_font, num, dx, dy, (i == map.cx) ? axis_hi : th->text_dim);
+                draw_text(ren, ax_font, num, dx, dy, x_hi ? axis_hi : th->text_dim);
             }
         }
 
+        /* 縦軸 (画面Y = sz - 1 - i の行) */
+        int gx_dummy = 0, gy_lbl = i;
+        if (map2d_headup) {
+            headup_screen_to_map(0, sz - 1 - i, sz, map.dir, &gx_dummy, &gy_lbl);
+        }
+        int y_val = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? gx_dummy : gy_lbl;
+        int y_hi  = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? (y_val == map.cx) : (y_val == map.cy);
+        snprintf(num, sizeof(num), "%02d", y_val);
         int ty = oy + (sz - 1 - i) * cell_px;
         {
             int tw = 0, th_px = 0;
             if (ax_font && TTF_SizeUTF8(ax_font, num, &tw, &th_px) == 0) {
                 int dy = ty + (cell_px - th_px) / 2;
                 int dx = ox - tw - 6;
-                draw_text(ren, ax_font, num, dx, dy, (i == map.cy) ? axis_hi : th->text_dim);
+                draw_text(ren, ax_font, num, dx, dy, y_hi ? axis_hi : th->text_dim);
             }
         }
     }
@@ -253,8 +269,10 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     }
 
     /* カーソル描画 */
-    int cur_px = ox + map.cx * cell_px;
-    int cur_py = oy + (sz - 1 - map.cy) * cell_px;
+    int cur_scx = map.cx, cur_scy = sz - 1 - map.cy;
+    headup_map_to_screen(map.cx, map.cy, sz, map.dir, &cur_scx, &cur_scy);
+    int cur_px = ox + cur_scx * cell_px;
+    int cur_py = oy + cur_scy * cell_px;
     if (warp_select_mode) {
         SDL_SetRenderDrawColor(ren, th->accent_yellow.r, th->accent_yellow.g, th->accent_yellow.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
@@ -304,9 +322,11 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         int p_sz = cell_px / 3;
         if (p_sz < 4) p_sz = 4;
         char arrow_c = 'U';
-        if (map.dir == DIR_E) arrow_c = 'R';
-        else if (map.dir == DIR_S) arrow_c = 'D';
-        else if (map.dir == DIR_W) arrow_c = 'L';
+        if (!map2d_headup) {
+            if (map.dir == DIR_E) arrow_c = 'R';
+            else if (map.dir == DIR_S) arrow_c = 'D';
+            else if (map.dir == DIR_W) arrow_c = 'L';
+        }
         SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
         draw_arrow_triangle(ren, mcx, mcy, arrow_c, p_sz);
     }
