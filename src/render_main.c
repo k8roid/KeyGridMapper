@@ -322,8 +322,8 @@ void render(SDL_Renderer *ren) {
     int cell_px, grid_px, ox, oy;
 
     if (portrait) {
-        int left_pad = lbl_off + 8;
-        int right_pad = 8;
+        int left_pad = lbl_off + 4;
+        int right_pad = 2;
         int top_margin = 8;
         int max_grid_w = win_w - (left_pad + right_pad);
         int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
