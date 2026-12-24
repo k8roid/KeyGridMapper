@@ -1046,6 +1046,11 @@ void draw_floor_palette(SDL_Renderer *ren) {
     } else {
         lbl = get_floor_brush_label(floor_brush_kind, floor_brush_tile);
     }
+    if (move_pad_hover == MPAD_HEADUP) {
+        lbl = (ui_lang == LANG_JA)
+            ? (map2d_headup ? "ﾍｯﾄﾞｱｯﾌﾟ: ON (u)" : "ﾍｯﾄﾞｱｯﾌﾟ: OFF (u)")
+            : (map2d_headup ? "Head-Up: ON (u)" : "Head-Up: OFF (u)");
+    }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
     draw_resize_grip(ren, &floor_pal_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
@@ -1250,7 +1255,7 @@ void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
     int pad = 8;
     int title_h = 18;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int w = pad * 2 + btn * 3 + gap * 2;
+    int w = pad * 2 + btn * 4 + gap * 3;
     int h = title_h + pad * 2 + btn + info_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
@@ -1264,6 +1269,7 @@ void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
         out_btns[MPAD_NOCLIP]    = (SDL_Rect){ gx + (btn + gap) * 0, gy, btn, btn };
         out_btns[MPAD_AUTOVISIT] = (SDL_Rect){ gx + (btn + gap) * 1, gy, btn, btn };
         out_btns[MPAD_DOWN_MODE] = (SDL_Rect){ gx + (btn + gap) * 2, gy, btn, btn };
+        out_btns[MPAD_HEADUP]    = (SDL_Rect){ gx + (btn + gap) * 3, gy, btn, btn };
     }
 }
 
@@ -1291,6 +1297,14 @@ void toggle_autovisit_and_sync_brush(void) {
 }
 
 void execute_move_pad_btn(int id) {
+    if (id == MPAD_HEADUP) {
+        map2d_headup = !map2d_headup;
+        snprintf(status_msg, sizeof(status_msg),
+                 ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
+                 map2d_headup ? "ON" : "OFF");
+        needs_redraw = true;
+        return;
+    }
     if (id == MPAD_NOCLIP) {
         fp_noclip = !fp_noclip;
         snprintf(status_msg, sizeof(status_msg),
@@ -1489,7 +1503,8 @@ void draw_move_pad(SDL_Renderer *ren) {
         bool is_hov = (i == move_pad_hover);
         bool is_on = (i == MPAD_NOCLIP && fp_noclip) ||
                      (i == MPAD_AUTOVISIT && fp_autovisit) ||
-                     (i == MPAD_DOWN_MODE);
+                     (i == MPAD_DOWN_MODE) ||
+                     (i == MPAD_HEADUP && map2d_headup);
         SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan : th->accent_green;
         SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
                          (i == MPAD_AUTOVISIT) ? th->accent_cyan : down_c;

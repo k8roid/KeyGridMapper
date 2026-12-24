@@ -236,6 +236,7 @@ enum {
     MPAD_NOCLIP = 0,
     MPAD_AUTOVISIT,
     MPAD_DOWN_MODE,
+    MPAD_HEADUP,
     MPAD_COUNT
 };
 /* render_first_person_view 内のオーバーレイ描画用エイリアス */
@@ -728,3 +729,26 @@ void bring_float_to_front(int id);
 void ensure_float_visible_on_open(int id);
 
 #endif /* KGMAP_H */
+
+/* ヘッドアップモード (進行方向を上にする2D表示) */
+extern bool map2d_headup;
+static inline void headup_map_to_screen(int gx, int gy, int sz, int dir, int *sx, int *sy) {
+    if (!map2d_headup || dir == DIR_N) { *sx = gx; *sy = sz - 1 - gy; return; }
+    if (dir == DIR_E) { *sx = sz - 1 - gy; *sy = sz - 1 - gx; return; }
+    if (dir == DIR_S) { *sx = sz - 1 - gx; *sy = gy; return; }
+    /* DIR_W */       { *sx = gy; *sy = gx; return; }
+}
+static inline void headup_screen_to_map(int sx, int sy, int sz, int dir, int *gx, int *gy) {
+    if (!map2d_headup || dir == DIR_N) { *gx = sx; *gy = sz - 1 - sy; return; }
+    if (dir == DIR_E) { *gx = sz - 1 - sy; *gy = sz - 1 - sx; return; }
+    if (dir == DIR_S) { *gx = sz - 1 - sx; *gy = sy; return; }
+    /* DIR_W */       { *gx = sy; *gy = sx; return; }
+}
+static inline int headup_dir_to_screen(int world_dir, int facing_dir) {
+    if (!map2d_headup) return world_dir;
+    return (world_dir - facing_dir + 4) & 3;
+}
+static inline int headup_screen_to_dir(int screen_dir, int facing_dir) {
+    if (!map2d_headup) return screen_dir;
+    return (screen_dir + facing_dir) & 3;
+}

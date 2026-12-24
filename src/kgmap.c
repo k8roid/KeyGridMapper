@@ -317,6 +317,7 @@ int hover_kind = HOVER_NONE;
 int hover_x = -1, hover_y = -1;
 int hover_dir = DIR_N;
 int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
+bool map2d_headup = false;
 
 /* 3Dビュー直接操作用ステート */
 SDL_Rect last_fp_rect = { 0, 0, 0, 0 };
@@ -1048,8 +1049,10 @@ static void update_hover_from_mouse(int mx, int my) {
         return;
     }
 
-    int gx = rx / cell_px;
-    int gy = sz - 1 - (ry / cell_px);
+    int sx = rx / cell_px;
+    int sy = ry / cell_px;
+    int gx = sx, gy = sz - 1 - sy;
+    headup_screen_to_map(sx, sy, sz, map.dir, &gx, &gy);
     int lx = rx % cell_px;
     int ly = ry % cell_px;
 
@@ -1067,6 +1070,7 @@ static void update_hover_from_mouse(int mx, int my) {
     if (d_w < min_d) { min_d = d_w; dir = DIR_W; }
     if (d_e < min_d) { min_d = d_e; dir = DIR_E; }
 
+    dir = headup_screen_to_dir(dir, map.dir);
     int new_kind = (min_d < edge) ? HOVER_WALL : HOVER_CELL;
     if (new_kind != hover_kind || gx != hover_x || gy != hover_y ||
         (new_kind == HOVER_WALL && dir != hover_dir)) {
@@ -4701,7 +4705,14 @@ static void process_event(SDL_Event *ev_ptr) {
                         SDL_StartTextInput();
 #endif
                         break;
-                    case SDLK_t:
+                    case SDLK_u:
+                            map2d_headup = !map2d_headup;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
+                                     map2d_headup ? "ON" : "OFF");
+                            needs_redraw = true;
+                            break;
+                        case SDLK_t:
                         if (!shift) {
                             tp_mode = true;
                             tp_orig_f = map.cur_floor;

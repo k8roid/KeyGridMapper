@@ -57,9 +57,11 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 
     /* グリッド描画 */
     for (int y = 0; y < sz; y++) {
-        int py = oy + (sz - 1 - y) * cell_px;
         for (int x = 0; x < sz; x++) {
-            int px = ox + x * cell_px;
+            int scx = x, scy = sz - 1 - y;
+            headup_map_to_screen(x, y, sz, map.dir, &scx, &scy);
+            int px = ox + scx * cell_px;
+            int py = oy + scy * cell_px;
             Cell *c = &map.grid[f][y][x];
 
             if (c->visited) {
@@ -82,10 +84,14 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                 draw_tile_sprite(ren, px, py, cell_px, c->tile);
             }
 
-            draw_wall_segment(ren, px, py, px + cell_px, py, c->n, true, cell_px);
-            draw_wall_segment(ren, px, py + cell_px, px + cell_px, py + cell_px, c->s, true, cell_px);
-            draw_wall_segment(ren, px, py, px, py + cell_px, c->w, false, cell_px);
-            draw_wall_segment(ren, px + cell_px, py, px + cell_px, py + cell_px, c->e, false, cell_px);
+            int w_n = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_N, map.dir)]) : c->n);
+            int w_e = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_E, map.dir)]) : c->e);
+            int w_s = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_S, map.dir)]) : c->s);
+            int w_w = (map2d_headup ? ((&c->n)[headup_screen_to_dir(DIR_W, map.dir)]) : c->w);
+            draw_wall_segment(ren, px, py, px + cell_px, py, w_n, true, cell_px);
+            draw_wall_segment(ren, px, py + cell_px, px + cell_px, py + cell_px, w_s, true, cell_px);
+            draw_wall_segment(ren, px, py, px, py + cell_px, w_w, false, cell_px);
+            draw_wall_segment(ren, px + cell_px, py, px + cell_px, py + cell_px, w_e, false, cell_px);
         }
     }
 
@@ -278,9 +284,11 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         int eq_r = cell_px / 4;
         if (eq_r < 3) eq_r = 3;
         char arrow_c = 'U';
-        if (map.dir == DIR_E) arrow_c = 'R';
-        else if (map.dir == DIR_S) arrow_c = 'D';
-        else if (map.dir == DIR_W) arrow_c = 'L';
+        if (!map2d_headup) {
+            if (map.dir == DIR_E) arrow_c = 'R';
+            else if (map.dir == DIR_S) arrow_c = 'D';
+            else if (map.dir == DIR_W) arrow_c = 'L';
+        }
         draw_equilateral_triangle(ren, mcx, mcy, arrow_c, eq_r);
     } else {
         SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
