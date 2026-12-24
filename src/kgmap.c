@@ -1039,8 +1039,9 @@ static void update_hover_from_mouse(int mx, int my) {
         return;
     }
     int sz = map.size;
+    int disp_sz = map2d_headup ? HEADUP_VIEW_SIZE : sz;
     int cell_px = last_grid_cell_px;
-    int grid_px = sz * cell_px;
+    int grid_px = disp_sz * cell_px;
     int rx = mx - last_grid_ox;
     int ry = my - last_grid_oy;
 
@@ -1052,7 +1053,11 @@ static void update_hover_from_mouse(int mx, int my) {
     int sx = rx / cell_px;
     int sy = ry / cell_px;
     int gx = sx, gy = sz - 1 - sy;
-    headup_screen_to_map(sx, sy, sz, map.dir, &gx, &gy);
+    if (map2d_headup) {
+        headup9_screen_to_map(sx, sy, map.cx, map.cy, map.dir, &gx, &gy);
+        gx = wrap_coord(gx, sz);
+        gy = wrap_coord(gy, sz);
+    }
     int lx = rx % cell_px;
     int ly = ry % cell_px;
 

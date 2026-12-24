@@ -732,13 +732,41 @@ void ensure_float_visible_on_open(int id);
 
 /* ヘッドアップモード (進行方向を上にする2D表示) */
 extern bool map2d_headup;
+#define HEADUP_VIEW_SIZE 9
+#define HEADUP_HALF 4
+
+/* 9x9 ヘッドアップ: 画面相対 (sx, sy: 0..8, 中心=4,4) -> マップ絶対 (gx, gy) */
+static inline void headup9_screen_to_map(int sx, int sy, int cx, int cy, int dir, int *gx, int *gy) {
+    int right = sx - HEADUP_HALF;
+    int fwd   = HEADUP_HALF - sy;
+    if (dir == DIR_N)      { *gx = cx + right; *gy = cy + fwd; }
+    else if (dir == DIR_E) { *gx = cx + fwd;   *gy = cy - right; }
+    else if (dir == DIR_S) { *gx = cx - right; *gy = cy - fwd; }
+    else /* DIR_W */       { *gx = cx - fwd;   *gy = cy + right; }
+}
+
+/* 9x9 ヘッドアップ: マップ絶対 (gx, gy) -> 画面相対 (sx, sy: 0..8) */
+static inline void headup9_map_to_screen(int gx, int gy, int cx, int cy, int dir, int *sx, int *sy) {
+    int dx = gx - cx;
+    int dy = gy - cy;
+    int right = 0, fwd = 0;
+    if (dir == DIR_N)      { right = dx;  fwd = dy; }
+    else if (dir == DIR_E) { right = -dy; fwd = dx; }
+    else if (dir == DIR_S) { right = -dx; fwd = -dy; }
+    else /* DIR_W */       { right = dy;  fwd = -dx; }
+    *sx = HEADUP_HALF + right;
+    *sy = HEADUP_HALF - fwd;
+}
+
 static inline void headup_map_to_screen(int gx, int gy, int sz, int dir, int *sx, int *sy) {
+    (void)sz;
     if (!map2d_headup || dir == DIR_N) { *sx = gx; *sy = sz - 1 - gy; return; }
     if (dir == DIR_E) { *sx = sz - 1 - gy; *sy = sz - 1 - gx; return; }
     if (dir == DIR_S) { *sx = sz - 1 - gx; *sy = gy; return; }
     /* DIR_W */       { *sx = gy; *sy = gx; return; }
 }
 static inline void headup_screen_to_map(int sx, int sy, int sz, int dir, int *gx, int *gy) {
+    (void)sz;
     if (!map2d_headup || dir == DIR_N) { *gx = sx; *gy = sz - 1 - sy; return; }
     if (dir == DIR_E) { *gx = sz - 1 - sy; *gy = sz - 1 - sx; return; }
     if (dir == DIR_S) { *gx = sz - 1 - sx; *gy = sy; return; }
