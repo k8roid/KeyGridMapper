@@ -21,7 +21,8 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     tile_rot_suppressed = false;
     const ThemePalette *th = cur_theme();
     int sz = map.size;
-    int disp_sz = map2d_headup ? HEADUP_VIEW_SIZE : sz;
+    bool use_hu = (use_hu && view_mode == MODE_FIRSTPERSON);
+    int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
     int lbl_off = (loaded_font_base > 0) ? loaded_font_base : 14;
@@ -43,7 +44,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 
     /* ヘッドアップ移動・転回アニメーションのトリガー判定 */
     float cur_off_x = 0.0f, cur_off_y = 0.0f, cur_rot = 0.0f;
-    if (map2d_headup) {
+    if (use_hu) {
         if (anim_prev_headup && anim_prev_f == f && anim_prev_cx >= 0) {
             int ddx = map.cx - anim_prev_cx;
             int ddy = map.cy - anim_prev_cy;
@@ -110,12 +111,12 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     for (int i = 0; i < disp_sz; i++) {
         /* 横軸 (画面X = i の列) */
         int gx_lbl = i, gy_dummy = 0;
-        if (map2d_headup) {
+        if (use_hu) {
             headup9_screen_to_map(i, HEADUP_HALF, map.cx, map.cy, map.dir, &gx_lbl, &gy_dummy);
         }
-        int x_val = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? gy_dummy : gx_lbl;
+        int x_val = (use_hu && (map.dir == DIR_E || map.dir == DIR_W)) ? gy_dummy : gx_lbl;
         x_val = wrap_coord(x_val, sz);
-        int x_hi  = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? (x_val == map.cy) : (x_val == map.cx);
+        int x_hi  = (use_hu && (map.dir == DIR_E || map.dir == DIR_W)) ? (x_val == map.cy) : (x_val == map.cx);
         snprintf(num, sizeof(num), "%02d", x_val);
         int tx = ox + i * cell_px;
         {
@@ -129,12 +130,12 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 
         /* 縦軸 (画面Y = sz - 1 - i の行) */
         int gx_dummy = 0, gy_lbl = i;
-        if (map2d_headup) {
+        if (use_hu) {
             headup9_screen_to_map(HEADUP_HALF, disp_sz - 1 - i, map.cx, map.cy, map.dir, &gx_dummy, &gy_lbl);
         }
-        int y_val = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? gx_dummy : gy_lbl;
+        int y_val = (use_hu && (map.dir == DIR_E || map.dir == DIR_W)) ? gx_dummy : gy_lbl;
         y_val = wrap_coord(y_val, sz);
-        int y_hi  = (map2d_headup && (map.dir == DIR_E || map.dir == DIR_W)) ? (y_val == map.cx) : (y_val == map.cy);
+        int y_hi  = (use_hu && (map.dir == DIR_E || map.dir == DIR_W)) ? (y_val == map.cx) : (y_val == map.cy);
         snprintf(num, sizeof(num), "%02d", y_val);
         int ty = oy + (disp_sz - 1 - i) * cell_px;
         {
@@ -150,7 +151,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     /* グリッド描画 (アニメーション中はオフスクリーンへ描画して回転・移動) */
     SDL_Texture *prev_target = NULL;
     int real_ox = ox, real_oy = oy;
-    bool use_anim_tex = (map2d_headup && headup_anim_active && ren == g_ren);
+    bool use_anim_tex = (use_hu && headup_anim_active && ren == g_ren);
     if (use_anim_tex) {
         if (!headup_anim_tex || headup_anim_tex_sz != grid_px) {
             if (headup_anim_tex) SDL_DestroyTexture(headup_anim_tex);
@@ -176,7 +177,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     for (int sy = 0; sy < disp_sz; sy++) {
         for (int sx = 0; sx < disp_sz; sx++) {
             int x = sx, y = sz - 1 - sy;
-            if (map2d_headup) {
+            if (use_hu) {
                 headup9_screen_to_map(sx, sy, map.cx, map.cy, map.dir, &x, &y);
                 x = wrap_coord(x, sz);
                 y = wrap_coord(y, sz);
@@ -334,7 +335,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 #endif
         hover_x >= 0 && hover_x < sz && hover_y >= 0 && hover_y < sz) {
         int hsx = hover_x, hsy = sz - 1 - hover_y;
-        if (map2d_headup) {
+        if (use_hu) {
             int dx = hover_x - map.cx;
             int dy = hover_y - map.cy;
             if (dx > sz / 2) dx -= sz;
@@ -395,7 +396,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         }
     /* カーソル描画 */
     int cur_scx = map.cx, cur_scy = sz - 1 - map.cy;
-    if (map2d_headup) {
+    if (use_hu) {
         cur_scx = HEADUP_HALF;
         cur_scy = HEADUP_HALF;
     }
@@ -414,7 +415,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
         SDL_RenderDrawRect(ren, &cur_r1);
         SDL_RenderDrawRect(ren, &cur_r2);
-    } else if (map2d_headup || (view_mode == MODE_OVERVIEW && !fp_show_help)) {
+    } else if (use_hu || (view_mode == MODE_OVERVIEW && !fp_show_help)) {
         SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
         SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
@@ -424,7 +425,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 
         int mcx = cur_px + cell_px / 2;
         int mcy = cur_py + cell_px / 2;
-        if (map2d_headup) {
+        if (use_hu) {
             /* ヘッドアップ専用: 上向きシェブロン(二重線)＋中央ドット */
             int r = cell_px / 3;
             if (r < 6) r = 6;
@@ -498,7 +499,8 @@ void render(SDL_Renderer *ren) {
     SDL_RenderClear(ren);
 
     int sz = map.size;
-    int disp_sz = map2d_headup ? HEADUP_VIEW_SIZE : sz;
+    bool use_hu = (use_hu && view_mode == MODE_FIRSTPERSON);
+    int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
 

@@ -1041,7 +1041,7 @@ static void update_hover_from_mouse(int mx, int my) {
         return;
     }
     int sz = map.size;
-    int disp_sz = map2d_headup ? HEADUP_VIEW_SIZE : sz;
+    int disp_sz = (map2d_headup && view_mode == MODE_FIRSTPERSON) ? HEADUP_VIEW_SIZE : sz;
     int cell_px = last_grid_cell_px;
     int grid_px = disp_sz * cell_px;
     int rx = mx - last_grid_ox;
@@ -1055,7 +1055,7 @@ static void update_hover_from_mouse(int mx, int my) {
     int sx = rx / cell_px;
     int sy = ry / cell_px;
     int gx = sx, gy = sz - 1 - sy;
-    if (map2d_headup) {
+    if (map2d_headup && view_mode == MODE_FIRSTPERSON) {
         headup9_screen_to_map(sx, sy, map.cx, map.cy, map.dir, &gx, &gy);
         gx = wrap_coord(gx, sz);
         gy = wrap_coord(gy, sz);
@@ -2829,7 +2829,7 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
-            if (map2d_headup && input_mode == INPUT_NONE &&
+            if (map2d_headup && view_mode == MODE_FIRSTPERSON && input_mode == INPUT_NONE &&
                 !other_menu_open && !floor_menu_open && !wall_menu_open && !mouse_help_open &&
                 last_grid_cell_px > 0) {
                 int gpx = last_grid_cell_px * HEADUP_VIEW_SIZE;
@@ -3349,7 +3349,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     }
                     bool in_map2d_margin = false;
                     if (!map2d_float_open && last_grid_cell_px > 0) {
-                        int grid_px = map.size * last_grid_cell_px;
+                        int grid_px = ((map2d_headup && view_mode == MODE_FIRSTPERSON) ? HEADUP_VIEW_SIZE : map.size) * last_grid_cell_px;
                         int pad_l = last_grid_cell_px; /* 左: 座標ラベル幅 */
                         int pad_b = last_grid_cell_px; /* 下: 座標ラベル幅 */
                         int pad_r = 8;                 /* 右: 細い縁のみ */
@@ -3456,7 +3456,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 int ady = (dy < 0) ? -dy : dy;
                 const int drag_thresh = 18;
                 map2d_swipe_active = false;
-                if (map2d_headup && (adx >= drag_thresh || ady >= drag_thresh)) {
+                if (map2d_headup && view_mode == MODE_FIRSTPERSON && (adx >= drag_thresh || ady >= drag_thresh)) {
                     int act_zone = (ady >= adx)
                         ? ((dy < 0) ? FPZ_MOVE_FWD : FPZ_MOVE_BACK)
                         : ((dx < 0) ? FPZ_TURN_L : FPZ_TURN_R);
@@ -4745,6 +4745,12 @@ static void process_event(SDL_Event *ev_ptr) {
 #endif
                         break;
                     case SDLK_u:
+                            if (view_mode != MODE_FIRSTPERSON) {
+                                snprintf(status_msg, sizeof(status_msg),
+                                         ui_lang == LANG_JA ? "ヘッドアップ表示は主観モード限定です" : "Head-up mode is FP view only");
+                                needs_redraw = true;
+                                break;
+                            }
                             map2d_headup = !map2d_headup;
                             snprintf(status_msg, sizeof(status_msg),
                                      ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
