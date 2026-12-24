@@ -3328,11 +3328,14 @@ static void process_event(SDL_Event *ev_ptr) {
                     bool in_map2d_margin = false;
                     if (!map2d_float_open && last_grid_cell_px > 0) {
                         int grid_px = map.size * last_grid_cell_px;
-                        int pad = last_grid_cell_px; /* 縁（座標ラベル・余白）の除外幅 */
-                        if (ev.button.x >= last_grid_ox - pad &&
-                            ev.button.x <  last_grid_ox + grid_px + pad &&
-                            ev.button.y >= last_grid_oy - pad &&
-                            ev.button.y <  last_grid_oy + grid_px + pad) {
+                        int pad_l = last_grid_cell_px; /* 左: 座標ラベル幅 */
+                        int pad_b = last_grid_cell_px; /* 下: 座標ラベル幅 */
+                        int pad_r = 8;                 /* 右: 細い縁のみ */
+                        int pad_t = 8;                 /* 上: 細い縁のみ */
+                        if (ev.button.x >= last_grid_ox - pad_l &&
+                            ev.button.x <  last_grid_ox + grid_px + pad_r &&
+                            ev.button.y >= last_grid_oy - pad_t &&
+                            ev.button.y <  last_grid_oy + grid_px + pad_b) {
                             in_map2d_margin = true;
                         }
                     }
