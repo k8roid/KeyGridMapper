@@ -21,7 +21,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     tile_rot_suppressed = false;
     const ThemePalette *th = cur_theme();
     int sz = map.size;
-    bool use_hu = (use_hu && view_mode == MODE_FIRSTPERSON);
+    bool use_hu = (map2d_headup && view_mode == MODE_FIRSTPERSON);
     int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
