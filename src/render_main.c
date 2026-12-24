@@ -1,4 +1,5 @@
 #include "kgmap.h"
+extern bool tile_rot_suppressed;
 
 /* ヘッドアップモード用 移動・転回アニメーション状態 */
 static int anim_prev_cx = -1, anim_prev_cy = -1, anim_prev_dir = -1, anim_prev_f = -1;
@@ -17,6 +18,7 @@ static float headup_ease_out(float t) {
 }
 
 void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h) {
+    tile_rot_suppressed = false;
     const ThemePalette *th = cur_theme();
     int sz = map.size;
     int disp_sz = map2d_headup ? HEADUP_VIEW_SIZE : sz;
