@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
 set -e
 
-cd /c/kgmap
-source /ucrt64/etc/profile.d/emscripten.sh
+cd "$(dirname "$0")"
+if [ -f /ucrt64/etc/profile.d/emscripten.sh ]; then
+  source /ucrt64/etc/profile.d/emscripten.sh
+elif [ -f "$HOME/emsdk/emsdk_env.sh" ]; then
+  source "$HOME/emsdk/emsdk_env.sh" > /dev/null 2>&1
+fi
 
 echo "=== 1. Building WebAssembly directly to docs/ ==="
-emcc -O1 -Isrc src/kgmap.c src/io_file.c src/ui_widgets.c src/render_common.c src/render_main.c src/export_png.c src/render_3d.c -o /c/kgmap/docs/index.html \
+emcc -O1 -Isrc src/kgmap.c src/io_file.c src/ui_widgets.c src/render_common.c src/render_main.c src/export_png.c src/render_3d.c -o docs/index.html \
   --shell-file shell.html \
   --preload-file font.ttf \
   -sUSE_SDL=2 \
