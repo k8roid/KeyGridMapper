@@ -6,8 +6,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
     int lbl_off = (loaded_font_base > 0) ? loaded_font_base : 14;
-    int left_lbl_w = lbl_off + 6;  /* 縦軸2桁数字が収まる最小限の幅 */
-    int left_pad = left_lbl_w + 2;
+    int left_pad = lbl_off + 8;
     int top_pad = 4;
     int bottom_pad = lbl_off + 10;
     int right_pad = 4;
@@ -40,8 +39,14 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                            (i == map.cx) ? axis_hi : th->text_dim);
 
         int ty = oy + (sz - 1 - i) * cell_px;
-        draw_text_centered(ren, ax_font, num, ox - left_lbl_w - 2, ty, left_lbl_w, cell_px,
-                           (i == map.cy) ? axis_hi : th->text_dim);
+        {
+            int tw = 0, th_px = 0;
+            if (ax_font && TTF_SizeUTF8(ax_font, num, &tw, &th_px) == 0) {
+                int dy = ty + (cell_px - th_px) / 2;
+                int dx = ox - tw - 6;
+                draw_text(ren, ax_font, num, dx, dy, (i == map.cy) ? axis_hi : th->text_dim);
+            }
+        }
     }
 
     /* グリッド描画 */
