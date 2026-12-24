@@ -57,7 +57,7 @@ const char **get_other_menu_labels(void) {
         "床・壁ﾊﾟﾚｯﾄ",
         "2Dﾏｯﾌﾟ別ｳｨﾝﾄﾞｳ",
         "3Dﾋﾞｭｰ別ｳｨﾝﾄﾞｳ",
-        "3D MOVE設定",
+        "設定ｳｨﾝﾄﾞｳ",
         "表示・視点",
         "階層・移動",
         "編集",
@@ -1479,7 +1479,7 @@ void draw_move_pad(SDL_Renderer *ren) {
         SDL_RenderFillRect(ren, &title_r);
         SDL_SetRenderDrawColor(ren, 160, 50, 50, 255);
         SDL_RenderFillRect(ren, &close_r);
-        draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "3D MOVE設定" : "3D MOVE CFG",
+        draw_text_centered(ren, font_xs, ui_lang == LANG_JA ? "設定ｳｨﾝﾄﾞｳ" : "3D MOVE CFG",
                            title_r.x, title_r.y, title_r.w, title_r.h, tfg);
         draw_text_centered(ren, font_xs, "×", close_r.x, close_r.y, close_r.w, close_r.h, tfg);
     }
