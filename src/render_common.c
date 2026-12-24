@@ -55,14 +55,16 @@ void clear_tile_tex_cache(void) {
     tile_tex_cache_px = 0;
 }
 
+bool tile_rot_suppressed = false;
+
 static int headup_icon_rot(int base_rot) {
-    if (!map2d_headup) return base_rot;
+    if (!map2d_headup || tile_rot_suppressed) return base_rot;
     /* DIR_N:0, DIR_E:1, DIR_S:2, DIR_W:3 と仮定し、逆回転させて画面上に合わせる */
     return (base_rot - (int)map.dir + 4) & 3;
 }
 
 static double headup_icon_angle(void) {
-    if (!map2d_headup) return 0.0;
+    if (!map2d_headup || tile_rot_suppressed) return 0.0;
     if (map.dir == DIR_E) return 270.0;
     if (map.dir == DIR_S) return 180.0;
     if (map.dir == DIR_W) return 90.0;

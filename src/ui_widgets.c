@@ -1,4 +1,5 @@
 #include "kgmap.h"
+extern bool tile_rot_suppressed;
 
 /* 画面内クリック可能UIボタン / リスト行のヒットテスト管理 */
 
@@ -843,6 +844,8 @@ bool is_point_over_move_pad_icons(int mx, int my) {
 }
 
 void draw_floor_palette(SDL_Renderer *ren) {
+    bool prev_sup = tile_rot_suppressed;
+    tile_rot_suppressed = true;
     if (!floor_palette_open) return;
     const ThemePalette *th = cur_theme();
     SDL_Rect box, title_r, close_r;
@@ -1063,6 +1066,7 @@ void draw_floor_palette(SDL_Renderer *ren) {
         SDL_RenderDrawRect(ren, &frame_r);
     }
 
+    tile_rot_suppressed = prev_sup;
 }
 
 void draw_wall_palette(SDL_Renderer *ren) {
