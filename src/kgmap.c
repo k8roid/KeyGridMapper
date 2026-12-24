@@ -326,6 +326,8 @@ SDL_Rect last_fp_frame1 = { 0, 0, 0, 0 };
 bool last_fp_visible = false;
 int fp_hover_zone = FPZ_NONE;
 static bool fp_press_active = false;
+static bool map2d_swipe_active = false;
+static int map2d_swipe_x = 0, map2d_swipe_y = 0;
 static int fp_press_zone = FPZ_NONE;
 static int fp_press_x = 0, fp_press_y = 0;
 int fp_drag_flash_zone = FPZ_NONE;
@@ -3428,6 +3430,11 @@ static void process_event(SDL_Event *ev_ptr) {
                     wall_press_x = hover_x;
                     wall_press_y = hover_y;
                     wall_press_dir = hover_dir;
+                    if (map2d_headup) {
+                        map2d_swipe_active = true;
+                        map2d_swipe_x = ev.button.x;
+                        map2d_swipe_y = ev.button.y;
+                    }
                 }
             }
             g_running = running;
@@ -3435,6 +3442,26 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (ev.type == SDL_MOUSEBUTTONUP && ev.button.button == SDL_BUTTON_LEFT) {
             fpal_press_active = false;
             wpal_press_active = false;
+            if (map2d_swipe_active) {
+                int dx = ev.button.x - map2d_swipe_x;
+                int dy = ev.button.y - map2d_swipe_y;
+                int adx = (dx < 0) ? -dx : dx;
+                int ady = (dy < 0) ? -dy : dy;
+                const int drag_thresh = 28;
+                map2d_swipe_active = false;
+                if (map2d_headup && (adx >= drag_thresh || ady >= drag_thresh)) {
+                    int act_zone = (ady >= adx)
+                        ? ((dy < 0) ? FPZ_MOVE_FWD : FPZ_MOVE_BACK)
+                        : ((dx < 0) ? FPZ_TURN_L : FPZ_TURN_R);
+                    wall_press_active = false;
+                    if (input_mode == INPUT_NONE) {
+                        execute_fp_zone_action(act_zone);
+                        needs_redraw = true;
+                    }
+                    g_running = running;
+                    return;
+                }
+            }
             if (fp_press_active) {
                 int dx = ev.button.x - fp_press_x;
                 int dy = ev.button.y - fp_press_y;

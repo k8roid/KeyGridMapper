@@ -411,15 +411,29 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
 
         int mcx = cur_px + cell_px / 2;
         int mcy = cur_py + cell_px / 2;
-        int eq_r = cell_px / 4;
-        if (eq_r < 3) eq_r = 3;
-        char arrow_c = 'U';
-        if (!map2d_headup) {
+        if (map2d_headup) {
+            /* ヘッドアップ専用: 上向きシェブロン(二重線)＋中央ドット */
+            int r = cell_px / 3;
+            if (r < 6) r = 6;
+            SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+            SDL_RenderDrawLine(ren, mcx, mcy - r, mcx - r, mcy + r / 2);
+            SDL_RenderDrawLine(ren, mcx, mcy - r, mcx + r, mcy + r / 2);
+            SDL_RenderDrawLine(ren, mcx, mcy - r + 1, mcx - r, mcy + r / 2 + 1);
+            SDL_RenderDrawLine(ren, mcx, mcy - r + 1, mcx + r, mcy + r / 2 + 1);
+            SDL_RenderDrawLine(ren, mcx - r, mcy + r / 2, mcx, mcy + r / 6);
+            SDL_RenderDrawLine(ren, mcx + r, mcy + r / 2, mcx, mcy + r / 6);
+            SDL_Rect core = { mcx - 2, mcy - 1, 4, 4 };
+            SDL_SetRenderDrawColor(ren, th->accent_green.r, th->accent_green.g, th->accent_green.b, 255);
+            SDL_RenderFillRect(ren, &core);
+        } else {
+            int eq_r = cell_px / 4;
+            if (eq_r < 3) eq_r = 3;
+            char arrow_c = 'U';
             if (map.dir == DIR_E) arrow_c = 'R';
             else if (map.dir == DIR_S) arrow_c = 'D';
             else if (map.dir == DIR_W) arrow_c = 'L';
+            draw_equilateral_triangle(ren, mcx, mcy, arrow_c, eq_r);
         }
-        draw_equilateral_triangle(ren, mcx, mcy, arrow_c, eq_r);
     } else {
         SDL_SetRenderDrawColor(ren, th->accent_orange.r, th->accent_orange.g, th->accent_orange.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
