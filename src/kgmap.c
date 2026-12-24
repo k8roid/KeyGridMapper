@@ -3325,7 +3325,18 @@ static void process_event(SDL_Event *ev_ptr) {
                         get_view3d_float_rects(&vbox, NULL, NULL, NULL);
                         in_view3d_float = point_in_rect(ev.button.x, ev.button.y, vbox);
                     }
-                    if (!in_map2d_float && !in_view3d_float) {
+                    bool in_map2d_margin = false;
+                    if (!map2d_float_open && last_grid_cell_px > 0) {
+                        int grid_px = map.size * last_grid_cell_px;
+                        int pad = last_grid_cell_px; /* 縁（座標ラベル・余白）の除外幅 */
+                        if (ev.button.x >= last_grid_ox - pad &&
+                            ev.button.x <  last_grid_ox + grid_px + pad &&
+                            ev.button.y >= last_grid_oy - pad &&
+                            ev.button.y <  last_grid_oy + grid_px + pad) {
+                            in_map2d_margin = true;
+                        }
+                    }
+                    if (!in_map2d_float && !in_view3d_float && !in_map2d_margin) {
                         open_other_menu(ev.button.x, ev.button.y);
                     }
                     return;
