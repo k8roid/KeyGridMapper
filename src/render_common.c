@@ -55,12 +55,27 @@ void clear_tile_tex_cache(void) {
     tile_tex_cache_px = 0;
 }
 
+static int headup_icon_rot(int base_rot) {
+    if (!map2d_headup) return base_rot;
+    /* DIR_N:0, DIR_E:1, DIR_S:2, DIR_W:3 と仮定し、逆回転させて画面上に合わせる */
+    return (base_rot - (int)map.dir + 4) & 3;
+}
+
+static double headup_icon_angle(void) {
+    if (!map2d_headup) return 0.0;
+    if (map.dir == DIR_E) return 270.0;
+    if (map.dir == DIR_S) return 180.0;
+    if (map.dir == DIR_W) return 90.0;
+    return 0.0;
+}
+
 void draw_tile_sprite_direct(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, uint8_t tile) {
     const TileIconDef *icon = get_tile_icon(tile);
     if (!icon) return;
 
     int rot = get_conveyor_dir(tile);
     if (rot < 0) rot = 0;
+    rot = headup_icon_rot(rot);
 
     int inner = cell_px - 1;
     if (inner < 6) inner = 6;
@@ -155,7 +170,17 @@ void draw_tile_sprite(SDL_Renderer *ren, int cell_x, int cell_y, int cell_px, ui
 
     if (tex) {
         SDL_Rect dst = { cell_x + 1, cell_y + 1, inner, inner };
+        double ang = headup_icon_angle();
+        if (ang != 0.0) {
+            SDL_RenderCopyEx(ren, tex, NULL, &dst, ang, NULL, SDL_FLIP_NONE);
+        } else {
+            double ang = headup_icon_angle();
+    if (ang != 0.0) {
+        SDL_RenderCopyEx(ren, tex, NULL, &dst, ang, NULL, SDL_FLIP_NONE);
+    } else {
         SDL_RenderCopy(ren, tex, NULL, &dst);
+    }
+        }
     } else {
         draw_tile_sprite_direct(ren, cell_x, cell_y, cell_px, tile);
     }
