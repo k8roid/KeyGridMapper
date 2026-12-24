@@ -1049,11 +1049,6 @@ void draw_floor_palette(SDL_Renderer *ren) {
     } else {
         lbl = get_floor_brush_label(floor_brush_kind, floor_brush_tile);
     }
-    if (move_pad_hover == MPAD_HEADUP) {
-        lbl = (ui_lang == LANG_JA)
-            ? (map2d_headup ? "ﾍｯﾄﾞｱｯﾌﾟ: ON (u)" : "ﾍｯﾄﾞｱｯﾌﾟ: OFF (u)")
-            : (map2d_headup ? "Head-Up: ON (u)" : "Head-Up: OFF (u)");
-    }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (floor_pal_hover >= 0) ? th->accent_yellow : th->text_sub);
     draw_resize_grip(ren, &floor_pal_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
@@ -1511,7 +1506,8 @@ void draw_move_pad(SDL_Renderer *ren) {
                      (i == MPAD_HEADUP && map2d_headup);
         SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan : th->accent_green;
         SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
-                         (i == MPAD_AUTOVISIT) ? th->accent_cyan : down_c;
+                         (i == MPAD_AUTOVISIT) ? th->accent_cyan :
+                         (i == MPAD_HEADUP) ? th->accent_yellow : down_c;
         SDL_Color bg = (is_hov || is_on) ? th->list_sel_bg : th->bg;
         SDL_Color bd = is_hov ? th->accent_yellow : (is_on ? on_c : th->box_border);
         SDL_Color fg = is_hov ? th->accent_yellow : (is_on ? on_c : th->text_dim);
@@ -1530,7 +1526,7 @@ void draw_move_pad(SDL_Renderer *ren) {
     SDL_SetRenderDrawColor(ren, th->box_border.r, th->box_border.g, th->box_border.b, 255);
     SDL_RenderDrawLine(ren, box.x, info_r.y, box.x + box.w, info_r.y);
 
-    const char *lbl = (ui_lang == LANG_JA) ? "n / v / x 設定" : "n / v / x cfg";
+    const char *lbl = (ui_lang == LANG_JA) ? "n / v / x / u 設定" : "n / v / x cfg";
     if (move_pad_hover == MPAD_NOCLIP) {
         lbl = ui_lang == LANG_JA ? (fp_noclip ? "n すり抜け:ON" : "n すり抜け:OFF")
                                  : (fp_noclip ? "n NoClip:ON" : "n NoClip:OFF");
@@ -1543,6 +1539,10 @@ void draw_move_pad(SDL_Renderer *ren) {
                                                      : "x ↓:回転")
             : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x Dn:Back"
                                                      : "x Dn:Turn180");
+    } else if (move_pad_hover == MPAD_HEADUP) {
+        lbl = (ui_lang == LANG_JA)
+            ? (map2d_headup ? "ﾍｯﾄﾞｱｯﾌﾟ: ON (u)" : "ﾍｯﾄﾞｱｯﾌﾟ: OFF (u)")
+            : (map2d_headup ? "Head-Up: ON (u)" : "Head-Up: OFF (u)");
     }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (move_pad_hover >= 0) ? th->accent_yellow : th->text_sub);
