@@ -333,8 +333,27 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         !header_adjust_mode &&
 #endif
         hover_x >= 0 && hover_x < sz && hover_y >= 0 && hover_y < sz) {
-        int hpx = ox + hover_x * cell_px;
-        int hpy = oy + (sz - 1 - hover_y) * cell_px;
+        int hsx = hover_x, hsy = sz - 1 - hover_y;
+        if (map2d_headup) {
+            int dx = hover_x - map.cx;
+            int dy = hover_y - map.cy;
+            if (dx > sz / 2) dx -= sz;
+            if (dx < -sz / 2) dx += sz;
+            if (dy > sz / 2) dy -= sz;
+            if (dy < -sz / 2) dy += sz;
+            int rx = 0, ry = 0;
+            if (map.dir == DIR_N)      { rx = dx;  ry = -dy; }
+            else if (map.dir == DIR_E) { rx = -dy; ry = -dx; }
+            else if (map.dir == DIR_S) { rx = -dx; ry = dy;  }
+            else if (map.dir == DIR_W) { rx = dy;  ry = dx;  }
+            hsx = HEADUP_HALF + rx;
+            hsy = HEADUP_HALF + ry;
+        }
+        if (hsx < 0 || hsx >= disp_sz || hsy < 0 || hsy >= disp_sz) {
+            /* 画面外ならホバー描画をスキップ */
+        } else {
+        int hpx = ox + hsx * cell_px;
+        int hpy = oy + hsy * cell_px;
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
         if (hover_kind == HOVER_CELL) {
             if (!floor_menu_open && !wall_menu_open) {
@@ -373,6 +392,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
     }
 
+        }
     /* カーソル描画 */
     int cur_scx = map.cx, cur_scy = sz - 1 - map.cy;
     if (map2d_headup) {
@@ -394,14 +414,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
         SDL_RenderDrawRect(ren, &cur_r1);
         SDL_RenderDrawRect(ren, &cur_r2);
-    } else if (view_mode == MODE_OVERVIEW && fp_show_help) {
-        SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
-        SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
-        SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};
-        SDL_Rect cur_r2 = {cur_px + 3, cur_py + 3, cell_px - 6, cell_px - 6};
-        SDL_RenderDrawRect(ren, &cur_r1);
-        SDL_RenderDrawRect(ren, &cur_r2);
-    } else if (view_mode == MODE_OVERVIEW && !fp_show_help) {
+    } else if (map2d_headup || (view_mode == MODE_OVERVIEW && !fp_show_help)) {
         SDL_Color cc = (pending_wall != PENDING_NONE) ? th->accent_orange : th->accent_green;
         SDL_SetRenderDrawColor(ren, cc.r, cc.g, cc.b, 255);
         SDL_Rect cur_r1 = {cur_px + 2, cur_py + 2, cell_px - 4, cell_px - 4};

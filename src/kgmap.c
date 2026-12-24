@@ -2829,6 +2829,17 @@ static void process_event(SDL_Event *ev_ptr) {
             g_running = running;
             return;
         } else if (ev.type == SDL_MOUSEBUTTONDOWN && ev.button.button == SDL_BUTTON_LEFT) {
+            if (map2d_headup && input_mode == INPUT_NONE &&
+                !other_menu_open && !floor_menu_open && !wall_menu_open && !mouse_help_open &&
+                last_grid_cell_px > 0) {
+                int gpx = last_grid_cell_px * HEADUP_VIEW_SIZE;
+                if (ev.button.x >= last_grid_ox && ev.button.x < last_grid_ox + gpx &&
+                    ev.button.y >= last_grid_oy && ev.button.y < last_grid_oy + gpx) {
+                    map2d_swipe_active = true;
+                    map2d_swipe_x = ev.button.x;
+                    map2d_swipe_y = ev.button.y;
+                }
+            }
             if (mouse_help_open) {
                 mouse_help_open = false;
                 needs_redraw = true;
@@ -3430,11 +3441,7 @@ static void process_event(SDL_Event *ev_ptr) {
                     wall_press_x = hover_x;
                     wall_press_y = hover_y;
                     wall_press_dir = hover_dir;
-                    if (map2d_headup) {
-                        map2d_swipe_active = true;
-                        map2d_swipe_x = ev.button.x;
-                        map2d_swipe_y = ev.button.y;
-                    }
+
                 }
             }
             g_running = running;
@@ -3447,7 +3454,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 int dy = ev.button.y - map2d_swipe_y;
                 int adx = (dx < 0) ? -dx : dx;
                 int ady = (dy < 0) ? -dy : dy;
-                const int drag_thresh = 28;
+                const int drag_thresh = 18;
                 map2d_swipe_active = false;
                 if (map2d_headup && (adx >= drag_thresh || ady >= drag_thresh)) {
                     int act_zone = (ady >= adx)
