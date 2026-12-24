@@ -328,7 +328,7 @@ void render(SDL_Renderer *ren) {
         ox = left_pad + (max_grid_w - grid_px) / 2;
         oy = top_margin;
     } else {
-        int margin_left = lbl_off + 8;
+        int margin_left = lbl_off + 10;
         int margin_top = 4;
         int margin_bottom = lbl_off + 6;
         int max_grid_h = win_h - margin_top - margin_bottom;
