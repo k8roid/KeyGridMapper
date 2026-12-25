@@ -1297,6 +1297,12 @@ void toggle_autovisit_and_sync_brush(void) {
 
 void execute_move_pad_btn(int id) {
     if (id == MPAD_HEADUP) {
+        if (view_mode != MODE_FIRSTPERSON) {
+            snprintf(status_msg, sizeof(status_msg),
+                     ui_lang == LANG_JA ? "ヘッドアップ表示は主観モード限定です" : "Head-up mode is FP view only");
+            needs_redraw = true;
+            return;
+        }
         map2d_headup = !map2d_headup;
         snprintf(status_msg, sizeof(status_msg),
                  ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
