@@ -1342,6 +1342,18 @@ void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col) {
     float cy = r.y + r.h * 0.5f - 0.5f;
     SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, 255);
 
+    if (id == MPAD_HEADUP) {
+        /* ヘッドアップ表示: 四角枠＋上向きシェブロン */
+        draw_thick_line(ren, cx - 9, cy - 9, cx + 9, cy - 9);
+        draw_thick_line(ren, cx + 9, cy - 9, cx + 9, cy + 9);
+        draw_thick_line(ren, cx + 9, cy + 9, cx - 9, cy + 9);
+        draw_thick_line(ren, cx - 9, cy + 9, cx - 9, cy - 9);
+        draw_thick_line(ren, cx, cy - 5, cx - 6, cy + 4);
+        draw_thick_line(ren, cx, cy - 5, cx + 6, cy + 4);
+        draw_thick_line(ren, cx - 6, cy + 4, cx, cy + 1);
+        draw_thick_line(ren, cx + 6, cy + 4, cx, cy + 1);
+        return;
+    }
     if (id == MPAD_FWD) {
         /* 上向き中抜きブロック矢印 */
         draw_thick_line(ren, cx, cy - 10, cx - 8, cy - 2);
