@@ -1012,7 +1012,7 @@ void render(SDL_Renderer *ren) {
 
     if (0) {
         /* moved to centered foreground modal below */#ifdef __EMSCRIPTEN__
-    } else if (header_adjust_mode) {
+    } else if (0 && header_adjust_mode) {
         const char *ha_title = (ui_lang == LANG_JA)
             ? "[ヘッダー高さ・上部余白の調整]"
             : "[Adjust Header Height / Top Padding]";
@@ -2200,6 +2200,61 @@ void render(SDL_Renderer *ren) {
             }
         }
     }
+
+#ifdef __EMSCRIPTEN__
+    /* ヘッダー調整モーダル (最前面オーバーレイ) */
+    if (header_adjust_mode) {
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 155);
+        SDL_Rect dim = { 0, 0, win_w, win_h };
+        SDL_RenderFillRect(ren, &dim);
+
+        int mw = 420;
+        int mh = 180;
+        if (mw > win_w - 24) mw = win_w - 24;
+        int mx = (win_w - mw) / 2;
+        int my = (win_h - mh) / 2;
+        SDL_Rect box = { mx, my, mw, mh };
+
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &box);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &box);
+
+        const char *title = (ui_lang == LANG_JA)
+            ? "[ヘッダー高さ・上部余白の調整]"
+            : "[Adjust Header Height / Top Padding]";
+        draw_text_centered(ren, font_md, title, mx, my + 12, mw, 26, th->accent_yellow);
+
+        char cur_buf[128];
+        if (ui_lang == LANG_JA) {
+            snprintf(cur_buf, sizeof(cur_buf), "現在のオフセット: %d px  (範囲: -60 〜 +160 px)", header_top_pad);
+        } else {
+            snprintf(cur_buf, sizeof(cur_buf), "Current offset: %d px  (Range: -60 to +160 px)", header_top_pad);
+        }
+        draw_text_centered(ren, font_sm, cur_buf, mx, my + 46, mw, 24, th->text_main);
+
+        int bw = (mw - 36) / 2;
+        int bh = 32;
+        int bx1 = mx + 12;
+        int bx2 = bx1 + bw + 12;
+        int by1 = my + 84;
+        int by2 = by1 + bh + 10;
+
+        draw_ui_button(ren, (SDL_Rect){ bx1, by1, bw, bh },
+                       ui_lang == LANG_JA ? "-4px (上へ)" : "-4px (Up)",
+                       th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_HDR_MINUS, 0);
+        draw_ui_button(ren, (SDL_Rect){ bx2, by1, bw, bh },
+                       ui_lang == LANG_JA ? "+4px (下へ)" : "+4px (Down)",
+                       th->list_sel_bg, th->accent_cyan, th->text_main, UIBTN_HDR_PLUS, 0);
+        draw_ui_button(ren, (SDL_Rect){ bx1, by2, bw, bh },
+                       ui_lang == LANG_JA ? "0px リセット" : "0px Reset",
+                       th->box_bg, th->box_border, th->text_sub, UIBTN_HDR_RESET, 0);
+        draw_ui_button(ren, (SDL_Rect){ bx2, by2, bw, bh },
+                       ui_lang == LANG_JA ? "完了" : "Done",
+                       th->list_sel_bg, th->accent_yellow, th->accent_yellow, UIBTN_HDR_DONE, 0);
+    }
+#endif
 
     /* マウス・タッチ操作方法一覧モーダル (幅自動計算・: 縦揃え) */
     if (mouse_help_open) {
