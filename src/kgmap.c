@@ -1883,6 +1883,7 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
     } else if (main_idx == OMENU_VIEW) {
         if (sub_idx == 0) {
             view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+            if (view_mode == MODE_OVERVIEW) map2d_headup = false;
             fp_show_help = (view_mode == MODE_OVERVIEW);
             snprintf(status_msg, sizeof(status_msg),
                      view_mode == MODE_FIRSTPERSON
@@ -4956,6 +4957,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_TAB:
                         view_mode = (view_mode == MODE_OVERVIEW) ? MODE_FIRSTPERSON : MODE_OVERVIEW;
+            if (view_mode == MODE_OVERVIEW) map2d_headup = false;
                         fp_show_help = (view_mode == MODE_OVERVIEW);
                         snprintf(status_msg, sizeof(status_msg),
                                  view_mode == MODE_FIRSTPERSON
