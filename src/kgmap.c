@@ -2438,7 +2438,19 @@ static void process_event(SDL_Event *ev_ptr) {
                 get_headup_float_rects(&box, &title, &close_r, &body);
                 if (point_in_rect(ev.button.x, ev.button.y, box)) {
                     bring_float_to_front(FWIN_HEADUP);
-                    if (ev.button.button == SDL_BUTTON_LEFT) {
+                    if (ev.button.button == SDL_BUTTON_MIDDLE) {
+                        if (point_in_rect(ev.button.x, ev.button.y, body) &&
+                            hover_kind == HOVER_CELL &&
+                            hover_x == map.cx && hover_y == map.cy) {
+                            map.dir = (map.dir + 2) % 4;
+                            snprintf(status_msg, sizeof(status_msg),
+                                     ui_lang == LANG_JA ? "向き変更: %s (180度回転)" : "Facing: %s (Turn 180)",
+                                     ui_lang == LANG_JA ? DIR_NAMES_JA[map.dir] : DIR_NAMES_EN[map.dir]);
+                            needs_redraw = true;
+                            g_running = running;
+                            return;
+                        }
+                    } else if (ev.button.button == SDL_BUTTON_LEFT) {
                         if (point_in_rect(ev.button.x, ev.button.y, close_r)) {
                             headup_float_open = false;
                             map2d_headup = false;
@@ -3581,12 +3593,14 @@ static void process_event(SDL_Event *ev_ptr) {
                 const int drag_thresh = 18;
                 map2d_swipe_active = false;
                 if (headup_float_open && (adx >= drag_thresh || ady >= drag_thresh)) {
-                    int act_zone = (ady >= adx)
-                        ? ((dy < 0) ? FPZ_MOVE_FWD : FPZ_MOVE_BACK)
-                        : ((dx < 0) ? FPZ_TURN_L : FPZ_TURN_R);
                     wall_press_active = false;
                     if (input_mode == INPUT_NONE) {
-                        execute_fp_zone_action(act_zone);
+                        if (ady >= adx) {
+                            step_forward((dy < 0) ? 1 : -1);
+                        } else {
+                            int strafe_dir = (dx < 0) ? ((map.dir + 3) % 4) : ((map.dir + 1) % 4);
+                            step_in_direction(strafe_dir);
+                        }
                         needs_redraw = true;
                     }
                     g_running = running;
@@ -3675,7 +3689,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
-                    if (hover_x == map.cx && hover_y == map.cy) {
+                    if (hover_x == map.cx && hover_y == map.cy && floor_brush_kind == FBRUSH_MOVE) {
                         map.dir = (map.dir + 3) & 3;
                         needs_redraw = true;
                         floor_press_active = false;
@@ -5254,7 +5268,49 @@ void on_web_fullscreen_exited(void) {
     needs_redraw = true;
 }
 
+
+/* コピー・カット・貼り付け操作中の一時ウィンドウ退避・復元 */
+static bool clip_saved_floats_valid = false;
+static bool clip_saved_map2d_float = false;
+static bool clip_saved_headup_float = false;
+static bool clip_saved_view3d_float = false;
+static bool clip_saved_floor_pal = false;
+static bool clip_saved_wall_pal = false;
+static bool clip_saved_move_pad = false;
+
+static void sync_clip_float_windows(void) {
+    if (clip_mode != CLIP_NONE) {
+        if (!clip_saved_floats_valid) {
+            clip_saved_floats_valid = true;
+            clip_saved_map2d_float = map2d_float_open;
+            clip_saved_headup_float = headup_float_open;
+            clip_saved_view3d_float = view3d_float_open;
+            clip_saved_floor_pal = floor_palette_open;
+            clip_saved_wall_pal = wall_palette_open;
+            clip_saved_move_pad = move_pad_open;
+
+            map2d_float_open = false;
+            headup_float_open = false;
+            view3d_float_open = false;
+            floor_palette_open = false;
+            wall_palette_open = false;
+            move_pad_open = false;
+            needs_redraw = true;
+        }
+    } else if (clip_saved_floats_valid) {
+        map2d_float_open = clip_saved_map2d_float;
+        headup_float_open = clip_saved_headup_float;
+        view3d_float_open = clip_saved_view3d_float;
+        floor_palette_open = clip_saved_floor_pal;
+        wall_palette_open = clip_saved_wall_pal;
+        move_pad_open = clip_saved_move_pad;
+        clip_saved_floats_valid = false;
+        needs_redraw = true;
+    }
+}
+
 static void main_loop_step(void) {
+    sync_clip_float_windows();
     SDL_Event ev;
     bool had_event = false;
     while (SDL_PollEvent(&ev)) {

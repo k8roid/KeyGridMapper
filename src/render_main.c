@@ -260,7 +260,7 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
     }
 
     /* 矩形選択・貼り付けプレビュー描画 */
-    if (clip_mode == CLIP_SELECT && !clip_select_waiting_first) {
+    if (!use_hu && clip_mode == CLIP_SELECT && !clip_select_waiting_first) {
         int x0 = (clip_x1 < map.cx) ? clip_x1 : map.cx;
         int x1 = (clip_x1 > map.cx) ? clip_x1 : map.cx;
         int y0 = (clip_y1 < map.cy) ? clip_y1 : map.cy;
@@ -284,7 +284,7 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
         SDL_Rect br2 = {rx + 2, ry + 2, rw_px - 4, rh_px - 4};
         SDL_RenderDrawRect(ren, &br1);
         SDL_RenderDrawRect(ren, &br2);
-    } else if (clip_mode == CLIP_PASTE) {
+    } else if (!use_hu && clip_mode == CLIP_PASTE) {
         int rw = 0, rh = 0;
         get_clip_rotated_dims(&rw, &rh);
         SDL_Color pc = clip_is_cut ? th->accent_orange : th->accent_yellow;
