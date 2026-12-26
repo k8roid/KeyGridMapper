@@ -99,7 +99,7 @@ int view_mode = MODE_OVERVIEW;       /* Tabで俯瞰/主観切替 */
 bool fp_show_help = true;           /* 主観モード中に3で操作キー表示トグル */
 bool fp_noclip = false;              /* 主観モード中にnで壁すり抜けトグル */
 bool fp_autovisit = false;           /* 主観モード中にvで自動踏破トグル */
-int fp_down_mode = FP_DOWN_STRAFE_BACK; /* xで↓動作を2種切替 (後退/回転) */
+int fp_down_mode = FP_DOWN_TURN_ONLY; /* xで↓動作を2種切替 (回転/後退) */
 int pending_wall = PENDING_NONE;     /* 特殊壁・コンベアの2タッチ待機状態 */
 bool tp_mode = false;                /* tキー: テレポーテーション計測モード */
 int tp_orig_f = 0;
@@ -1215,10 +1215,8 @@ void load_web_prefs(void) {
             return -1;
         } catch (e) { return -1; }
     });
-    if (loaded_down_mode == 2) {
+    if (loaded_down_mode == 2 || loaded_down_mode == 1) {
         fp_down_mode = FP_DOWN_TURN_ONLY;
-    } else if (loaded_down_mode == 1) {
-        fp_down_mode = FP_DOWN_STRAFE_BACK;
     } else if (loaded_down_mode == 0) {
         fp_down_mode = FP_DOWN_STRAFE_BACK;
     }

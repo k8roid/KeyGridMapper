@@ -594,12 +594,17 @@ void ensure_float_visible_on_open(int id) {
         px = &move_pad_x;
         py = &move_pad_y;
     } else if (id == FWIN_HEADUP) {
+        get_headup_float_rects(&box, NULL, NULL, NULL);
         px = &headup_float_x;
         py = &headup_float_y;
         pw = &headup_float_w;
         ph = &headup_float_h;
         def_w = 260;
         def_h = 278;
+        if (*px < 0 || *px + box.w > ww) *px = (ww - box.w) / 2;
+        if (*py < 0 || *py + box.h > wh) *py = (wh - box.h) / 2;
+        if (*px < 0) *px = 0;
+        if (*py < 0) *py = 0;
         if (*px + *pw > ww || *py + *ph > wh) {
             *pw = def_w;
             *ph = def_h;
