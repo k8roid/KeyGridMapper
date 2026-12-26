@@ -772,8 +772,8 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, ws_hint, sx, sy, th->accent_yellow);
     } else if (tp_mode) {
         const char *tp_hint = (ui_lang == LANG_JA)
-            ? "計測中: 矢印 / PgUp,PgDn,< > で移動 (編集ロック中)"
-            : "TP Mode: Arrows / PgUp,PgDn,< > to move (Edit locked)";
+            ? "計測中: 矢印 / PgUp,PgDn,< >,ホイール で移動 (編集ロック中)"
+            : "TP Mode: Arrows / PgUp,PgDn,< >,Wheel to move (Edit locked)";
         draw_text(ren, font_sm, tp_hint, sx, sy, th->accent_cyan);
     } else if (pending_wall != PENDING_NONE) {
         if (ui_lang == LANG_JA) {
@@ -1230,13 +1230,6 @@ void render(SDL_Renderer *ren) {
         int tbh = line_sm + 6;
         int tbw = (panel_w - 8) / 2;
         draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
-                       ui_lang == LANG_JA ? "上の階へ" : "Floor Up",
-                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_TP_FLOOR_UP, 0);
-        draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
-                       ui_lang == LANG_JA ? "下の階へ" : "Floor Down",
-                       th->box_bg, th->accent_cyan, th->text_main, UIBTN_TP_FLOOR_DN, 0);
-        sy += tbh + 4;
-        draw_ui_button(ren, (SDL_Rect){ sx, sy, tbw, tbh },
                        ui_lang == LANG_JA ? "転送先へ移動" : "Move Here",
                        th->list_sel_bg, th->accent_green, th->text_main, UIBTN_TP_CONFIRM, 0);
         draw_ui_button(ren, (SDL_Rect){ sx + tbw + 8, sy, tbw, tbh },
@@ -1514,8 +1507,29 @@ void render(SDL_Renderer *ren) {
         }
     }
 
+    int drag_top_win = -1;
+    if (map2d_float_dragging)       drag_top_win = FWIN_2D;
+    else if (view3d_float_dragging) drag_top_win = FWIN_3D;
+    else if (headup_float_dragging) drag_top_win = FWIN_HEADUP;
+    else if (move_pad_dragging)     drag_top_win = FWIN_MOVE_PAD;
+    else if (floor_pal_dragging)    drag_top_win = FWIN_FLOOR_PAL;
+    else if (wall_pal_dragging)     drag_top_win = FWIN_WALL_PAL;
+
     for (int zi = 0; zi < FWIN_COUNT; zi++) {
-        switch (float_z_order[zi]) {
+        int id = float_z_order[zi];
+        if (id == drag_top_win) continue;
+        switch (id) {
+            case FWIN_2D:        draw_floating_2d_window(ren); break;
+            case FWIN_3D:        draw_floating_3d_window(ren); break;
+            case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
+            case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
+            case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
+            case FWIN_HEADUP:    draw_floating_headup_window(ren); break;
+            default: break;
+        }
+    }
+    if (drag_top_win >= 0) {
+        switch (drag_top_win) {
             case FWIN_2D:        draw_floating_2d_window(ren); break;
             case FWIN_3D:        draw_floating_3d_window(ren); break;
             case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
@@ -1844,44 +1858,23 @@ void render(SDL_Renderer *ren) {
         sy += line_sm + 4;
 
         const int sizes[3] = { 16, 20, 24 };
-        const int hu_sizes[5] = { 5, 7, 9, 11, 13 };
-        int item_cnt = (size_menu_stage == 0) ? 4 : 5;
+        int item_cnt = 3;
         for (int i = 0; i < item_cnt; i++) {
             bool is_sel = (i == size_menu_sel);
-            bool is_cur = (size_menu_stage == 0)
-                ? (i < 3 && sizes[i] == map.size)
-                : (hu_sizes[i] == headup_view_size);
+            bool is_cur = (sizes[i] == map.size);
             SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
             if (is_sel) {
                 SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                 SDL_RenderFillRect(ren, &sel_r);
             }
             ui_btn_add(sel_r, UIBTN_SIZE_ITEM, i);
-            if (size_menu_stage == 0) {
-                if (i < 3) {
-                    if (is_cur) {
-                        snprintf(line, sizeof(line), "%s %dx%d  %s",
-                                 is_sel ? ">" : " ", sizes[i], sizes[i],
-                                 ui_lang == LANG_JA ? "(現在)" : "(Current)");
-                    } else {
-                        snprintf(line, sizeof(line), "%s %dx%d",
-                                 is_sel ? ">" : " ", sizes[i], sizes[i]);
-                    }
-                } else {
-                    snprintf(line, sizeof(line), "%s %s (%dx%d)",
-                             is_sel ? ">" : " ",
-                             ui_lang == LANG_JA ? "ヘッドアップマップのサイズ変更" : "Head-up map size",
-                             headup_view_size, headup_view_size);
-                }
+            if (is_cur) {
+                snprintf(line, sizeof(line), "%s %dx%d  %s",
+                         is_sel ? ">" : " ", sizes[i], sizes[i],
+                         ui_lang == LANG_JA ? "(現在)" : "(Current)");
             } else {
-                if (is_cur) {
-                    snprintf(line, sizeof(line), "%s %dx%d  %s",
-                             is_sel ? ">" : " ", hu_sizes[i], hu_sizes[i],
-                             ui_lang == LANG_JA ? "(現在)" : "(Current)");
-                } else {
-                    snprintf(line, sizeof(line), "%s %dx%d",
-                             is_sel ? ">" : " ", hu_sizes[i], hu_sizes[i]);
-                }
+                snprintf(line, sizeof(line), "%s %dx%d",
+                         is_sel ? ">" : " ", sizes[i], sizes[i]);
             }
             draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
             sy += line_sm + 4;
@@ -2303,6 +2296,8 @@ void render(SDL_Renderer *ren) {
             "・床をダブルクリック / 長押し / 右クリック",
             "・壁をクリック / タップ",
             "・壁をダブルクリック / 長押し / 右クリック",
+            "・マウスホイール上下",
+            "・ウィンドウのタイトルバーをドラッグ",
             "・ワープ設定中に床をクリック",
             "・マップ外をクリック / タップ",
             NULL
@@ -2312,6 +2307,8 @@ void render(SDL_Renderer *ren) {
             ": スポイト（床パレットを選択／右クリックは非固定）",
             ": 通常壁ON ／ 各種壁OFF ／ 選択中のパレットを適用",
             ": スポイト（壁パレットを選択／右クリックは非固定）",
+            ": 階層移動（転送計測・コピー/移動中も可）",
+            ": 移動（ドラッグ中のみ最前面表示）",
             ": ワープ先座標を確定",
             ": その他メニュー（パレット表示など）",
             NULL
