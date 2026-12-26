@@ -236,7 +236,6 @@ enum {
     MPAD_NOCLIP = 0,
     MPAD_AUTOVISIT,
     MPAD_DOWN_MODE,
-    MPAD_HEADUP,
     MPAD_COUNT
 };
 /* render_first_person_view 内のオーバーレイ描画用エイリアス */
@@ -446,6 +445,7 @@ enum {
     OMENU_FLOOR_PAL,
     OMENU_DETACH_2D,
     OMENU_DETACH_3D,
+    OMENU_HEADUP,
     OMENU_MOVE_PAD,
     OMENU_VIEW,
     OMENU_FLOOR,
@@ -623,6 +623,7 @@ enum {
 
 extern int fullscreen_stage;
 extern int last_grid_ox, last_grid_oy, last_grid_cell_px;
+extern int last_hu_grid_ox, last_hu_grid_oy, last_hu_grid_cell_px;
 extern SDL_Rect last_fp_rect;
 extern bool last_fp_visible;
 extern int clip_mode;
@@ -713,8 +714,16 @@ extern bool view3d_float_resizing_left;
 void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
 void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
 void draw_floating_3d_window(SDL_Renderer *ren);
+void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h, bool use_hu);
 void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h);
 void draw_floating_2d_window(SDL_Renderer *ren);
+extern bool headup_float_open;
+extern bool headup_float_dragging, headup_float_resizing, headup_float_resizing_left;
+extern int headup_float_x, headup_float_y, headup_float_w, headup_float_h;
+extern int headup_float_drag_ox, headup_float_drag_oy;
+extern SDL_Rect headup_float_resize_rect, headup_float_resize_l_rect;
+void get_headup_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
+void draw_floating_headup_window(SDL_Renderer *ren);
 
 enum {
     FWIN_2D = 0,
@@ -722,6 +731,7 @@ enum {
     FWIN_FLOOR_PAL,
     FWIN_WALL_PAL,
     FWIN_MOVE_PAD,
+    FWIN_HEADUP,
     FWIN_COUNT
 };
 extern int float_z_order[FWIN_COUNT];

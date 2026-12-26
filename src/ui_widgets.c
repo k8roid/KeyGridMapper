@@ -58,6 +58,7 @@ const char **get_other_menu_labels(void) {
         "床・壁ﾊﾟﾚｯﾄ",
         "2Dﾏｯﾌﾟ別ｳｨﾝﾄﾞｳ",
         "3Dﾋﾞｭｰ別ｳｨﾝﾄﾞｳ",
+        "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ表示",
         "設定ｳｨﾝﾄﾞｳ",
         "表示・視点",
         "階層・移動",
@@ -592,6 +593,17 @@ void ensure_float_visible_on_open(int id) {
         get_move_pad_rect(&box, NULL, NULL, NULL);
         px = &move_pad_x;
         py = &move_pad_y;
+    } else if (id == FWIN_HEADUP) {
+        px = &headup_float_x;
+        py = &headup_float_y;
+        pw = &headup_float_w;
+        ph = &headup_float_h;
+        def_w = 260;
+        def_h = 278;
+        if (*px + *pw > ww || *py + *ph > wh) {
+            *pw = def_w;
+            *ph = def_h;
+        }
     } else if (id == FWIN_2D) {
         px = &map2d_float_x;
         py = &map2d_float_y;
@@ -1254,7 +1266,7 @@ void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
     int pad = 8;
     int title_h = 18;
     int info_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
-    int w = pad * 2 + btn * 4 + gap * 3;
+    int w = pad * 2 + btn * 3 + gap * 2;
     int h = title_h + pad * 2 + btn + info_h;
     int ww = DEFAULT_WIN_W, wh = DEFAULT_WIN_H;
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
@@ -1268,7 +1280,6 @@ void get_move_pad_rect(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_clo
         out_btns[MPAD_NOCLIP]    = (SDL_Rect){ gx + (btn + gap) * 0, gy, btn, btn };
         out_btns[MPAD_AUTOVISIT] = (SDL_Rect){ gx + (btn + gap) * 1, gy, btn, btn };
         out_btns[MPAD_DOWN_MODE] = (SDL_Rect){ gx + (btn + gap) * 2, gy, btn, btn };
-        out_btns[MPAD_HEADUP]    = (SDL_Rect){ gx + (btn + gap) * 3, gy, btn, btn };
     }
 }
 
@@ -1296,20 +1307,6 @@ void toggle_autovisit_and_sync_brush(void) {
 }
 
 void execute_move_pad_btn(int id) {
-    if (id == MPAD_HEADUP) {
-        if (view_mode != MODE_FIRSTPERSON) {
-            snprintf(status_msg, sizeof(status_msg),
-                     ui_lang == LANG_JA ? "ヘッドアップ表示は主観モード限定です" : "Head-up mode is FP view only");
-            needs_redraw = true;
-            return;
-        }
-        map2d_headup = !map2d_headup;
-        snprintf(status_msg, sizeof(status_msg),
-                 ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
-                 map2d_headup ? "ON" : "OFF");
-        needs_redraw = true;
-        return;
-    }
     if (id == MPAD_NOCLIP) {
         fp_noclip = !fp_noclip;
         snprintf(status_msg, sizeof(status_msg),
@@ -1348,18 +1345,6 @@ void draw_move_pad_icon(SDL_Renderer *ren, int id, SDL_Rect r, SDL_Color col) {
     float cy = r.y + r.h * 0.5f - 0.5f;
     SDL_SetRenderDrawColor(ren, col.r, col.g, col.b, 255);
 
-    if (id == MPAD_HEADUP) {
-        /* ヘッドアップ表示: 四角枠＋上向きシェブロン */
-        draw_thick_line(ren, cx - 9, cy - 9, cx + 9, cy - 9);
-        draw_thick_line(ren, cx + 9, cy - 9, cx + 9, cy + 9);
-        draw_thick_line(ren, cx + 9, cy + 9, cx - 9, cy + 9);
-        draw_thick_line(ren, cx - 9, cy + 9, cx - 9, cy - 9);
-        draw_thick_line(ren, cx, cy - 5, cx - 6, cy + 4);
-        draw_thick_line(ren, cx, cy - 5, cx + 6, cy + 4);
-        draw_thick_line(ren, cx - 6, cy + 4, cx, cy + 1);
-        draw_thick_line(ren, cx + 6, cy + 4, cx, cy + 1);
-        return;
-    }
     if (id == MPAD_FWD) {
         /* 上向き中抜きブロック矢印 */
         draw_thick_line(ren, cx, cy - 10, cx - 8, cy - 2);
@@ -1520,12 +1505,11 @@ void draw_move_pad(SDL_Renderer *ren) {
         bool is_hov = (i == move_pad_hover);
         bool is_on = (i == MPAD_NOCLIP && fp_noclip) ||
                      (i == MPAD_AUTOVISIT && fp_autovisit) ||
-                     (i == MPAD_DOWN_MODE) ||
-                     (i == MPAD_HEADUP && map2d_headup);
+                     (i == MPAD_DOWN_MODE);
         SDL_Color down_c = (fp_down_mode == FP_DOWN_STRAFE_BACK) ? th->accent_cyan : th->accent_green;
         SDL_Color on_c = (i == MPAD_NOCLIP) ? th->accent_orange :
                          (i == MPAD_AUTOVISIT) ? th->accent_cyan :
-                         (i == MPAD_HEADUP) ? th->accent_yellow : down_c;
+                         down_c;
         SDL_Color bg = (is_hov || is_on) ? th->list_sel_bg : th->bg;
         SDL_Color bd = is_hov ? th->accent_yellow : (is_on ? on_c : th->box_border);
         SDL_Color fg = is_hov ? th->accent_yellow : (is_on ? on_c : th->text_dim);
@@ -1557,10 +1541,7 @@ void draw_move_pad(SDL_Renderer *ren) {
                                                      : "x ↓:回転")
             : ((fp_down_mode == FP_DOWN_STRAFE_BACK) ? "x Dn:Back"
                                                      : "x Dn:Turn180");
-    } else if (move_pad_hover == MPAD_HEADUP) {
-        lbl = (ui_lang == LANG_JA)
-            ? (map2d_headup ? "ﾍｯﾄﾞｱｯﾌﾟ: ON (u)" : "ﾍｯﾄﾞｱｯﾌﾟ: OFF (u)")
-            : (map2d_headup ? "Head-Up: ON (u)" : "Head-Up: OFF (u)");
+
     }
     draw_text_centered(ren, font_xs, lbl, info_r.x, info_r.y, info_r.w, info_r.h,
                        (move_pad_hover >= 0) ? th->accent_yellow : th->text_sub);
@@ -1621,6 +1602,11 @@ void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out
                            240, 260, out_box, out_title, out_close, out_body);
 }
 
+void get_headup_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
+    get_float_rects_common(&headup_float_x, &headup_float_y, &headup_float_w, &headup_float_h,
+                           180, 198, out_box, out_title, out_close, out_body);
+}
+
 void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
     get_float_rects_common(&view3d_float_x, &view3d_float_y, &view3d_float_w, &view3d_float_h,
                            240, 200, out_box, out_title, out_close, out_body);
@@ -1662,4 +1648,14 @@ void draw_floating_2d_window(SDL_Renderer *ren) {
     draw_2d_map_grid(ren, body.x, body.y, body.w, body.h);
     draw_resize_grip(ren, &map2d_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
     draw_resize_grip_bl(ren, &map2d_float_resize_l_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+}
+
+void draw_floating_headup_window(SDL_Renderer *ren) {
+    if (!headup_float_open) return;
+    SDL_Rect box, title, close_r, body;
+    get_headup_float_rects(&box, &title, &close_r, &body);
+    draw_float_frame(ren, box, title, close_r, ui_lang == LANG_JA ? "ヘッドアップ" : "Head-Up", &headup_float_resize_rect);
+    draw_2d_map_grid_ex(ren, body.x, body.y, body.w, body.h, true);
+    draw_resize_grip(ren, &headup_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+    draw_resize_grip_bl(ren, &headup_float_resize_l_rect, box, (SDL_Color){ 160, 175, 200, 220 });
 }

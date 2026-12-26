@@ -957,6 +957,11 @@ void save_layout_config(void) {
     fprintf(fp, "map2d_float_y=%d\n", map2d_float_y);
     fprintf(fp, "map2d_float_w=%d\n", map2d_float_w);
     fprintf(fp, "map2d_float_h=%d\n", map2d_float_h);
+    fprintf(fp, "headup_float_open=%d\n", headup_float_open ? 1 : 0);
+    fprintf(fp, "headup_float_x=%d\n", headup_float_x);
+    fprintf(fp, "headup_float_y=%d\n", headup_float_y);
+    fprintf(fp, "headup_float_w=%d\n", headup_float_w);
+    fprintf(fp, "headup_float_h=%d\n", headup_float_h);
     fprintf(fp, "view3d_float_open=%d\n", view3d_float_open ? 1 : 0);
     fprintf(fp, "view3d_float_x=%d\n", view3d_float_x);
     fprintf(fp, "view3d_float_y=%d\n", view3d_float_y);
@@ -1000,6 +1005,11 @@ void load_layout_config(void) {
         else if (sscanf(line, "map2d_float_y=%d", &val) == 1) map2d_float_y = val;
         else if (sscanf(line, "map2d_float_w=%d", &val) == 1 && val > 80) map2d_float_w = val;
         else if (sscanf(line, "map2d_float_h=%d", &val) == 1 && val > 80) map2d_float_h = val;
+        else if (sscanf(line, "headup_float_open=%d", &val) == 1) headup_float_open = (val != 0);
+        else if (sscanf(line, "headup_float_x=%d", &val) == 1) headup_float_x = val;
+        else if (sscanf(line, "headup_float_y=%d", &val) == 1) headup_float_y = val;
+        else if (sscanf(line, "headup_float_w=%d", &val) == 1 && val > 80) headup_float_w = val;
+        else if (sscanf(line, "headup_float_h=%d", &val) == 1 && val > 80) headup_float_h = val;
         else if (sscanf(line, "view3d_float_open=%d", &val) == 1) view3d_float_open = (val != 0);
         else if (sscanf(line, "view3d_float_x=%d", &val) == 1) view3d_float_x = val;
         else if (sscanf(line, "view3d_float_y=%d", &val) == 1) view3d_float_y = val;

@@ -17,11 +17,10 @@ static float headup_ease_out(float t) {
     return 1.0f - u * u * u;
 }
 
-void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h) {
-    tile_rot_suppressed = false;
+void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h, bool use_hu) {
+    tile_rot_suppressed = !use_hu;
     const ThemePalette *th = cur_theme();
     int sz = map.size;
-    bool use_hu = (map2d_headup && view_mode == MODE_FIRSTPERSON);
     int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
@@ -38,9 +37,15 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
     int grid_px = cell_px * disp_sz;
     int ox = area_x + left_pad + (max_w - grid_px) / 2;
     int oy = area_y + top_pad + (max_h - grid_px) / 2;
-    last_grid_ox = ox;
-    last_grid_oy = oy;
-    last_grid_cell_px = cell_px;
+    if (use_hu) {
+        last_hu_grid_ox = ox;
+        last_hu_grid_oy = oy;
+        last_hu_grid_cell_px = cell_px;
+    } else {
+        last_grid_ox = ox;
+        last_grid_oy = oy;
+        last_grid_cell_px = cell_px;
+    }
 
     /* ヘッドアップ移動・転回アニメーションのトリガー判定 */
     float cur_off_x = 0.0f, cur_off_y = 0.0f, cur_rot = 0.0f;
@@ -93,9 +98,6 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                 needs_redraw = true;
             }
         }
-    } else {
-        anim_prev_headup = false;
-        headup_anim_active = false;
     }
 
     /* 外周座標目盛り (下X・左Yのみ) */
@@ -206,10 +208,10 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
                 draw_tile_sprite(ren, px, py, cell_px, c->tile);
             }
 
-            int wn_dir = headup_screen_to_dir(DIR_N, map.dir);
-            int we_dir = headup_screen_to_dir(DIR_E, map.dir);
-            int ws_dir = headup_screen_to_dir(DIR_S, map.dir);
-            int ww_dir = headup_screen_to_dir(DIR_W, map.dir);
+            int wn_dir = use_hu ? headup_screen_to_dir(DIR_N, map.dir) : DIR_N;
+            int we_dir = use_hu ? headup_screen_to_dir(DIR_E, map.dir) : DIR_E;
+            int ws_dir = use_hu ? headup_screen_to_dir(DIR_S, map.dir) : DIR_S;
+            int ww_dir = use_hu ? headup_screen_to_dir(DIR_W, map.dir) : DIR_W;
             int w_n = (wn_dir == DIR_N) ? c->n : (wn_dir == DIR_E) ? c->e : (wn_dir == DIR_S) ? c->s : c->w;
             int w_e = (we_dir == DIR_N) ? c->n : (we_dir == DIR_E) ? c->e : (we_dir == DIR_S) ? c->s : c->w;
             int w_s = (ws_dir == DIR_N) ? c->n : (ws_dir == DIR_E) ? c->e : (ws_dir == DIR_S) ? c->s : c->w;
@@ -383,11 +385,12 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
             if (thick < 4) thick = 4;
             int half_t = thick / 2;
             SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 195);
+            int draw_dir = use_hu ? ((hover_dir - map.dir + 4) & 3) : hover_dir;
             SDL_Rect wr = { 0, 0, 0, 0 };
-            if (hover_dir == DIR_N)      wr = (SDL_Rect){ hpx, hpy - half_t, cell_px, thick };
-            else if (hover_dir == DIR_S) wr = (SDL_Rect){ hpx, hpy + cell_px - half_t, cell_px, thick };
-            else if (hover_dir == DIR_W) wr = (SDL_Rect){ hpx - half_t, hpy, thick, cell_px };
-            else                         wr = (SDL_Rect){ hpx + cell_px - half_t, hpy, thick, cell_px };
+            if (draw_dir == DIR_N)      wr = (SDL_Rect){ hpx, hpy - half_t, cell_px, thick };
+            else if (draw_dir == DIR_S) wr = (SDL_Rect){ hpx, hpy + cell_px - half_t, cell_px, thick };
+            else if (draw_dir == DIR_W) wr = (SDL_Rect){ hpx - half_t, hpy, thick, cell_px };
+            else                        wr = (SDL_Rect){ hpx + cell_px - half_t, hpy, thick, cell_px };
             SDL_RenderFillRect(ren, &wr);
         }
         SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
@@ -458,7 +461,7 @@ void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int
         int p_sz = cell_px / 3;
         if (p_sz < 4) p_sz = 4;
         char arrow_c = 'U';
-        if (!map2d_headup) {
+        if (!use_hu) {
             if (map.dir == DIR_E) arrow_c = 'R';
             else if (map.dir == DIR_S) arrow_c = 'D';
             else if (map.dir == DIR_W) arrow_c = 'L';
@@ -499,7 +502,7 @@ void render(SDL_Renderer *ren) {
     SDL_RenderClear(ren);
 
     int sz = map.size;
-    bool use_hu = (use_hu && view_mode == MODE_FIRSTPERSON);
+    bool use_hu = false;
     int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
@@ -1518,6 +1521,7 @@ void render(SDL_Renderer *ren) {
             case FWIN_FLOOR_PAL: draw_floor_palette(ren); break;
             case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
             case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
+            case FWIN_HEADUP:    draw_floating_headup_window(ren); break;
             default: break;
         }
     }
@@ -2364,3 +2368,7 @@ void render(SDL_Renderer *ren) {
     SDL_RenderPresent(ren);
 }
 
+
+void draw_2d_map_grid(SDL_Renderer *ren, int area_x, int area_y, int area_w, int area_h) {
+    draw_2d_map_grid_ex(ren, area_x, area_y, area_w, area_h, false);
+}
