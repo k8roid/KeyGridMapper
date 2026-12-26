@@ -742,8 +742,10 @@ void ensure_float_visible_on_open(int id);
 
 /* ヘッドアップモード (進行方向を上にする2D表示) */
 extern bool map2d_headup;
-#define HEADUP_VIEW_SIZE 9
-#define HEADUP_HALF 4
+extern int headup_view_size;
+extern int size_menu_stage;
+#define HEADUP_VIEW_SIZE (headup_view_size)
+#define HEADUP_HALF ((headup_view_size) / 2)
 
 /* 9x9 ヘッドアップ: 画面相対 (sx, sy: 0..8, 中心=4,4) -> マップ絶対 (gx, gy) */
 static inline void headup9_screen_to_map(int sx, int sy, int cx, int cy, int dir, int *gx, int *gy) {

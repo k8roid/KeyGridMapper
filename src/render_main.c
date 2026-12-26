@@ -1833,29 +1833,55 @@ void render(SDL_Renderer *ren) {
             sy += line_sm + 4;
         }
     } else if (input_mode == INPUT_SELECT_SIZE) {
-        const char *hdr = (ui_lang == LANG_JA)
-            ? "[マップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:取消)"
-            : "[Select Map Size] (Up/Down:Select / Enter:OK / Esc:Cancel)";
+        const char *hdr = (size_menu_stage == 0)
+            ? ((ui_lang == LANG_JA)
+                ? "[マップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:取消)"
+                : "[Select Map Size] (Up/Down:Select / Enter:OK / Esc:Cancel)")
+            : ((ui_lang == LANG_JA)
+                ? "[ヘッドアップサイズ選択] (↑/↓:選択 / Enter:決定 / Esc:戻る)"
+                : "[Head-Up Map Size] (Up/Down:Select / Enter:OK / Esc:Back)");
         draw_text(ren, font_sm, hdr, sx, sy, th->accent_cyan);
         sy += line_sm + 4;
 
         const int sizes[3] = { 16, 20, 24 };
-        for (int i = 0; i < 3; i++) {
+        const int hu_sizes[5] = { 5, 7, 9, 11, 13 };
+        int item_cnt = (size_menu_stage == 0) ? 4 : 5;
+        for (int i = 0; i < item_cnt; i++) {
             bool is_sel = (i == size_menu_sel);
-            bool is_cur = (sizes[i] == map.size);
+            bool is_cur = (size_menu_stage == 0)
+                ? (i < 3 && sizes[i] == map.size)
+                : (hu_sizes[i] == headup_view_size);
             SDL_Rect sel_r = { sx, sy - 1, panel_w, line_sm + 2 };
             if (is_sel) {
                 SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
                 SDL_RenderFillRect(ren, &sel_r);
             }
             ui_btn_add(sel_r, UIBTN_SIZE_ITEM, i);
-            if (is_cur) {
-                snprintf(line, sizeof(line), "%s %dx%d  %s",
-                         is_sel ? ">" : " ", sizes[i], sizes[i],
-                         ui_lang == LANG_JA ? "(現在)" : "(Current)");
+            if (size_menu_stage == 0) {
+                if (i < 3) {
+                    if (is_cur) {
+                        snprintf(line, sizeof(line), "%s %dx%d  %s",
+                                 is_sel ? ">" : " ", sizes[i], sizes[i],
+                                 ui_lang == LANG_JA ? "(現在)" : "(Current)");
+                    } else {
+                        snprintf(line, sizeof(line), "%s %dx%d",
+                                 is_sel ? ">" : " ", sizes[i], sizes[i]);
+                    }
+                } else {
+                    snprintf(line, sizeof(line), "%s %s (%dx%d)",
+                             is_sel ? ">" : " ",
+                             ui_lang == LANG_JA ? "ヘッドアップマップのサイズ変更" : "Head-up map size",
+                             headup_view_size, headup_view_size);
+                }
             } else {
-                snprintf(line, sizeof(line), "%s %dx%d",
-                         is_sel ? ">" : " ", sizes[i], sizes[i]);
+                if (is_cur) {
+                    snprintf(line, sizeof(line), "%s %dx%d  %s",
+                             is_sel ? ">" : " ", hu_sizes[i], hu_sizes[i],
+                             ui_lang == LANG_JA ? "(現在)" : "(Current)");
+                } else {
+                    snprintf(line, sizeof(line), "%s %dx%d",
+                             is_sel ? ">" : " ", hu_sizes[i], hu_sizes[i]);
+                }
             }
             draw_text(ren, font_sm, line, sx + 4, sy, is_sel ? th->accent_yellow : th->text_main);
             sy += line_sm + 4;

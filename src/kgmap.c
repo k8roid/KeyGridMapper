@@ -319,6 +319,8 @@ int hover_dir = DIR_N;
 int last_grid_ox = 0, last_grid_oy = 0, last_grid_cell_px = 0;
 bool map2d_headup = false;
 bool headup_float_open = false;
+int headup_view_size = 9;
+int size_menu_stage = 0;
 int last_hu_grid_ox = 0, last_hu_grid_oy = 0, last_hu_grid_cell_px = 0;
 bool headup_float_dragging = false, headup_float_resizing = false, headup_float_resizing_left = false;
 int headup_float_x = 460, headup_float_y = 60, headup_float_w = 260, headup_float_h = 278;
@@ -2048,8 +2050,8 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
         }
         snprintf(status_msg, sizeof(status_msg), "%s",
             headup_float_open
-            ? (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ表示: ON" : "Head-up window: ON")
-            : (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ表示: OFF" : "Head-up window: OFF"));
+            ? (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ: ON" : "Head-up window: ON")
+            : (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ: OFF" : "Head-up window: OFF"));
         needs_redraw = true;
     } else if (main_idx == OMENU_FILE) {
         if (sub_idx == 0) {
@@ -2081,6 +2083,7 @@ static void execute_other_menu_action(int main_idx, int sub_idx) {
             dmenu_sel = 0;
             input_mode = INPUT_DUNGEON_MENU;
         } else if (sub_idx == 5) {
+            size_menu_stage = 0;
             size_menu_sel = (map.size == 16) ? 0 : ((map.size == 24) ? 2 : 1);
             input_mode = INPUT_SELECT_SIZE;
         } else if (sub_idx == 6) {
@@ -4362,16 +4365,42 @@ static void process_event(SDL_Event *ev_ptr) {
         } else if (input_mode == INPUT_SELECT_SIZE) {
             if (ev.type == SDL_KEYDOWN) {
                 SDL_Keycode k = ev.key.keysym.sym;
+                int cnt = (size_menu_stage == 0) ? 4 : 5;
                 if (k == SDLK_UP) {
-                    size_menu_sel = (size_menu_sel + 2) % 3;
+                    size_menu_sel = (size_menu_sel + cnt - 1) % cnt;
                 } else if (k == SDLK_DOWN) {
-                    size_menu_sel = (size_menu_sel + 1) % 3;
+                    size_menu_sel = (size_menu_sel + 1) % cnt;
                 } else if (k == SDLK_RETURN || k == SDLK_KP_ENTER) {
-                    const int sizes[3] = { 16, 20, 24 };
-                    set_map_size(sizes[size_menu_sel]);
-                    input_mode = INPUT_NONE;
+                    if (size_menu_stage == 0) {
+                        if (size_menu_sel < 3) {
+                            const int sizes[3] = { 16, 20, 24 };
+                            set_map_size(sizes[size_menu_sel]);
+                            input_mode = INPUT_NONE;
+                        } else {
+                            size_menu_stage = 1;
+                            const int hu_sizes[5] = { 5, 7, 9, 11, 13 };
+                            size_menu_sel = 2;
+                            for (int hi = 0; hi < 5; hi++) {
+                                if (hu_sizes[hi] == headup_view_size) size_menu_sel = hi;
+                            }
+                        }
+                    } else {
+                        const int hu_sizes[5] = { 5, 7, 9, 11, 13 };
+                        headup_view_size = hu_sizes[size_menu_sel];
+                        snprintf(status_msg, sizeof(status_msg),
+                                 ui_lang == LANG_JA ? "ヘッドアップサイズ: %dx%d" : "Head-up size: %dx%d",
+                                 headup_view_size, headup_view_size);
+                        size_menu_stage = 0;
+                        input_mode = INPUT_NONE;
+                    }
+                    needs_redraw = true;
                 } else if (k == SDLK_ESCAPE) {
-                    input_mode = INPUT_NONE;
+                    if (size_menu_stage == 1) {
+                        size_menu_stage = 0;
+                        size_menu_sel = 3;
+                    } else {
+                        input_mode = INPUT_NONE;
+                    }
                     snprintf(status_msg, sizeof(status_msg),
                              ui_lang == LANG_JA ? "サイズ変更をキャンセルしました" : "Size change canceled");
                 }
@@ -4875,18 +4904,6 @@ static void process_event(SDL_Event *ev_ptr) {
                         SDL_StartTextInput();
 #endif
                         break;
-                    case SDLK_u:
-                            map2d_headup = !map2d_headup;
-                            headup_float_open = map2d_headup;
-                            if (headup_float_open) {
-                                ensure_float_visible_on_open(FWIN_HEADUP);
-                                bring_float_to_front(FWIN_HEADUP);
-                            }
-                            snprintf(status_msg, sizeof(status_msg),
-                                     ui_lang == LANG_JA ? "ヘッドアップ表示: %s" : "Head-up mode: %s",
-                                     map2d_headup ? "ON" : "OFF");
-                            needs_redraw = true;
-                            break;
                         case SDLK_t:
                         if (!shift) {
                             tp_mode = true;
@@ -4907,6 +4924,21 @@ static void process_event(SDL_Event *ev_ptr) {
                                          : (ui_lang == LANG_JA ? "壁すり抜け: OFF (壁判定あり)" : "Wall NoClip: OFF"));
                         }
                         break;
+#if !defined(__arm__) && !defined(__aarch64__) && !defined(POMERA_BUILD)
+                    case SDLK_u:
+                            map2d_headup = !map2d_headup;
+                            headup_float_open = map2d_headup;
+                            if (headup_float_open) {
+                                ensure_float_visible_on_open(FWIN_HEADUP);
+                                bring_float_to_front(FWIN_HEADUP);
+                            }
+                            snprintf(status_msg, sizeof(status_msg), "%s",
+                                headup_float_open
+                                ? (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ: ON" : "Head-up window: ON")
+                                : (ui_lang == LANG_JA ? "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ: OFF" : "Head-up window: OFF"));
+                            needs_redraw = true;
+                        break;
+#endif
                     case SDLK_v:
                         if (!shift && view_mode == MODE_FIRSTPERSON) {
                             fp_autovisit = !fp_autovisit;
@@ -5021,6 +5053,7 @@ static void process_event(SDL_Event *ev_ptr) {
                         break;
                     case SDLK_9:
                     case SDLK_KP_9:
+                        size_menu_stage = 0;
                         size_menu_sel = (map.size == 16) ? 0 : ((map.size == 24) ? 2 : 1);
                         input_mode = INPUT_SELECT_SIZE;
                         break;
