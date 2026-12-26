@@ -2293,6 +2293,8 @@ void render(SDL_Renderer *ren) {
             : "Mouse & Touch Controls";
         static const char *m_keys_ja[] = {
             "・床をクリック / タップ",
+            "・マップ上でドラッグ / スワイプ",
+            "・現在位置上で中クリック",
             "・床をダブルクリック / 長押し / 右クリック",
             "・壁をクリック / タップ",
             "・壁をダブルクリック / 長押し / 右クリック",
@@ -2304,6 +2306,8 @@ void render(SDL_Renderer *ren) {
         };
         static const char *m_desc_ja[] = {
             ": 踏破色ON・現在地移動 ／ 選択中のパレットを適用",
+            ": 移動方向に合わせて向き変更・連続移動",
+            ": 180度回転（方向反転）",
             ": スポイト（床パレットを選択／右クリックは非固定）",
             ": 通常壁ON ／ 各種壁OFF ／ 選択中のパレットを適用",
             ": スポイト（壁パレットを選択／右クリックは非固定）",
@@ -2315,18 +2319,26 @@ void render(SDL_Renderer *ren) {
         };
         static const char *m_keys_en[] = {
             "- Click / Tap Floor",
+            "- Drag / Swipe on Map",
+            "- Middle-click Current Cell",
             "- Double-click / Hold / Right-click Floor",
             "- Click / Tap Wall",
             "- Double-click / Hold / Right-click Wall",
+            "- Mouse Wheel Up / Down",
+            "- Drag Window Title Bar",
             "- Click Floor in Warp Mode",
             "- Click / Tap Outside Map",
             NULL
         };
         static const char *m_desc_en[] = {
             ": Visited ON & Move / Apply selected palette",
-            ": Delete floor data (keep walls)",
+            ": Turn toward move direction & move",
+            ": Turn 180 degrees",
+            ": Eyedropper (pick floor / R-click: unpinned)",
             ": Toggle solid wall / Clear / Apply selected palette",
             ": Eyedropper (pick wall / R-click: unpinned)",
+            ": Change floor (also in TP / Copy / Move)",
+            ": Move window (brought to front while dragging)",
             ": Set warp destination",
             ": Open Other Menu (Palettes, etc.)",
             NULL
