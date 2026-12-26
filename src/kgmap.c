@@ -3689,7 +3689,7 @@ static void process_event(SDL_Event *ev_ptr) {
                 update_hover_from_mouse(ev.button.x, ev.button.y);
                 if (hover_kind == HOVER_CELL && input_mode == INPUT_NONE &&
                     hover_x == floor_press_x && hover_y == floor_press_y) {
-                    if (hover_x == map.cx && hover_y == map.cy && floor_brush_kind == FBRUSH_MOVE) {
+                    if (hover_x == map.cx && hover_y == map.cy && (floor_brush_kind == FBRUSH_MOVE || floor_brush_kind == FBRUSH_VISITED)) {
                         map.dir = (map.dir + 3) & 3;
                         needs_redraw = true;
                         floor_press_active = false;
