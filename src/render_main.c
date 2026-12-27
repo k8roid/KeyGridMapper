@@ -73,7 +73,7 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
                 /* 新しい位置に瞬時に切り替わった分だけ逆方向にオフセットを掛けて補間する */
                 anim_off_sx = sdx * (float)cell_px;
                 anim_off_sy = sdy * (float)cell_px;
-                anim_rot_deg = (float)(ddir * 90);
+                anim_rot_deg = (float)(-ddir * 90);
                 anim_start_ms = SDL_GetTicks();
                 headup_anim_active = true;
             }

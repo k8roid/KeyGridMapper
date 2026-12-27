@@ -4257,15 +4257,20 @@ static void process_event(SDL_Event *ev_ptr) {
                     view3d_float_open = false;
                     save_layout_config();
                     map2d_float_open = false;
+                    info_float_open = false;
+                    info_menu_open = false;
+                    info_panel_hidden_mask = 0;
                     save_layout_config();
                     floor_pal_ghost = false;
                     wall_pal_ghost = false;
                     move_pad_ghost = false;
+                    info_float_ghost = false;
                     floor_pal_x = 40;  floor_pal_y = 60;  floor_pal_scale = 1.0f;  floor_pal_hidden_mask = 0;
                     wall_pal_x  = 300; wall_pal_y  = 60;  wall_pal_scale  = 1.0f;  wall_pal_hidden_mask  = 0;
                     move_pad_x  = 560; move_pad_y  = 60;
                     map2d_float_x  = 40;  map2d_float_y  = 60;  map2d_float_w  = 420; map2d_float_h  = 444;
                     view3d_float_x = 480; view3d_float_y = 80;  view3d_float_w = 440; view3d_float_h = 340;
+                    info_float_x   = 500; info_float_y   = 60;  info_float_w   = 280; info_float_h   = 420;
                     save_layout_config();
                     input_mode = INPUT_NONE;
                     snprintf(status_msg, sizeof(status_msg), "%s",
@@ -5506,6 +5511,7 @@ static bool clip_saved_floats_valid = false;
 static bool clip_saved_map2d_float = false;
 static bool clip_saved_headup_float = false;
 static bool clip_saved_view3d_float = false;
+static bool clip_saved_info_float = false;
 static bool clip_saved_floor_pal = false;
 static bool clip_saved_wall_pal = false;
 static bool clip_saved_move_pad = false;
@@ -5520,6 +5526,7 @@ static void sync_clip_float_windows(void) {
             clip_saved_map2d_float = map2d_float_open;
             clip_saved_headup_float = headup_float_open;
             clip_saved_view3d_float = view3d_float_open;
+            clip_saved_info_float = info_float_open;
             clip_saved_floor_pal = floor_palette_open;
             clip_saved_wall_pal = wall_palette_open;
             clip_saved_move_pad = move_pad_open;
@@ -5527,6 +5534,8 @@ static void sync_clip_float_windows(void) {
             map2d_float_open = false;
             save_layout_config();
             headup_float_open = false;
+            save_layout_config();
+            info_float_open = false;
             save_layout_config();
             view3d_float_open = false;
             save_layout_config();
@@ -5542,6 +5551,7 @@ static void sync_clip_float_windows(void) {
         map2d_float_open = clip_saved_map2d_float;
         headup_float_open = clip_saved_headup_float;
         view3d_float_open = clip_saved_view3d_float;
+        info_float_open = clip_saved_info_float;
         floor_palette_open = clip_saved_floor_pal;
         wall_palette_open = clip_saved_wall_pal;
         move_pad_open = clip_saved_move_pad;
