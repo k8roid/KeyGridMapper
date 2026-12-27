@@ -489,74 +489,14 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
     }
 }
 
-void render(SDL_Renderer *ren) {
+int draw_info_panel_contents(SDL_Renderer *ren, int sx, int sy, int panel_w, int panel_bottom) {
     const ThemePalette *th = cur_theme();
-    int win_w = DEFAULT_WIN_W;
-    int win_h = DEFAULT_WIN_H;
-    SDL_GetRendererOutputSize(ren, &win_w, &win_h);
-    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
-    update_fonts_for_size(win_w, win_h, portrait);
-    ui_btns_clear();
-
-    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
-    SDL_RenderClear(ren);
-
+    int win_h = panel_bottom;
+    bool portrait = false;
     int sz = map.size;
-    bool use_hu = false;
-    int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
     int f = map.cur_floor;
     Cell *cur_c = &map.grid[f][map.cy][map.cx];
-
-    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
-    int cell_px, grid_px, ox, oy;
-
-    if (portrait) {
-        int left_pad = lbl_off + 8;
-        int right_pad = 2;
-        int top_margin = 8;
-        int max_grid_w = win_w - (left_pad + right_pad);
-        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
-        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
-        cell_px = avail_px / disp_sz;
-        if (cell_px < 12) cell_px = 12;
-        grid_px = cell_px * disp_sz;
-        ox = left_pad + (max_grid_w - grid_px) / 2;
-        oy = top_margin;
-    } else {
-        int margin_left = lbl_off + 10;
-        int margin_top = 4;
-        int margin_bottom = lbl_off + 6;
-        int max_grid_h = win_h - margin_top - margin_bottom;
-        int max_grid_w = (win_w * 66) / 100 - margin_left;
-        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
-        cell_px = avail_px / disp_sz;
-        if (cell_px < 14) cell_px = 14;
-        grid_px = cell_px * disp_sz;
-        ox = margin_left;
-        oy = margin_top + (max_grid_h - grid_px) / 2;
-    }
-    last_grid_ox = ox;
-    last_grid_oy = oy;
-    last_grid_cell_px = cell_px;
-    last_fp_visible = false;
-
-    if (!map2d_float_open) {
-        draw_2d_map_grid(ren, ox - (lbl_off + 8), oy - 4, grid_px + lbl_off + 12, grid_px + lbl_off + 14);
-    }
-
-    int sx, sy, panel_w;
-    if (portrait) {
-        sx = 14;
-        sy = oy + grid_px + lbl_off + 10;
-        panel_w = win_w - 28;
-        if (panel_w < 200) panel_w = 200;
-    } else {
-        sx = ox + grid_px + 14;
-        sy = oy;
-        panel_w = win_w - sx - 16;
-        if (panel_w < 180) panel_w = 180;
-    }
-
+    uint32_t mask = info_float_open ? info_panel_hidden_mask : 0;
     int line_sm = (loaded_font_base * 3) / 2;
     int line_md = (loaded_font_base * 2);
     char line[512];
@@ -583,7 +523,7 @@ void render(SDL_Renderer *ren) {
                             ? (ui_lang == LANG_JA ? "主観" : "1stP")
                             : (ui_lang == LANG_JA ? "俯瞰" : "Over"))))));
 
-    if (!portrait) {
+    if (!portrait && ((mask & (1u << 0)) == 0)) {
         snprintf(line, sizeof(line), "%s", map.dungeon_name);
         draw_text(ren, font_md, line, sx, sy, th->accent_yellow);
         sy += line_md - 2;
@@ -665,9 +605,9 @@ void render(SDL_Renderer *ren) {
                          f + 1, sz, sz, map.cx, map.cy);
             }
         }
-        draw_text(ren, font_md, line, sx, sy, pos_col);
+        if ((mask & (1u << 1)) == 0) draw_text(ren, font_md, line, sx, sy, pos_col);
         sy += line_md;
-    } else {
+    } else if ((mask & (1u << 1)) == 0) {
         if (ui_lang == LANG_JA) {
             snprintf(line, sizeof(line), "階層: B%dF   サイズ: %dx%d", f + 1, sz, sz);
         } else {
@@ -733,6 +673,7 @@ void render(SDL_Renderer *ren) {
         sy += line_md;
     }
 
+    if ((mask & (1u << 2)) == 0) {
     if (!warp_select_mode && has_valid_warp_dest(f, map.cx, map.cy)) {
         const WarpDest *wd = &map.warps[f][map.cy][map.cx];
         if (ui_lang == LANG_JA) {
@@ -754,7 +695,9 @@ void render(SDL_Renderer *ren) {
         }
     }
     draw_text(ren, font_sm, line, sx, sy, th->text_main); sy += line_sm;
+    }
 
+    if ((mask & (1u << 3)) == 0) {
     if (clip_mode == CLIP_SELECT) {
         const char *cs_hint = (ui_lang == LANG_JA)
             ? "★ 矢印キー: 選択範囲変更 / Enter: 決定 / Esc: 取消"
@@ -784,10 +727,13 @@ void render(SDL_Renderer *ren) {
         draw_text(ren, font_sm, line, sx, sy, th->accent_orange);
     }
 
+    }
+
     /* 入力・確認・メモ表示ボックス */
     int box_h = line_sm * 2 + 8;
     SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
     SDL_Rect memo_box = {sx, sy, panel_w, box_h};
+    if ((mask & (1u << 3)) == 0) {
     SDL_RenderFillRect(ren, &memo_box);
 
     SDL_Color border_col = th->box_border;
@@ -1005,7 +951,8 @@ void render(SDL_Renderer *ren) {
 /* text OK/Cancel buttons moved to centered modal */
 
     if (portrait) {
-        draw_text(ren, font_sm, status_msg, sx, sy, th->accent_cyan);
+    }
+        /* status_msg はフッター(bit 6)でのみ描画して二重表示を防ぐ */
         sy += line_sm + 4;
     }
 
@@ -1236,11 +1183,10 @@ void render(SDL_Renderer *ren) {
                        ui_lang == LANG_JA ? "キャンセル" : "Cancel",
                        th->box_bg, th->box_border, th->text_sub, UIBTN_TP_CANCEL, 0);
         sy += tbh + 4;
-    } else if (!fp_show_help && area_h > 60) {
+    } else if (!info_float_open && !fp_show_help) {
         /* 縦画面で3Dビューが縦長になりすぎないよう Pomera(1280x768) 相当の比率を上限にする */
-        int fp_h = area_h;
-        int max_fp_h = (panel_w * 94) / 100;
-        if (fp_h > max_fp_h) fp_h = max_fp_h;
+        int fp_h = (panel_w * 94) / 100;
+        if (fp_h < 160) fp_h = 160;
         if (!view3d_float_open) {
             last_fp_rect = (SDL_Rect){ sx, sy, panel_w, fp_h };
             last_fp_visible = true;
@@ -1248,8 +1194,9 @@ void render(SDL_Renderer *ren) {
         } else {
             last_fp_visible = false;
         }
-    } else if (view_mode == MODE_FIRSTPERSON && fp_show_help) {
-        int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
+        sy += fp_h + 4;
+    } else if (!info_float_open && view_mode == MODE_FIRSTPERSON && fp_show_help) {
+        int help_bottom_limit = sy + line_sm * 16;
         const char *help_fp_en[] = {
             "[1st-Person Controls] (3: Back to 3D)",
             (fp_down_mode == FP_DOWN_STRAFE_BACK) ? "Up/Dn / L/R     : Move Fwd/Back / Turn L,R"
@@ -1299,10 +1246,10 @@ void render(SDL_Renderer *ren) {
             NULL
         };
         const char **help = (ui_lang == LANG_JA) ? help_fp_ja : help_fp_en;
-        draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
+        if (!info_float_open) draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
                         th->accent_orange, th->text_main, th->text_sub);
     } else {
-        int help_bottom_limit = portrait ? (win_h - (line_md + line_sm + 10)) : (win_h - line_sm - 12);
+        int help_bottom_limit = sy + line_sm * 16;
         const char *help_en[] = {
             "[Overview Controls] (Tab: 1st-Person)",
             "Arrows  / \\     : Move Cursor / Turn L,R",
@@ -1349,11 +1296,12 @@ void render(SDL_Renderer *ren) {
         };
 
         const char **help = (ui_lang == LANG_JA) ? help_ja : help_en;
-        draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
+        if (!info_float_open) draw_help_lines(ren, help, sx, &sy, help_bottom_limit, panel_w, line_sm,
                         th->accent_green, th->text_main, th->text_sub);
     }
 
     if (portrait) {
+        if ((mask & (1u << 4)) == 0) {
         int foot_y = win_h - (line_md + line_sm + 6);
         snprintf(line, sizeof(line), "%s  [2]", map.dungeon_name);
         draw_text(ren, font_md, line, sx, foot_y, th->accent_yellow);
@@ -1367,8 +1315,88 @@ void render(SDL_Renderer *ren) {
                   warp_select_mode ? th->accent_yellow
                                    : (tp_mode ? th->accent_cyan
                                               : th->accent_orange));
+        }
+    } else if ((mask & (1u << 4)) == 0) {
+        draw_text(ren, font_sm, status_msg, sx, sy + 2, th->accent_cyan);
+        sy += line_sm + 4;
+    }
+    return sy;
+
+}
+
+void render(SDL_Renderer *ren) {
+    const ThemePalette *th = cur_theme();
+    int win_w = DEFAULT_WIN_W;
+    int win_h = DEFAULT_WIN_H;
+    SDL_GetRendererOutputSize(ren, &win_w, &win_h);
+    bool portrait = (fullscreen_stage > 0) && (win_h > win_w);
+    update_fonts_for_size(win_w, win_h, portrait);
+    ui_btns_clear();
+
+    SDL_SetRenderDrawColor(ren, th->bg.r, th->bg.g, th->bg.b, 255);
+    SDL_RenderClear(ren);
+
+    int sz = map.size;
+    bool use_hu = false;
+    int disp_sz = use_hu ? HEADUP_VIEW_SIZE : sz;
+    int f = map.cur_floor;
+    Cell *cur_c = &map.grid[f][map.cy][map.cx];
+
+    int lbl_off = (loaded_font_base > 0) ? (portrait ? loaded_font_base + 3 : loaded_font_base) : 14;
+    int cell_px, grid_px, ox, oy;
+
+    if (portrait) {
+        int left_pad = lbl_off + 8;
+        int right_pad = 2;
+        int top_margin = 8;
+        int max_grid_w = win_w - (left_pad + right_pad);
+        int max_grid_h = (win_h * 58) / 100 - (top_margin + lbl_off + 6);
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / disp_sz;
+        if (cell_px < 12) cell_px = 12;
+        grid_px = cell_px * disp_sz;
+        ox = left_pad + (max_grid_w - grid_px) / 2;
+        oy = top_margin;
     } else {
-        draw_text(ren, font_sm, status_msg, sx, win_h - line_sm - 8, th->accent_cyan);
+        int margin_left = lbl_off + 10;
+        int margin_top = 4;
+        int margin_bottom = lbl_off + 6;
+        int max_grid_h = win_h - margin_top - margin_bottom;
+        int max_grid_w = (win_w * 66) / 100 - margin_left;
+        int avail_px = (max_grid_h < max_grid_w) ? max_grid_h : max_grid_w;
+        cell_px = avail_px / disp_sz;
+        if (cell_px < 14) cell_px = 14;
+        grid_px = cell_px * disp_sz;
+        ox = margin_left;
+        oy = margin_top + (max_grid_h - grid_px) / 2;
+    }
+    last_grid_ox = ox;
+    last_grid_oy = oy;
+    last_grid_cell_px = cell_px;
+    last_fp_visible = false;
+
+    if (!map2d_float_open) {
+        draw_2d_map_grid(ren, ox - (lbl_off + 8), oy - 4, grid_px + lbl_off + 12, grid_px + lbl_off + 14);
+    }
+
+    int sx, sy, panel_w;
+    if (portrait) {
+        sx = 14;
+        sy = oy + grid_px + lbl_off + 10;
+        panel_w = win_w - 28;
+        if (panel_w < 200) panel_w = 200;
+    } else {
+        sx = ox + grid_px + 14;
+        sy = oy;
+        panel_w = win_w - sx - 16;
+        if (panel_w < 180) panel_w = 180;
+    }
+
+    int line_sm = (loaded_font_base * 3) / 2;
+    int line_md = (loaded_font_base * 2);
+    char line[512];
+    if (!info_float_open) {
+        draw_info_panel_contents(ren, sx, sy, panel_w, win_h);
     }
 
     /* y/n 確認ダイアログを画面中央の最前面にモーダル表示 */
@@ -1525,6 +1553,7 @@ void render(SDL_Renderer *ren) {
             case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
             case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
             case FWIN_HEADUP:    draw_floating_headup_window(ren); break;
+            case FWIN_INFO:      draw_floating_info_window(ren); break;
             default: break;
         }
     }
@@ -1536,9 +1565,12 @@ void render(SDL_Renderer *ren) {
             case FWIN_WALL_PAL:  draw_wall_palette(ren); break;
             case FWIN_MOVE_PAD:  draw_move_pad(ren); break;
             case FWIN_HEADUP:    draw_floating_headup_window(ren); break;
+            case FWIN_INFO:      draw_floating_info_window(ren); break;
             default: break;
         }
     }
+
+    if (info_menu_open) draw_info_menu(ren);
 
     if (input_mode == INPUT_DUNGEON_MENU ||
         input_mode == INPUT_SELECT_SIZE ||

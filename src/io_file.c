@@ -790,6 +790,8 @@ void on_web_text_cancel(void) {
 
 EMSCRIPTEN_KEEPALIVE
 void on_web_idbfs_ready(void) {
+    load_layout_config();
+    needs_redraw = true;
     load_web_prefs();
     load_web_last_file();
     load_map(current_file);
@@ -918,6 +920,9 @@ void perform_file_rename(const char *new_raw) {
 
 
 static void get_layout_config_path(char *out, size_t out_sz) {
+#ifdef __EMSCRIPTEN__
+    snprintf(out, out_sz, "/save/kgmap_layout.cfg");
+#else
     char *base_path = SDL_GetBasePath();
     if (base_path) {
         snprintf(out, out_sz, "%skgmap_layout.cfg", base_path);
@@ -925,6 +930,7 @@ static void get_layout_config_path(char *out, size_t out_sz) {
     } else {
         snprintf(out, out_sz, "kgmap_layout.cfg");
     }
+#endif
 }
 
 void save_layout_config(void) {
@@ -967,7 +973,20 @@ void save_layout_config(void) {
     fprintf(fp, "view3d_float_y=%d\n", view3d_float_y);
     fprintf(fp, "view3d_float_w=%d\n", view3d_float_w);
     fprintf(fp, "view3d_float_h=%d\n", view3d_float_h);
+    fprintf(fp, "info_float_open=%d\n", info_float_open ? 1 : 0);
+    fprintf(fp, "info_float_x=%d\n", info_float_x);
+    fprintf(fp, "info_float_y=%d\n", info_float_y);
+    fprintf(fp, "info_float_w=%d\n", info_float_w);
+    fprintf(fp, "info_float_h=%d\n", info_float_h);
+    fprintf(fp, "info_panel_hidden_mask=%08X\n", (unsigned int)info_panel_hidden_mask);
     fclose(fp);
+#ifdef __EMSCRIPTEN__
+    EM_ASM({
+        if (typeof FS !== 'undefined' && FS.syncfs) {
+            FS.syncfs(false, function(err) { if (err) console.error('IDBFS layout save error:', err); });
+        }
+    });
+#endif
 }
 
 void load_layout_config(void) {
@@ -1015,6 +1034,12 @@ void load_layout_config(void) {
         else if (sscanf(line, "view3d_float_y=%d", &val) == 1) view3d_float_y = val;
         else if (sscanf(line, "view3d_float_w=%d", &val) == 1 && val > 80) view3d_float_w = val;
         else if (sscanf(line, "view3d_float_h=%d", &val) == 1 && val > 80) view3d_float_h = val;
+        else if (sscanf(line, "info_float_open=%d", &val) == 1) info_float_open = (val != 0);
+        else if (sscanf(line, "info_float_x=%d", &val) == 1) info_float_x = val;
+        else if (sscanf(line, "info_float_y=%d", &val) == 1) info_float_y = val;
+        else if (sscanf(line, "info_float_w=%d", &val) == 1 && val > 120) info_float_w = val;
+        else if (sscanf(line, "info_float_h=%d", &val) == 1 && val >= 48) info_float_h = val;
+        else if (sscanf(line, "info_panel_hidden_mask=%x", &uval) == 1) info_panel_hidden_mask = (uint32_t)uval;
     }
     fclose(fp);
 }

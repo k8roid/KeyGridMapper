@@ -217,3 +217,12 @@ MSYS2 UCRT64 等の Emscripten 環境で `update.sh` を実行すると、ビル
 
 - **Source Code (`src/`, `Makefile`, `shell.html`, `update.sh`)**: Licensed under the [MIT License](LICENSE).
 - **Bundled Font (`font.ttf`)**: Custom version based on [SOROEMONO](https://github.com/qrac/soroemono) by Qrac / QRANOKO (combining JetBrains Mono and BIZ UDGothic, with vertical/position adjustments to prevent descender clipping such as `g`, plus small-size hinting adjustments on `U+5143`), licensed under the [SIL Open Font License 1.1](OFL.txt). / SOROEMONO（JetBrains Mono と BIZ UDGothic を組み合わせたフォント）をベースに、`g` などの下部が切れないよう表示位置を調整し、`U+5143`（「元」）に小サイズ向けヒンティング調整を加えたカスタム版（SIL Open Font License 1.1）。
+
+### 情報パネル（フローティングウィンドウ）
+- 情報パネルを別窓（フローティングウィンドウ）として表示・移動・リサイズ可能
+- 別窓時の項目別表示ON/OFF（ヘッダー、座標・階層、床・壁の状態、メモ欄、フッター）に対応
+  - ドッキング状態（別窓解除時）では常に全項目を表示
+- 表示項目の増減に合わせてウィンドウ高さを自動調整（最小高さ48px）
+- 他のパレット（床パレット・壁パレット・移動パッド）と同様のゴースト化に対応
+  - マウスがパネル外に出るとタイトルバー・閉じるボタン・リサイズグリップを非表示にし、背景＋外枠のみ表示
+  - パネル上へのホバー、またはキー入力で通常表示へ復帰

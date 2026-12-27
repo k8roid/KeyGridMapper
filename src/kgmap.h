@@ -445,6 +445,7 @@ enum {
     OMENU_FLOOR_PAL,
     OMENU_DETACH_2D,
     OMENU_DETACH_3D,
+    OMENU_DETACH_INFO,
     OMENU_HEADUP,
     OMENU_MOVE_PAD,
     OMENU_VIEW,
@@ -497,6 +498,7 @@ extern bool floor_pal_dragging;
 extern int floor_pal_drag_ox, floor_pal_drag_oy;
 extern bool wall_palette_open;
 extern bool floor_pal_ghost;
+extern bool info_float_ghost;
 extern bool wall_pal_ghost;
 extern bool move_pad_ghost;
 void set_all_pal_ghost(bool v);
@@ -724,6 +726,20 @@ extern int headup_float_drag_ox, headup_float_drag_oy;
 extern SDL_Rect headup_float_resize_rect, headup_float_resize_l_rect;
 void get_headup_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
 void draw_floating_headup_window(SDL_Renderer *ren);
+extern bool info_float_open;
+extern bool info_float_dragging, info_float_resizing, info_float_resizing_left;
+extern int info_float_x, info_float_y, info_float_w, info_float_h;
+extern int info_float_drag_ox, info_float_drag_oy;
+extern SDL_Rect info_float_resize_rect, info_float_resize_l_rect;
+void get_info_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body);
+void draw_floating_info_window(SDL_Renderer *ren);
+int draw_info_panel_contents(SDL_Renderer *ren, int sx, int sy, int panel_w, int panel_bottom);
+extern uint32_t info_panel_hidden_mask;
+extern bool info_menu_open;
+extern int info_menu_x, info_menu_y, info_menu_hover;
+#define INFO_MENU_COUNT 5
+SDL_Rect get_info_menu_rect(void);
+void draw_info_menu(SDL_Renderer *ren);
 
 enum {
     FWIN_2D = 0,
@@ -732,6 +748,7 @@ enum {
     FWIN_WALL_PAL,
     FWIN_MOVE_PAD,
     FWIN_HEADUP,
+    FWIN_INFO,
     FWIN_COUNT
 };
 extern int float_z_order[FWIN_COUNT];

@@ -58,6 +58,7 @@ const char **get_other_menu_labels(void) {
         "床・壁ﾊﾟﾚｯﾄ",
         "2Dﾏｯﾌﾟ別ｳｨﾝﾄﾞｳ",
         "3Dﾋﾞｭｰ別ｳｨﾝﾄﾞｳ",
+        "情報ﾊﾟﾈﾙ別ｳｨﾝﾄﾞｳ",
         "ﾍｯﾄﾞｱｯﾌﾟｳｨﾝﾄﾞｳ",
         "設定ｳｨﾝﾄﾞｳ",
         "表示・視点",
@@ -72,6 +73,8 @@ const char **get_other_menu_labels(void) {
         "Floor/Wall Palettes",
         "2D Map Window",
         "3D View Window",
+        "Info Panel Window",
+        "Head-Up Window",
         "3D Move Config",
         "View",
         "Floor & Move",
@@ -522,11 +525,13 @@ bool wall_palette_open = false;
 bool floor_pal_ghost = false;
 bool wall_pal_ghost = false;
 bool move_pad_ghost = false;
+bool info_float_ghost = false;
 
 void set_all_pal_ghost(bool v) {
     floor_pal_ghost = v;
     wall_pal_ghost = v;
     move_pad_ghost = v;
+    info_float_ghost = v;
 }
 int wall_pal_x = 300, wall_pal_y = 60;
 int wall_pal_hover = -1;
@@ -598,7 +603,12 @@ void ensure_float_visible_on_open(int id) {
         px = &headup_float_x;
         py = &headup_float_y;
         pw = &headup_float_w;
-        ph = &headup_float_h;
+    } else if (id == FWIN_INFO) {
+        get_info_float_rects(&box, NULL, NULL, NULL);
+        px = &info_float_x;
+        py = &info_float_y;
+        pw = &info_float_w;
+        ph = &info_float_h;
         def_w = 260;
         def_h = 278;
         if (*px < 0 || *px + box.w > ww) *px = (ww - box.w) / 2;
@@ -1614,7 +1624,7 @@ void get_headup_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *ou
 
 void get_view3d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
     get_float_rects_common(&view3d_float_x, &view3d_float_y, &view3d_float_w, &view3d_float_h,
-                           240, 200, out_box, out_title, out_close, out_body);
+                           120, 100, out_box, out_title, out_close, out_body);
 }
 
 static void draw_float_frame(SDL_Renderer *ren, SDL_Rect box, SDL_Rect title, SDL_Rect close_r,
@@ -1663,4 +1673,91 @@ void draw_floating_headup_window(SDL_Renderer *ren) {
     draw_2d_map_grid_ex(ren, body.x, body.y, body.w, body.h, true);
     draw_resize_grip(ren, &headup_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
     draw_resize_grip_bl(ren, &headup_float_resize_l_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+}
+
+void get_info_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {
+    get_float_rects_common(&info_float_x, &info_float_y, &info_float_w, &info_float_h,
+                           180, 48, out_box, out_title, out_close, out_body);
+}
+
+void draw_floating_info_window(SDL_Renderer *ren) {
+    if (!info_float_open) return;
+    if (info_float_y < 0) info_float_y = 0;
+    bool ghost = info_float_ghost;
+    SDL_Rect box, title, close_r, body;
+    get_info_float_rects(&box, &title, &close_r, &body);
+    if (ghost) {
+        const ThemePalette *th = cur_theme();
+        SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
+        SDL_RenderFillRect(ren, &body);
+        SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+        SDL_RenderDrawRect(ren, &body);
+    } else {
+        draw_float_frame(ren, box, title, close_r, ui_lang == LANG_JA ? "情報パネル" : "Info Panel", &info_float_resize_rect);
+    }
+    SDL_RenderSetClipRect(ren, &body);
+    int content_end_y = draw_info_panel_contents(ren, body.x + 8, body.y + 6, body.w - 16, body.y + body.h - 4);
+    SDL_RenderSetClipRect(ren, NULL);
+    int needed_h = (content_end_y - box.y) + 6;
+    if (needed_h < 48) needed_h = 48;
+    if (info_float_h != needed_h && !info_float_resizing && !info_float_resizing_left) {
+        /* 項目の増減に合わせて拡大・縮小の両方に追従させる */
+        info_float_h = needed_h;
+    }
+    if (!ghost) draw_resize_grip(ren, &info_float_resize_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+    if (!ghost) draw_resize_grip_bl(ren, &info_float_resize_l_rect, box, (SDL_Color){ 160, 175, 200, 220 });
+}
+
+SDL_Rect get_info_menu_rect(void) {
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    int mw = 210;
+    int mh = item_h * INFO_MENU_COUNT + 8;
+    int x = info_menu_x, y = info_menu_y;
+    int win_w = DEFAULT_WIN_W, win_h = DEFAULT_WIN_H;
+    if (g_ren) SDL_GetRendererOutputSize(g_ren, &win_w, &win_h);
+    if (x + mw > win_w - 4) x = win_w - mw - 4;
+    if (y + mh > win_h - 4) y = win_h - mh - 4;
+    if (x < 4) x = 4;
+    if (y < 4) y = 4;
+    return (SDL_Rect){ x, y, mw, mh };
+}
+
+void draw_info_menu(SDL_Renderer *ren) {
+    if (!info_menu_open) return;
+    const ThemePalette *th = cur_theme();
+    static const char *labels_ja[INFO_MENU_COUNT] = {
+        "ヘッダー (タイトル)",
+        "座標・階層",
+        "床・壁の状態",
+        "メモ欄",
+        "フッター"
+    };
+    static const char *labels_en[INFO_MENU_COUNT] = {
+        "Header (Title)",
+        "Coords / Floor",
+        "Cell Status",
+        "Memo Box",
+        "Footer"
+    };
+    const char **labels = (ui_lang == LANG_JA) ? labels_ja : labels_en;
+    int item_h = (loaded_font_base > 0 ? loaded_font_base : 14) + 10;
+    SDL_Rect mr = get_info_menu_rect();
+
+    SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 245);
+    SDL_RenderFillRect(ren, &mr);
+    SDL_SetRenderDrawColor(ren, th->accent_cyan.r, th->accent_cyan.g, th->accent_cyan.b, 255);
+    SDL_RenderDrawRect(ren, &mr);
+
+    for (int i = 0; i < INFO_MENU_COUNT; i++) {
+        SDL_Rect ir = { mr.x + 2, mr.y + 4 + i * item_h, mr.w - 4, item_h };
+        if (i == info_menu_hover) {
+            SDL_SetRenderDrawColor(ren, th->list_sel_bg.r, th->list_sel_bg.g, th->list_sel_bg.b, 255);
+            SDL_RenderFillRect(ren, &ir);
+        }
+        bool shown = ((info_panel_hidden_mask & (1u << i)) == 0);
+        char buf[128];
+        snprintf(buf, sizeof(buf), "%s %s", shown ? "[x]" : "[ ]", labels[i]);
+        draw_text(ren, font_sm, buf, ir.x + 8, ir.y + 4,
+                  (i == info_menu_hover) ? th->accent_yellow : (shown ? th->text_main : th->text_sub));
+    }
 }
