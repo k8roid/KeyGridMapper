@@ -1756,7 +1756,7 @@ void draw_info_menu(SDL_Renderer *ren) {
         }
         bool shown = ((info_panel_hidden_mask & (1u << i)) == 0);
         char buf[128];
-        snprintf(buf, sizeof(buf), "%s %s", shown ? "[x]" : "[ ]", labels[i]);
+        snprintf(buf, sizeof(buf), "%s %s", shown ? (ui_lang == LANG_JA ? "[o]" : "[x]") : "[ ]", labels[i]);
         draw_text(ren, font_sm, buf, ir.x + 8, ir.y + 4,
                   (i == info_menu_hover) ? th->accent_yellow : (shown ? th->text_main : th->text_sub));
     }

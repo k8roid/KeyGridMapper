@@ -730,7 +730,49 @@ int draw_info_panel_contents(SDL_Renderer *ren, int sx, int sy, int panel_w, int
     }
 
     /* 入力・確認・メモ表示ボックス */
-    int box_h = line_sm * 2 + 8;
+    char memo_wrap_lines[8][256];
+    int memo_wrap_count = 0;
+    bool memo_float_compact = (info_float_open && !tp_mode && !warp_select_mode);
+    if (memo_float_compact && font_sm) {
+        const char *empty_lbl = (ui_lang == LANG_JA) ? "(なし)" : "(none)";
+        const char *src = cur_c->memo[0] ? cur_c->memo : empty_lbl;
+        int max_text_w = panel_w - 12;
+        if (max_text_w < 32) max_text_w = 32;
+        const char *p = src;
+        while (*p && memo_wrap_count < 8) {
+            int len = 0;
+            int last_fit = 0;
+            while (p[len]) {
+                int step = 1;
+                unsigned char uc = (unsigned char)p[len];
+                if ((uc & 0xE0) == 0xC0) step = 2;
+                else if ((uc & 0xF0) == 0xE0) step = 3;
+                else if ((uc & 0xF8) == 0xF0) step = 4;
+                if (len + step >= 255) break;
+                char tmp[256];
+                memcpy(tmp, p, (size_t)(len + step));
+                tmp[len + step] = '\0';
+                int tw = 0, th_px = 0;
+                if (TTF_SizeUTF8(font_sm, tmp, &tw, &th_px) == 0 && tw <= max_text_w) {
+                    len += step;
+                    last_fit = len;
+                } else {
+                    if (last_fit == 0) {
+                        len += step;
+                        last_fit = len;
+                    }
+                    break;
+                }
+            }
+            if (last_fit == 0) break;
+            memcpy(memo_wrap_lines[memo_wrap_count], p, (size_t)last_fit);
+            memo_wrap_lines[memo_wrap_count][last_fit] = '\0';
+            memo_wrap_count++;
+            p += last_fit;
+        }
+        if (memo_wrap_count < 1) memo_wrap_count = 1;
+    }
+    int box_h = memo_float_compact ? (line_sm * memo_wrap_count + 8) : (line_sm * 2 + 8);
     SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 255);
     SDL_Rect memo_box = {sx, sy, panel_w, box_h};
     if ((mask & (1u << 3)) == 0) {
@@ -938,22 +980,31 @@ int draw_info_panel_contents(SDL_Renderer *ren, int sx, int sy, int panel_w, int
         }
         draw_text(ren, font_sm, line, sx + 6, sy + line_sm, th->text_main);
     } else {
-        const char *memo_hdr = (tp_mode || warp_select_mode)
-            ? (ui_lang == LANG_JA ? "選択先メモ:" : "Target Memo:")
-            : (ui_lang == LANG_JA ? "メモ [Enterキーで編集]:" : "Memo [Enter to edit]:");
-        draw_text(ren, font_xs, memo_hdr, sx + 6, sy + 4, th->text_sub);
         const char *empty_lbl = (ui_lang == LANG_JA) ? "(なし)" : "(none)";
-        draw_text(ren, font_sm, cur_c->memo[0] ? cur_c->memo : empty_lbl, sx + 6, sy + line_sm,
-                  cur_c->memo[0] ? th->accent_yellow : th->text_dim);
+        if (memo_float_compact) {
+            SDL_Color mcol = cur_c->memo[0] ? th->accent_yellow : th->text_dim;
+            for (int mi = 0; mi < memo_wrap_count; mi++) {
+                draw_text(ren, font_sm, memo_wrap_lines[mi], sx + 6, sy + 4 + mi * line_sm, mcol);
+            }
+        } else {
+            const char *memo_hdr = (tp_mode || warp_select_mode)
+                ? (ui_lang == LANG_JA ? "選択先メモ:" : "Target Memo:")
+                : (ui_lang == LANG_JA ? "メモ [Enterキーで編集]:" : "Memo [Enter to edit]:");
+            draw_text(ren, font_xs, memo_hdr, sx + 6, sy + 4, th->text_sub);
+            draw_text(ren, font_sm, cur_c->memo[0] ? cur_c->memo : empty_lbl, sx + 6, sy + line_sm,
+                      cur_c->memo[0] ? th->accent_yellow : th->text_dim);
+        }
     }
-    sy += box_h + line_sm / 2;
+    sy += box_h + (info_float_open ? 4 : (line_sm / 2));
 
 /* text OK/Cancel buttons moved to centered modal */
 
     if (portrait) {
     }
         /* status_msg はフッター(bit 6)でのみ描画して二重表示を防ぐ */
-        sy += line_sm + 4;
+        if (!info_float_open) {
+            sy += line_sm + 4;
+        }
     }
 
     int bottom_reserved = portrait ? (line_md + line_sm + 10) : (line_sm + 12);
