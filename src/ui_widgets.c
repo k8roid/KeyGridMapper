@@ -1605,11 +1605,12 @@ static void get_float_rects_common(int *x, int *y, int *w, int *h, int min_w, in
     if (g_ren) SDL_GetRendererOutputSize(g_ren, &ww, &wh);
     if (*w < min_w) *w = min_w;
     if (*h < min_h) *h = min_h;
-    clamp_float_pos_title_1px(x, y, *w, title_h, ww, wh);
-    if (out_box)   *out_box   = (SDL_Rect){ *x, *y, *w, *h };
-    if (out_title) *out_title = (SDL_Rect){ *x, *y, *w - title_h, title_h };
-    if (out_close) *out_close = (SDL_Rect){ *x + *w - title_h, *y, title_h, title_h };
-    if (out_body)  *out_body  = (SDL_Rect){ *x + 2, *y + title_h + 2, *w - 4, *h - title_h - 4 };
+    int cx = *x, cy = *y;
+    clamp_float_pos_title_1px(&cx, &cy, *w, title_h, ww, wh);
+    if (out_box)   *out_box   = (SDL_Rect){ cx, cy, *w, *h };
+    if (out_title) *out_title = (SDL_Rect){ cx, cy, *w - title_h, title_h };
+    if (out_close) *out_close = (SDL_Rect){ cx + *w - title_h, cy, title_h, title_h };
+    if (out_body)  *out_body  = (SDL_Rect){ cx + 2, cy + title_h + 2, *w - 4, *h - title_h - 4 };
 }
 
 void get_map2d_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_close, SDL_Rect *out_body) {

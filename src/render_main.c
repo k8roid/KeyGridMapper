@@ -73,7 +73,7 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
                 /* 新しい位置に瞬時に切り替わった分だけ逆方向にオフセットを掛けて補間する */
                 anim_off_sx = sdx * (float)cell_px;
                 anim_off_sy = sdy * (float)cell_px;
-                anim_rot_deg = (float)(-ddir * 90);
+                anim_rot_deg = (float)(ddir * 90);
                 anim_start_ms = SDL_GetTicks();
                 headup_anim_active = true;
             }
@@ -397,6 +397,22 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
     }
 
         }
+    if (use_anim_tex && headup_anim_tex) {
+        SDL_SetRenderTarget(ren, prev_target);
+        ox = real_ox;
+        oy = real_oy;
+        SDL_Rect clip_r = { ox, oy, grid_px, grid_px };
+        SDL_RenderSetClipRect(ren, &clip_r);
+        SDL_Rect dst_r = {
+            ox + (int)cur_off_x,
+            oy + (int)cur_off_y,
+            grid_px,
+            grid_px
+        };
+        SDL_RenderCopyEx(ren, headup_anim_tex, NULL, &dst_r, (double)cur_rot, NULL, SDL_FLIP_NONE);
+        SDL_RenderSetClipRect(ren, NULL);
+    }
+
     /* カーソル描画 */
     int cur_scx = map.cx, cur_scy = sz - 1 - map.cy;
     if (use_hu) {
@@ -472,21 +488,6 @@ void draw_2d_map_grid_ex(SDL_Renderer *ren, int area_x, int area_y, int area_w, 
 
     /* 情報・操作パネル (横長:右側 / 縦長全画面:下部) */
 
-    if (use_anim_tex && headup_anim_tex) {
-        SDL_SetRenderTarget(ren, prev_target);
-        ox = real_ox;
-        oy = real_oy;
-        SDL_Rect clip_r = { ox, oy, grid_px, grid_px };
-        SDL_RenderSetClipRect(ren, &clip_r);
-        SDL_Rect dst_r = {
-            ox + (int)cur_off_x,
-            oy + (int)cur_off_y,
-            grid_px,
-            grid_px
-        };
-        SDL_RenderCopyEx(ren, headup_anim_tex, NULL, &dst_r, (double)cur_rot, NULL, SDL_FLIP_NONE);
-        SDL_RenderSetClipRect(ren, NULL);
-    }
 }
 
 int draw_info_panel_contents(SDL_Renderer *ren, int sx, int sy, int panel_w, int panel_bottom) {
