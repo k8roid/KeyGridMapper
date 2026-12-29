@@ -1024,7 +1024,7 @@ void load_layout_config(void) {
         else if (sscanf(line, "map2d_float_y=%d", &val) == 1) map2d_float_y = val;
         else if (sscanf(line, "map2d_float_w=%d", &val) == 1 && val > 80) map2d_float_w = val;
         else if (sscanf(line, "map2d_float_h=%d", &val) == 1 && val > 80) map2d_float_h = val;
-        else if (sscanf(line, "headup_float_open=%d", &val) == 1) headup_float_open = (val != 0);
+        else if (sscanf(line, "headup_float_open=%d", &val) == 1) { headup_float_open = (val != 0); map2d_headup = headup_float_open; }
         else if (sscanf(line, "headup_float_x=%d", &val) == 1) headup_float_x = val;
         else if (sscanf(line, "headup_float_y=%d", &val) == 1) headup_float_y = val;
         else if (sscanf(line, "headup_float_w=%d", &val) == 1 && val > 80) headup_float_w = val;

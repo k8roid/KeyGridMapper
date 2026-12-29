@@ -806,6 +806,5 @@ static inline int headup_dir_to_screen(int world_dir, int facing_dir) {
     return (world_dir - facing_dir + 4) & 3;
 }
 static inline int headup_screen_to_dir(int screen_dir, int facing_dir) {
-    if (!map2d_headup) return screen_dir;
     return (screen_dir + facing_dir) & 3;
 }
