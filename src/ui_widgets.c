@@ -1682,7 +1682,6 @@ void get_info_float_rects(SDL_Rect *out_box, SDL_Rect *out_title, SDL_Rect *out_
 
 void draw_floating_info_window(SDL_Renderer *ren) {
     if (!info_float_open) return;
-    if (info_float_y < 0) info_float_y = 0;
     bool ghost = info_float_ghost;
     SDL_Rect box, title, close_r, body;
     get_info_float_rects(&box, &title, &close_r, &body);

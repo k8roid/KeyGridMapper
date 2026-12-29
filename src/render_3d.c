@@ -1320,6 +1320,7 @@ void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh)
         draw_text_centered(ren, font_xs, msg, vx, vy + vh - bot_h - loaded_font_base - 8, vw, loaded_font_base + 6, col_dark);
     }
 
+    if (!view3d_float_open) {
     SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
     SDL_SetRenderDrawColor(ren, th->box_bg.r, th->box_bg.g, th->box_bg.b, 215);
     SDL_Rect top_badge = {vx + 4, vy + 4, vw - 8, loaded_font_base + 4};
@@ -1361,6 +1362,7 @@ void render_first_person_view(SDL_Renderer *ren, int vx, int vy, int vw, int vh)
             : "[/ \\:Strafe / x:DnMode / n:NoClip / v:Visit / 3:Keys / Tab:Over]";
     }
     draw_text(ren, font_xs, hint, vx + 8, vy + vh - loaded_font_base - 4, th->text_sub);
+    }
 
     /* 3D画面直接操作のマウスオーバー表示 */
     if (fp_hover_zone != FPZ_NONE && input_mode == INPUT_NONE &&
