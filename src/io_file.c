@@ -671,7 +671,7 @@ static void export_current_kgm(void) {
     extract_display_name(current_file, disp, sizeof(disp));
     char dl_name[140];
     snprintf(dl_name, sizeof(dl_name), "%s.kgm", disp);
-    web_trigger_binary_export(current_file, dl_name, "text/plain;charset=utf-8");
+    web_trigger_binary_export(current_file, dl_name, "application/octet-stream");
     snprintf(status_msg, sizeof(status_msg),
              ui_lang == LANG_JA ? "エクスポートしました: %s" : "Exported: %s", dl_name);
 }
